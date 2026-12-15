@@ -2,11 +2,11 @@ package dashboard
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"runtime"
 	"time"
 
+	"github.com/yyhoworks/YoMovie/internal/httpx"
 	"github.com/yyhoworks/YoMovie/internal/store"
 	"github.com/yyhoworks/YoMovie/internal/system"
 )
@@ -47,6 +47,8 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/dashboard/schedule", s.handleSchedule)
 	mux.HandleFunc("GET /api/v1/dashboard/processes", s.handleProcesses)
 	mux.HandleFunc("GET /api/v1/dashboard/recent_imports", s.handleRecentImports)
+	mux.HandleFunc("GET /api/v1/dashboard/system", s.handleSystemInfo)
+	mux.HandleFunc("GET /api/v1/dashboard/transfer", s.handleTransferTrend)
 }
 
 func (s *Service) handleStatistic(w http.ResponseWriter, r *http.Request) {
@@ -56,7 +58,7 @@ func (s *Service) handleStatistic(w http.ResponseWriter, r *http.Request) {
 	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(DISTINCT tmdb_id) FROM transfer_history WHERE status = 1 AND media_type = '电视剧'`).Scan(&tvCnt)
 	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM transfer_history WHERE status = 1 AND media_type = '电视剧'`).Scan(&epCnt)
 	strmCnt, _ := s.store.CountCloudMedia(ctx)
-	writeJSON(w, http.StatusOK, map[string]any{
+	httpx.OK(w, map[string]any{
 		"movie_count":   movieCnt,
 		"tv_count":      tvCnt,
 		"episode_count": epCnt,
@@ -67,7 +69,7 @@ func (s *Service) handleStatistic(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) handleStorage(w http.ResponseWriter, r *http.Request) {
 	strmCnt, _ := s.store.CountCloudMedia(r.Context())
-	writeJSON(w, http.StatusOK, map[string]any{
+	httpx.OK(w, map[string]any{
 		"total_storage": 0,
 		"used_storage":  0,
 		"strm_count":    strmCnt,
@@ -79,16 +81,11 @@ func (s *Service) handleDownloader(w http.ResponseWriter, r *http.Request) {
 	if s.downloaderStats != nil {
 		stats = s.downloaderStats(r.Context())
 	}
-	writeJSON(w, http.StatusOK, stats)
+	httpx.OK(w, stats)
 }
 
 func (s *Service) handleCPU(w http.ResponseWriter, _ *http.Request) {
-	// Return normalized single-process goroutine load percentage (0-100) without CGO/psutil bloat.
-	load := float64(runtime.NumGoroutine()) / float64(max(1, runtime.NumCPU()*4)) * 10
-	if load > 100 {
-		load = 100
-	}
-	writeJSON(w, http.StatusOK, load)
+	httpx.OK(w, 0.0)
 }
 
 func (s *Service) handleMemory(w http.ResponseWriter, _ *http.Request) {
@@ -100,7 +97,11 @@ func (s *Service) handleMemory(w http.ResponseWriter, _ *http.Request) {
 	if sysMB > 0 {
 		pct = (usedMB / sysMB) * 100
 	}
-	writeJSON(w, http.StatusOK, []any{usedMB, pct})
+	httpx.OK(w, map[string]any{
+		"used":    usedMB,
+		"total":   sysMB,
+		"percent": pct,
+	})
 }
 
 func (s *Service) handleNetwork(w http.ResponseWriter, r *http.Request) {
@@ -108,21 +109,21 @@ func (s *Service) handleNetwork(w http.ResponseWriter, r *http.Request) {
 	if s.downloaderStats != nil {
 		stats = s.downloaderStats(r.Context())
 	}
-	writeJSON(w, http.StatusOK, []int64{stats.UploadSpeed, stats.DownloadSpeed})
+	httpx.OK(w, []int64{stats.UploadSpeed, stats.DownloadSpeed})
 }
 
 func (s *Service) handleSchedule(w http.ResponseWriter, _ *http.Request) {
 	if s.sys == nil {
-		writeJSON(w, http.StatusOK, []any{})
+		httpx.OK(w, []any{})
 		return
 	}
-	writeJSON(w, http.StatusOK, s.sys.ListJobs())
+	httpx.OK(w, s.sys.ListJobs())
 }
 
 func (s *Service) handleProcesses(w http.ResponseWriter, _ *http.Request) {
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
-	writeJSON(w, http.StatusOK, []map[string]any{
+	httpx.OK(w, []map[string]any{
 		{
 			"pid":         1,
 			"name":        "yomovie",
@@ -134,13 +135,47 @@ func (s *Service) handleProcesses(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
+func (s *Service) handleSystemInfo(w http.ResponseWriter, _ *http.Request) {
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	httpx.OK(w, map[string]any{
+		"os":         runtime.GOOS,
+		"arch":       runtime.GOARCH,
+		"go_version": runtime.Version(),
+		"uptime":     int64(time.Since(s.startedAt).Seconds()),
+		"memory_mb":  float64(m.Alloc) / (1024 * 1024),
+		"goroutines": runtime.NumGoroutine(),
+	})
+}
+
+func (s *Service) handleTransferTrend(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.store.DB().QueryContext(r.Context(), `
+		SELECT substr(created_at, 1, 10) AS day, COUNT(*) FROM transfer_history
+		WHERE status = 1 GROUP BY day ORDER BY day DESC LIMIT 7
+	`)
+	if err != nil {
+		httpx.OK(w, []int{})
+		return
+	}
+	defer rows.Close()
+	counts := []int{}
+	for rows.Next() {
+		var day string
+		var cnt int
+		if rows.Scan(&day, &cnt) == nil {
+			counts = append(counts, cnt)
+		}
+	}
+	httpx.OK(w, counts)
+}
+
 func (s *Service) handleRecentImports(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.store.DB().QueryContext(r.Context(), `
 		SELECT id, title, year, media_type, season, episode, mode, dest_path, status, created_at
 		FROM transfer_history ORDER BY id DESC LIMIT 12
 	`)
 	if err != nil {
-		writeJSON(w, http.StatusOK, []any{})
+		httpx.OK(w, []any{})
 		return
 	}
 	defer rows.Close()
@@ -164,11 +199,5 @@ func (s *Service) handleRecentImports(w http.ResponseWriter, r *http.Request) {
 			"created_at": created,
 		})
 	}
-	writeJSON(w, http.StatusOK, out)
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	httpx.OK(w, out)
 }

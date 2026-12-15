@@ -183,6 +183,10 @@ func Open(ctx context.Context, dbPath string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("store: migrate: %w", err)
 	}
+	if err := migrateAdditiveColumns(ctx, db); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("store: column migrate: %w", err)
+	}
 	dir := filepath.Dir(dbPath)
 	secKey, err := loadOrCreateSecretKey(filepath.Join(dir, "secret.key"))
 	if err != nil {
@@ -190,6 +194,56 @@ func Open(ctx context.Context, dbPath string) (*Store, error) {
 		return nil, fmt.Errorf("store: secret key: %w", err)
 	}
 	return &Store{db: db, dataDir: dir, secretKey: secKey}, nil
+}
+
+// migrateAdditiveColumns upgrades databases created by earlier revisions (e.g. 7689214)
+// where CREATE TABLE IF NOT EXISTS does not add newly introduced columns.
+func migrateAdditiveColumns(ctx context.Context, db *sql.DB) error {
+	migrations := []struct {
+		table string
+		col   string
+		ddl   string
+	}{
+		{"cloud_accounts", "root", `ALTER TABLE cloud_accounts ADD COLUMN root TEXT NOT NULL DEFAULT '0'`},
+		{"cloud_accounts", "drive", `ALTER TABLE cloud_accounts ADD COLUMN drive TEXT NOT NULL DEFAULT ''`},
+		{"cloud_accounts", "revision", `ALTER TABLE cloud_accounts ADD COLUMN revision INTEGER NOT NULL DEFAULT 1`},
+		{"strm_rules", "remote_path", `ALTER TABLE strm_rules ADD COLUMN remote_path TEXT NOT NULL DEFAULT '/'`},
+		{"strm_rules", "last_run_at", `ALTER TABLE strm_rules ADD COLUMN last_run_at INTEGER NOT NULL DEFAULT 0`},
+	}
+	for _, m := range migrations {
+		has, err := tableHasColumn(ctx, db, m.table, m.col)
+		if err != nil {
+			return err
+		}
+		if !has {
+			if _, err := db.ExecContext(ctx, m.ddl); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func tableHasColumn(ctx context.Context, db *sql.DB, table, col string) (bool, error) {
+	rows, err := db.QueryContext(ctx, fmt.Sprintf(`PRAGMA table_info(%s)`, table))
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull int
+		var dflt sql.NullString
+		var pk int
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			return false, err
+		}
+		if name == col {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
 }
 
 // DB exposes the underlying *sql.DB for domain repositories in sibling internal packages.

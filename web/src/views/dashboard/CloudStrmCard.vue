@@ -4,10 +4,9 @@ import api from '@/api'
 interface CloudSummary {
   id: string
   name: string
-  play_mode: string
-  used_percent: number
-  capacity_label: string
-  health: string
+  provider: string
+  allow_proxy?: boolean
+  disabled?: boolean
 }
 
 const loading = ref(false)
@@ -18,14 +17,15 @@ const pendingLinkedDelete = ref(0)
 async function loadCloudSummary() {
   loading.value = true
   try {
-    const res = (await api.get('strm/overview')) as any
-    if (res?.data) {
-      clouds.value = res.data.accounts ?? []
-      strmTotal.value = res.data.strm_total ?? 0
-      pendingLinkedDelete.value = (res.data.linked_delete ?? []).length
+    // api.get already unwraps the strict {success, message, data} envelope.
+    const data = (await api.get('strm/overview')) as any
+    if (data && typeof data === 'object') {
+      clouds.value = data.accounts ?? []
+      strmTotal.value = data.total_strm ?? data.strm_total ?? 0
+      pendingLinkedDelete.value = data.linked_delete_pending ?? 0
     }
   } catch {
-    // 后端未接入共享内核时保持安全默认展示。
+    // Keep safe empty state on offline/unauthenticated startup.
   } finally {
     loading.value = false
   }
@@ -52,15 +52,18 @@ onMounted(() => {
           <VSheet border rounded class="pa-3">
             <div class="d-flex justify-space-between align-center mb-1">
               <span class="text-body-2 font-weight-medium">{{ c.name }}</span>
-              <VChip size="x-small" color="success" variant="tonal">{{ c.health }}</VChip>
+              <VChip size="x-small" :color="c.disabled ? 'warning' : 'success'" variant="tonal">
+                {{ c.disabled ? '已停用' : '在线' }}
+              </VChip>
             </div>
-            <VProgressLinear :model-value="c.used_percent" color="primary" height="5" rounded class="my-1" />
-            <div class="text-caption text-medium-emphasis">{{ c.capacity_label }} · {{ c.play_mode }}</div>
+            <div class="text-caption text-medium-emphasis">
+              {{ c.provider }} · {{ c.allow_proxy ? '服务器中转' : '302 直连' }}
+            </div>
           </VSheet>
         </VCol>
       </VRow>
       <div v-else class="text-caption text-medium-emphasis">
-        暂未接入网盘账号；接入 YoLink 共享内核后将在此实时展示 115 / 移动 / 夸克 / 阿里 302 健康与容量。
+        暂未配置网盘账号；点击右上角「管理 STRM」添加 115 / 移动 / 夸克 / 阿里 账号并创建目录规则。
       </div>
     </VCardText>
   </VCard>

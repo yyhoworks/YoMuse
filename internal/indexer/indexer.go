@@ -13,11 +13,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yyhoworks/YoMovie/internal/httpx"
 	"github.com/yyhoworks/YoMovie/internal/mpcore"
 	"github.com/yyhoworks/YoMovie/internal/store"
 )
 
-// SearchResult represents one torrent candidate returned by Prowlarr Torznab or direct RSS.
+// SearchResult represents one torrent candidate returned by Prowlarr or direct RSS.
 type SearchResult struct {
 	SiteName       string  `json:"site_name"`
 	Title          string  `json:"title"`
@@ -34,7 +35,7 @@ type SearchResult struct {
 	HitAndRun      bool    `json:"hit_and_run"`
 }
 
-// Service aggregates Prowlarr Torznab search + direct RSS feeds and filters via mpcore WASM.
+// Service aggregates Prowlarr REST/Torznab search + direct RSS feeds and filters via mpcore WASM.
 type Service struct {
 	store  *store.Store
 	pool   *mpcore.Pool
@@ -50,6 +51,20 @@ func New(st *store.Store, pool *mpcore.Pool) *Service {
 		pool:   pool,
 		client: &http.Client{Timeout: 20 * time.Second},
 	}
+}
+
+type prowlarrRelease struct {
+	Title        string   `json:"title"`
+	Indexer      string   `json:"indexer"`
+	DownloadURL  string   `json:"downloadUrl"`
+	MagnetURL    string   `json:"magnetUrl"`
+	InfoURL      string   `json:"infoUrl"`
+	Size         int64    `json:"size"`
+	Seeders      int      `json:"seeders"`
+	Leechers     int      `json:"leechers"`
+	Grabs        int      `json:"grabs"`
+	PublishDate  string   `json:"publishDate"`
+	IndexerFlags []string `json:"indexerFlags"`
 }
 
 type torznabRSS struct {
@@ -71,7 +86,7 @@ type torznabRSS struct {
 	} `xml:"channel"`
 }
 
-// SearchProwlarr queries Prowlarr's aggregated Torznab endpoint (/1/api or configured URL).
+// SearchProwlarr queries Prowlarr's real aggregate /api/v1/search JSON API (or explicit Torznab URL if configured).
 func (s *Service) SearchProwlarr(ctx context.Context, query, mediaType string, tmdbID int) ([]SearchResult, error) {
 	host, ok, _ := s.store.GetSetting(ctx, "PROWLARR_HOST")
 	apiKey, _, _ := s.store.GetSetting(ctx, "PROWLARR_API_KEY")
@@ -79,7 +94,85 @@ func (s *Service) SearchProwlarr(ctx context.Context, query, mediaType string, t
 		return nil, nil
 	}
 	base := strings.TrimRight(strings.TrimSpace(host), "/")
-	q := url.Values{"apikey": {strings.TrimSpace(apiKey)}, "t": {"search"}, "q": {query}}
+	key := strings.TrimSpace(apiKey)
+
+	// Only use Torznab XML when the user explicitly configured a per-indexer Torznab/Newznab URL.
+	if strings.Contains(strings.ToLower(base), "newznab") || strings.Contains(strings.ToLower(base), "torznab") {
+		return s.searchTorznabXML(ctx, base, key, query, mediaType, tmdbID)
+	}
+
+	q := url.Values{"query": {query}, "type": {"search"}}
+	switch mediaType {
+	case "电影", "movie":
+		q.Set("type", "movie")
+	case "电视剧", "tv":
+		q.Set("type", "tvsearch")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/v1/search?"+q.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("X-Api-Key", key)
+	req.Header.Set("Accept", "application/json")
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("Prowlarr /api/v1/search HTTP %d", resp.StatusCode)
+	}
+	var releases []prowlarrRelease
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&releases); err != nil {
+		return nil, err
+	}
+	out := make([]SearchResult, 0, len(releases))
+	for _, rel := range releases {
+		dl := rel.DownloadURL
+		if dl == "" {
+			dl = rel.MagnetURL
+		}
+		dlVol := 1.0
+		upVol := 1.0
+		hr := false
+		for _, fl := range rel.IndexerFlags {
+			lf := strings.ToLower(fl)
+			if strings.Contains(lf, "freeleech") {
+				dlVol = 0
+			} else if strings.Contains(lf, "halfleech") {
+				dlVol = 0.5
+			}
+			if strings.Contains(lf, "doubleupload") {
+				upVol = 2.0
+			}
+			if strings.Contains(lf, "h&r") || strings.Contains(lf, "hitandrun") {
+				hr = true
+			}
+		}
+		siteName := rel.Indexer
+		if siteName == "" {
+			siteName = "Prowlarr"
+		}
+		out = append(out, SearchResult{
+			SiteName:       siteName,
+			Title:          strings.TrimSpace(rel.Title),
+			Enclosure:      dl,
+			PageURL:        rel.InfoURL,
+			Size:           rel.Size,
+			Seeders:        rel.Seeders,
+			Peers:          rel.Leechers,
+			Grabs:          rel.Grabs,
+			PubDate:        rel.PublishDate,
+			DownloadVolume: dlVol,
+			UploadVolume:   upVol,
+			HitAndRun:      hr,
+		})
+	}
+	return out, nil
+}
+
+func (s *Service) searchTorznabXML(ctx context.Context, endpoint, key, query, mediaType string, tmdbID int) ([]SearchResult, error) {
+	q := url.Values{"apikey": {key}, "t": {"search"}, "q": {query}}
 	switch mediaType {
 	case "电影", "movie":
 		q.Set("t", "movie")
@@ -92,11 +185,6 @@ func (s *Service) SearchProwlarr(ctx context.Context, query, mediaType string, t
 			q.Set("tmdbid", strconv.Itoa(tmdbID))
 		}
 	}
-	// Prowlarr exposes aggregate Torznab at /9696/api/v1/indexer/0/newznab or /api/v1/search; support standard Torznab URL directly.
-	endpoint := base
-	if !strings.Contains(base, "/api") {
-		endpoint = base + "/api/v1/indexer/0/newznab"
-	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"?"+q.Encode(), nil)
 	if err != nil {
 		return nil, err
@@ -107,7 +195,7 @@ func (s *Service) SearchProwlarr(ctx context.Context, query, mediaType string, t
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Prowlarr HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("Torznab HTTP %d", resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
@@ -120,7 +208,7 @@ func (s *Service) SearchProwlarr(ctx context.Context, query, mediaType string, t
 	out := make([]SearchResult, 0, len(feed.Channel.Items))
 	for _, it := range feed.Channel.Items {
 		r := SearchResult{
-			SiteName:       "Prowlarr",
+			SiteName:       "Torznab",
 			Title:          strings.TrimSpace(it.Title),
 			Description:    strings.TrimSpace(it.Description),
 			Enclosure:      it.Enclosure.URL,
@@ -220,10 +308,13 @@ func (s *Service) FetchDirectRSS(ctx context.Context) ([]SearchResult, error) {
 	return all, nil
 }
 
-// FilterWithWASM applies user priority rule groups via mpcore WASM FilterTorrents.
-func (s *Service) FilterWithWASM(ctx context.Context, results []SearchResult, rules []string) []SearchResult {
-	if s.pool == nil || len(results) == 0 || len(rules) == 0 {
-		return results
+// FilterWithWASM applies priority/filter rules via mpcore WASM and fails closed on errors or zero matches.
+func (s *Service) FilterWithWASM(ctx context.Context, results []SearchResult, rules []string) ([]SearchResult, error) {
+	if len(results) == 0 || len(rules) == 0 {
+		return results, nil
+	}
+	if s.pool == nil {
+		return nil, fmt.Errorf("WASM 过滤引擎未加载，已拒绝放行未过滤种子")
 	}
 	torrents := make([]mpcore.TorrentInput, len(results))
 	for i, r := range results {
@@ -240,13 +331,13 @@ func (s *Service) FilterWithWASM(ctx context.Context, results []SearchResult, ru
 	out, err := s.pool.FilterTorrents(
 		ctx,
 		[]mpcore.FilterGroup{{Name: "default", RuleString: strings.Join(rules, " > ")}},
-		nil,
+		map[string]mpcore.RuleSpec{},
 		torrents,
 		nil,
 		false,
 	)
-	if err != nil || len(out.Matches) == 0 {
-		return results
+	if err != nil {
+		return nil, err
 	}
 	filtered := make([]SearchResult, 0, len(out.Matches))
 	for _, m := range out.Matches {
@@ -254,7 +345,21 @@ func (s *Service) FilterWithWASM(ctx context.Context, results []SearchResult, ru
 			filtered = append(filtered, results[m.Index])
 		}
 	}
-	return filtered
+	return filtered, nil
+}
+
+// Pool exposes the WASM pool for downstream title/season verification in subscribe.
+func (s *Service) Pool() *mpcore.Pool { return s.pool }
+
+func toContextCards(list []SearchResult) []map[string]any {
+	out := make([]map[string]any, 0, len(list))
+	for _, r := range list {
+		out = append(out, map[string]any{
+			"torrent_info": r,
+			"meta_info":    map[string]any{"title": r.Title},
+		})
+	}
+	return out
 }
 
 // RegisterRoutes mounts /api/v1/search/* endpoints.
@@ -267,16 +372,16 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 func (s *Service) handleSearchTitle(w http.ResponseWriter, r *http.Request) {
 	kw := strings.TrimSpace(r.URL.Query().Get("keyword"))
 	if kw == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": []SearchResult{}})
+		httpx.OK(w, []any{})
 		return
 	}
 	res, err := s.SearchProwlarr(r.Context(), kw, "", 0)
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"success": false, "message": err.Error(), "data": []SearchResult{}})
+		httpx.Fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
 	s.setLast(res)
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": res})
+	httpx.OK(w, toContextCards(res))
 }
 
 func (s *Service) handleSearchMedia(w http.ResponseWriter, r *http.Request) {
@@ -284,13 +389,18 @@ func (s *Service) handleSearchMedia(w http.ResponseWriter, r *http.Request) {
 	tmdbID, _ := strconv.Atoi(idStr)
 	title := strings.TrimSpace(r.URL.Query().Get("title"))
 	mt := r.URL.Query().Get("mtype")
+	if season := strings.TrimSpace(r.URL.Query().Get("season")); season != "" && season != "0" {
+		if n, err := strconv.Atoi(season); err == nil && n > 0 {
+			title = fmt.Sprintf("%s S%02d", title, n)
+		}
+	}
 	res, err := s.SearchProwlarr(r.Context(), title, mt, tmdbID)
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"success": false, "message": err.Error(), "data": []SearchResult{}})
+		httpx.Fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
 	s.setLast(res)
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": res})
+	httpx.OK(w, toContextCards(res))
 }
 
 func (s *Service) handleSearchLast(w http.ResponseWriter, _ *http.Request) {
@@ -298,17 +408,11 @@ func (s *Service) handleSearchLast(w http.ResponseWriter, _ *http.Request) {
 	cp := make([]SearchResult, len(s.lastResult))
 	copy(cp, s.lastResult)
 	s.mu.Unlock()
-	writeJSON(w, http.StatusOK, cp)
+	httpx.OK(w, toContextCards(cp))
 }
 
 func (s *Service) setLast(res []SearchResult) {
 	s.mu.Lock()
 	s.lastResult = res
 	s.mu.Unlock()
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
 }

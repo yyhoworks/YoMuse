@@ -115,10 +115,18 @@ func (s *Store) Account(id string) (cloud.Account, error) {
 }
 
 // SaveAccount implements cloud.AccountStore and persists encrypted credentials.
+// When a.Secrets is empty for an existing account, existing encrypted credentials are preserved
+// so metadata-only edits from the UI never wipe stored tokens/cookies.
 func (s *Store) SaveAccount(a cloud.Account) error {
-	enc, err := s.sealSecrets(a.Secrets)
-	if err != nil {
-		return err
+	var enc string
+	var err error
+	if len(a.Secrets) > 0 {
+		enc, err = s.sealSecrets(a.Secrets)
+		if err != nil {
+			return err
+		}
+	} else {
+		_ = s.db.QueryRow(`SELECT credentials_enc FROM cloud_accounts WHERE id = ?`, a.ID).Scan(&enc)
 	}
 	mode := "302"
 	if a.AllowProxy {
@@ -259,6 +267,28 @@ func (s *Store) GetStrmRule(ctx context.Context, id string) (StrmRule, error) {
 	}
 	r.SyncSubtitles, r.SyncNFO, r.LinkedDelete, r.Enabled = sub == 1, nfo == 1, ld == 1, en == 1
 	return r, nil
+}
+
+// UpdateStrmRuleLastRun updates only last_run_at so concurrent rule edits are never overwritten.
+func (s *Store) UpdateStrmRuleLastRun(ctx context.Context, ruleID string, ts int64) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE strm_rules SET last_run_at = ? WHERE id = ?`, ts, ruleID)
+	return err
+}
+
+// DeleteCloudMedia removes an indexed cloud_media entry (e.g. after linked delete) so repair won't recreate it.
+func (s *Store) DeleteCloudMedia(ctx context.Context, mediaID string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM cloud_media WHERE id = ?`, mediaID)
+	return err
+}
+
+// UpdateStrmURLPrefix rewrites stored strm_url prefixes in cloud_media so subsequent repair matches migrated files.
+func (s *Store) UpdateStrmURLPrefix(ctx context.Context, oldPrefix, newPrefix string) error {
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE cloud_media
+		SET strm_url = ? || substr(strm_url, length(?) + 1), updated_at = CURRENT_TIMESTAMP
+		WHERE strm_url LIKE ? || '%'
+	`, newPrefix, oldPrefix, oldPrefix)
+	return err
 }
 
 // Media implements playback.MediaLookup.

@@ -16,6 +16,9 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/crypto/scrypt"
+
+	"github.com/yyhoworks/YoMovie/internal/httpx"
 	"github.com/yyhoworks/YoMovie/internal/store"
 )
 
@@ -23,6 +26,7 @@ const (
 	settingAdminUser     = "ADMIN_USER"
 	settingAdminPassHash = "ADMIN_PASSWORD_HASH"
 	tokenTTL             = 30 * 24 * time.Hour
+	maxLoginBodyBytes    = 64 << 10
 )
 
 // Service manages single-admin authentication and per-user UI config persistence.
@@ -73,31 +77,54 @@ func (s *Service) ensureAdmin(ctx context.Context) error {
 	if err := s.store.SetSetting(ctx, settingAdminUser, user); err != nil {
 		return err
 	}
-	return s.store.SetSetting(ctx, settingAdminPassHash, hashPassword(pass))
+	h, err := hashPassword(pass)
+	if err != nil {
+		return err
+	}
+	return s.store.SetSetting(ctx, settingAdminPassHash, h)
 }
 
-func hashPassword(pass string) string {
+func hashPassword(pass string) (string, error) {
 	salt := make([]byte, 16)
-	_, _ = rand.Read(salt)
-	sum := sha256.Sum256(append(salt, []byte(pass)...))
-	return hex.EncodeToString(salt) + "$" + hex.EncodeToString(sum[:])
+	if _, err := rand.Read(salt); err != nil {
+		return "", err
+	}
+	dk, err := scrypt.Key([]byte(pass), salt, 32768, 8, 1, 32)
+	if err != nil {
+		return "", err
+	}
+	return "scrypt$" + hex.EncodeToString(salt) + "$" + hex.EncodeToString(dk), nil
 }
 
-func verifyPassword(stored, pass string) bool {
+func verifyPassword(stored, pass string) (ok bool, needsRehash bool) {
+	if strings.HasPrefix(stored, "scrypt$") {
+		parts := strings.SplitN(stored, "$", 3)
+		if len(parts) != 3 {
+			return false, false
+		}
+		salt, err1 := hex.DecodeString(parts[1])
+		want, err2 := hex.DecodeString(parts[2])
+		if err1 != nil || err2 != nil {
+			return false, false
+		}
+		dk, err := scrypt.Key([]byte(pass), salt, 32768, 8, 1, len(want))
+		if err != nil {
+			return false, false
+		}
+		return hmac.Equal(dk, want), false
+	}
+	// Compatibility for legacy sha256 hashes generated prior to scrypt migration.
 	parts := strings.SplitN(stored, "$", 2)
 	if len(parts) != 2 {
-		return false
+		return false, false
 	}
-	salt, err := hex.DecodeString(parts[0])
-	if err != nil {
-		return false
-	}
-	want, err := hex.DecodeString(parts[1])
-	if err != nil {
-		return false
+	salt, err1 := hex.DecodeString(parts[0])
+	want, err2 := hex.DecodeString(parts[1])
+	if err1 != nil || err2 != nil {
+		return false, false
 	}
 	got := sha256.Sum256(append(salt, []byte(pass)...))
-	return hmac.Equal(got[:], want)
+	return hmac.Equal(got[:], want), true
 }
 
 func loadOrCreateKey(path string) ([]byte, error) {
@@ -168,7 +195,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 		}
 		tok := extractBearer(r)
 		if _, err := s.VerifyToken(tok); err != nil {
-			writeJSON(w, http.StatusUnauthorized, map[string]any{"detail": "认证已失效，请重新登录"})
+			httpx.Fail(w, http.StatusUnauthorized, "认证已失效，请重新登录")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -186,10 +213,11 @@ func extractBearer(r *http.Request) string {
 	return ""
 }
 
-// RegisterRoutes mounts login, current user, and user UI config endpoints.
+// RegisterRoutes mounts login, current user, profile update, and user UI config endpoints.
 func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/login/access-token", s.handleLogin)
 	mux.HandleFunc("GET /api/v1/user/current", s.handleCurrentUser)
+	mux.HandleFunc("PUT /api/v1/user/current", s.handleUpdateCurrentUser)
 	mux.HandleFunc("GET /api/v1/user/config/{key}", s.handleGetUserConfig)
 	mux.HandleFunc("POST /api/v1/user/config/{key}", s.handleSetUserConfig)
 }
@@ -212,6 +240,8 @@ func defaultPermissions() map[string]any {
 }
 
 func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) {
+	// Cap unauthenticated login payload size to 64 KiB so multipart uploads cannot exhaust disk.
+	r.Body = http.MaxBytesReader(w, r.Body, maxLoginBodyBytes)
 	var username, password string
 	ct := strings.ToLower(r.Header.Get("Content-Type"))
 	switch {
@@ -220,24 +250,40 @@ func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) {
 			Username string `json:"username"`
 			Password string `json:"password"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			httpx.RawJSON(w, http.StatusBadRequest, map[string]any{"detail": "登录请求过大或格式无效"})
+			return
+		}
 		username, password = body.Username, body.Password
 	case strings.Contains(ct, "multipart/form-data"):
-		_ = r.ParseMultipartForm(1 << 20)
+		if err := r.ParseMultipartForm(maxLoginBodyBytes); err != nil {
+			httpx.RawJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"detail": "登录请求过大"})
+			return
+		}
 		username, password = r.FormValue("username"), r.FormValue("password")
 	default:
-		_ = r.ParseForm()
+		if err := r.ParseForm(); err != nil {
+			httpx.RawJSON(w, http.StatusBadRequest, map[string]any{"detail": "登录表单解析失败"})
+			return
+		}
 		username, password = r.FormValue("username"), r.FormValue("password")
 	}
 
 	wantUser, _, _ := s.store.GetSetting(r.Context(), settingAdminUser)
 	wantHash, _, _ := s.store.GetSetting(r.Context(), settingAdminPassHash)
-	if username == "" || username != wantUser || !verifyPassword(wantHash, password) {
-		writeJSON(w, http.StatusUnauthorized, map[string]any{"detail": "用户名或密码错误"})
+	ok, needsRehash := verifyPassword(wantHash, password)
+	if username == "" || username != wantUser || !ok {
+		httpx.RawJSON(w, http.StatusUnauthorized, map[string]any{"detail": "用户名或密码错误"})
 		return
 	}
+	if needsRehash {
+		if upgraded, err := hashPassword(password); err == nil {
+			_ = s.store.SetSetting(r.Context(), settingAdminPassHash, upgraded)
+		}
+	}
 	tok := s.IssueToken(wantUser)
-	writeJSON(w, http.StatusOK, map[string]any{
+	// Login uses frontend pluginApi (raw response mode), keeping exact OAuth2 payload.
+	httpx.RawJSON(w, http.StatusOK, map[string]any{
 		"access_token": tok,
 		"token_type":   "bearer",
 		"super_user":   true,
@@ -254,7 +300,7 @@ func (s *Service) handleCurrentUser(w http.ResponseWriter, r *http.Request) {
 	if user == "" {
 		user = "admin"
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	httpx.OK(w, map[string]any{
 		"id":           1,
 		"name":         user,
 		"is_active":    true,
@@ -265,26 +311,60 @@ func (s *Service) handleCurrentUser(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Service) handleUpdateCurrentUser(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxLoginBodyBytes)
+	var body struct {
+		Name     string `json:"name"`
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, "无效的用户更新请求")
+		return
+	}
+	if name := strings.TrimSpace(body.Name); name != "" {
+		if err := s.store.SetSetting(r.Context(), settingAdminUser, name); err != nil {
+			httpx.Fail(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	if body.Password != "" {
+		if len(body.Password) < 6 {
+			httpx.Fail(w, http.StatusBadRequest, "密码长度至少 6 位")
+			return
+		}
+		h, err := hashPassword(body.Password)
+		if err != nil {
+			httpx.Fail(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if err := s.store.SetSetting(r.Context(), settingAdminPassHash, h); err != nil {
+			httpx.Fail(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	httpx.OKMessage(w, "账号信息已更新", map[string]any{"updated": true})
+}
+
 func (s *Service) handleGetUserConfig(w http.ResponseWriter, r *http.Request) {
 	key := r.PathValue("key")
 	var raw string
 	err := s.store.DB().QueryRowContext(r.Context(), `SELECT value FROM user_configs WHERE key = ?`, key).Scan(&raw)
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": map[string]any{"value": nil}})
+		httpx.OK(w, map[string]any{"value": nil})
 		return
 	}
 	var val any
 	if json.Unmarshal([]byte(raw), &val) != nil {
 		val = raw
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": map[string]any{"value": val}})
+	httpx.OK(w, map[string]any{"value": val})
 }
 
 func (s *Service) handleSetUserConfig(w http.ResponseWriter, r *http.Request) {
 	key := r.PathValue("key")
 	var payload any
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": "无效的用户配置 JSON"})
+		httpx.Fail(w, http.StatusBadRequest, "无效的用户配置 JSON")
 		return
 	}
 	raw, _ := json.Marshal(payload)
@@ -293,14 +373,8 @@ func (s *Service) handleSetUserConfig(w http.ResponseWriter, r *http.Request) {
 		ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
 	`, key, string(raw))
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "message": err.Error()})
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"success": true})
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	httpx.OK(w, map[string]any{"saved": true})
 }

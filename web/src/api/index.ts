@@ -57,7 +57,7 @@ function handleUnauthorized(): true {
 }
 
 const { api, pluginApi } = createApiClients({
-  baseURL: import.meta.env.VITE_API_BASE_URL,
+  baseURL: import.meta.env.VITE_API_BASE_URL || '/api/v1/',
   setupInstance: initializeClient,
   hooks: {
     markServerOnline: globalOfflineStatus.markServerOnline,

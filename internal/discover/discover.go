@@ -11,13 +11,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yyhoworks/YoMovie/internal/httpx"
 	"github.com/yyhoworks/YoMovie/internal/mpcore"
 	"github.com/yyhoworks/YoMovie/internal/store"
 )
 
-// MediaCard matches MoviePilot-Frontend's MediaInfo card shape.
+// MediaCard matches MoviePilot-Frontend's MediaInfo card + useMediaSubscribe identity contract.
 type MediaCard struct {
 	Source        string  `json:"source"`
+	MediaSource   string  `json:"media_source"`
+	MediaID       string  `json:"media_id"`
 	Type          string  `json:"type"`
 	Title         string  `json:"title"`
 	OriginalTitle string  `json:"original_title,omitempty"`
@@ -118,6 +121,7 @@ func parseTMDBResults(raw map[string]any, mediaType string) []MediaCard {
 			year = date[:4]
 		}
 		idF, _ := m["id"].(float64)
+		tmdbID := int(idF)
 		vote, _ := m["vote_average"].(float64)
 		poster, _ := m["poster_path"].(string)
 		backdrop, _ := m["backdrop_path"].(string)
@@ -130,11 +134,13 @@ func parseTMDBResults(raw map[string]any, mediaType string) []MediaCard {
 		}
 		out = append(out, MediaCard{
 			Source:        "themoviedb",
+			MediaSource:   "themoviedb",
+			MediaID:       strconv.Itoa(tmdbID),
 			Type:          mt,
 			Title:         title,
 			OriginalTitle: orig,
 			Year:          year,
-			TmdbID:        int(idF),
+			TmdbID:        tmdbID,
 			Overview:      overview,
 			PosterPath:    poster,
 			BackdropPath:  backdrop,
@@ -168,7 +174,7 @@ func (s *Service) SearchTMDB(ctx context.Context, title, year, mediaType string)
 	return parseTMDBResults(raw, mediaType), nil
 }
 
-// ExtraCNDiscoverSources exposes the 4 lightweight built-in Chinese platform tabs (replacing 4 MP3 plugins).
+// ExtraCNDiscoverSources exposes the 4 lightweight built-in Chinese platform tabs.
 func ExtraCNDiscoverSources() []map[string]any {
 	return []map[string]any{
 		{"name": "腾讯视频", "mediaid_prefix": "tencent", "api_path": "discover/tencent", "filter_params": map[string]any{"channel": "tv"}, "filter_ui": []any{}},
@@ -179,7 +185,6 @@ func ExtraCNDiscoverSources() []map[string]any {
 }
 
 func (s *Service) fetchCNDiscover(ctx context.Context, source string, page int) []MediaCard {
-	// Lightweight JSON discover using TMDB watch-provider / network filters so it never breaks on anti-bot HTML changes.
 	q := url.Values{"page": {strconv.Itoa(max(1, page))}, "sort_by": {"popularity.desc"}, "with_original_language": {"zh"}}
 	ep := "/discover/tv"
 	switch source {
@@ -206,7 +211,13 @@ func (s *Service) fetchCNDiscover(ctx context.Context, source string, page int) 
 // RegisterRoutes mounts discover, recommend, and media recognition routes.
 func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/discover/source", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, ExtraCNDiscoverSources())
+		httpx.OK(w, ExtraCNDiscoverSources())
+	})
+	mux.HandleFunc("GET /api/v1/media/source", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, []map[string]any{
+			{"name": "TheMovieDb", "source": "themoviedb", "enabled": true},
+			{"name": "豆瓣", "source": "douban", "enabled": true},
+		})
 	})
 	mux.HandleFunc("GET /api/v1/discover/{source}", s.handleDiscover)
 	mux.HandleFunc("GET /api/v1/recommend/{source}", s.handleRecommend)
@@ -216,35 +227,40 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 }
 
 func (s *Service) handleDiscover(w http.ResponseWriter, r *http.Request) {
-	source := r.PathValue("source")
+	source := strings.ToLower(r.PathValue("source"))
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 	if page <= 0 {
 		page = 1
 	}
 	switch source {
 	case "tencent", "mgtv", "bilibili", "migu":
-		writeJSON(w, http.StatusOK, s.fetchCNDiscover(r.Context(), source, page))
+		httpx.OK(w, s.fetchCNDiscover(r.Context(), source, page))
 		return
 	default:
 		mt := r.URL.Query().Get("mtype")
 		ep := "/discover/movie"
 		label := "电影"
-		if mt == "电视剧" || mt == "tv" {
+		if mt == "电视剧" || mt == "tv" || strings.Contains(source, "tv") {
 			ep = "/discover/tv"
 			label = "电视剧"
 		}
 		q := url.Values{"page": {strconv.Itoa(page)}, "sort_by": {"popularity.desc"}}
+		for _, k := range []string{"sort_by", "with_genres", "with_original_language", "vote_average.gte", "with_watch_providers"} {
+			if v := strings.TrimSpace(r.URL.Query().Get(k)); v != "" {
+				q.Set(k, v)
+			}
+		}
 		raw, err := s.tmdbGet(r.Context(), ep, q)
 		if err != nil {
-			writeJSON(w, http.StatusOK, []MediaCard{})
+			httpx.OK(w, []MediaCard{})
 			return
 		}
-		writeJSON(w, http.StatusOK, parseTMDBResults(raw, label))
+		httpx.OK(w, parseTMDBResults(raw, label))
 	}
 }
 
 func (s *Service) handleRecommend(w http.ResponseWriter, r *http.Request) {
-	source := r.PathValue("source")
+	source := strings.ToLower(r.PathValue("source"))
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 	if page <= 0 {
 		page = 1
@@ -259,46 +275,53 @@ func (s *Service) handleRecommend(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, err := s.tmdbGet(r.Context(), ep, url.Values{"page": {strconv.Itoa(page)}})
 	if err != nil {
-		writeJSON(w, http.StatusOK, []MediaCard{})
+		httpx.OK(w, []MediaCard{})
 		return
 	}
-	writeJSON(w, http.StatusOK, parseTMDBResults(raw, label))
+	httpx.OK(w, parseTMDBResults(raw, label))
 }
 
 func (s *Service) handleMediaSearch(w http.ResponseWriter, r *http.Request) {
 	title := strings.TrimSpace(r.URL.Query().Get("title"))
 	if title == "" {
-		writeJSON(w, http.StatusOK, []MediaCard{})
+		httpx.OK(w, []MediaCard{})
 		return
 	}
 	cards, err := s.SearchTMDB(r.Context(), title, r.URL.Query().Get("year"), r.URL.Query().Get("type"))
 	if err != nil {
-		writeJSON(w, http.StatusOK, []MediaCard{})
+		httpx.OK(w, []MediaCard{})
 		return
 	}
-	writeJSON(w, http.StatusOK, cards)
+	httpx.OK(w, cards)
 }
 
 func (s *Service) handleMediaDetail(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimPrefix(r.PathValue("id"), "tmdb:")
 	mt := r.URL.Query().Get("type_name")
 	ep := "/movie/" + id
+	label := "电影"
 	if mt == "电视剧" || mt == "tv" {
 		ep = "/tv/" + id
+		label = "电视剧"
 	}
 	raw, err := s.tmdbGet(r.Context(), ep, url.Values{"append_to_response": {"credits,external_ids"}})
 	if err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]any{"success": false, "message": err.Error()})
+		httpx.Fail(w, http.StatusNotFound, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, raw)
+	raw["source"] = "themoviedb"
+	raw["media_source"] = "themoviedb"
+	raw["media_id"] = id
+	raw["tmdb_id"], _ = strconv.Atoi(id)
+	raw["type"] = label
+	httpx.OK(w, raw)
 }
 
 func (s *Service) handleRecognize(w http.ResponseWriter, r *http.Request) {
 	title := strings.TrimSpace(r.URL.Query().Get("title"))
 	subtitle := strings.TrimSpace(r.URL.Query().Get("subtitle"))
 	if title == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": "缺少标题"})
+		httpx.Fail(w, http.StatusBadRequest, "缺少标题")
 		return
 	}
 	var meta any
@@ -330,14 +353,8 @@ func (s *Service) handleRecognize(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	httpx.OK(w, map[string]any{
 		"meta_info":  meta,
 		"media_info": matched,
 	})
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
 }

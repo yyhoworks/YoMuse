@@ -11,6 +11,7 @@ ignore (
 
 require (
 	github.com/tetratelabs/wazero v1.9.0
+	golang.org/x/crypto v0.55.0
 	modernc.org/sqlite v1.39.1
 )
 

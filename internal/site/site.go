@@ -11,16 +11,48 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/yyhoworks/YoMovie/internal/httpx"
 	"github.com/yyhoworks/YoMovie/internal/store"
 )
 
+// FlexID unmarshals both JSON numbers (e.g. MP3 frontend id: 0) and strings into a canonical string ID.
+type FlexID string
+
+func (f *FlexID) UnmarshalJSON(b []byte) error {
+	s := strings.TrimSpace(string(b))
+	if s == "" || s == "null" || s == "0" || s == `""` {
+		*f = ""
+		return nil
+	}
+	if strings.HasPrefix(s, `"`) {
+		var str string
+		if err := json.Unmarshal(b, &str); err != nil {
+			return err
+		}
+		*f = FlexID(strings.TrimSpace(str))
+		return nil
+	}
+	var n int64
+	if err := json.Unmarshal(b, &n); err == nil {
+		if n <= 0 {
+			*f = ""
+		} else {
+			*f = FlexID(strconv.FormatInt(n, 10))
+		}
+		return nil
+	}
+	return fmt.Errorf("invalid site id: %s", s)
+}
+
 // Site describes a configured PT/indexer site (Prowlarr, direct RSS, or thin generic NexusPHP).
 type Site struct {
-	ID         string  `json:"id"`
+	ID         FlexID  `json:"id"`
 	Name       string  `json:"name"`
 	Domain     string  `json:"domain,omitempty"`
 	URL        string  `json:"url,omitempty"`
@@ -33,7 +65,7 @@ type Site struct {
 	SignInNote string  `json:"signin_note,omitempty"`
 }
 
-// SiteStat holds lightweight NexusPHP traffic statistics (replacing SiteStatistic plugin).
+// SiteStat holds lightweight NexusPHP traffic statistics.
 type SiteStat struct {
 	SiteID   string `json:"site_id"`
 	SiteName string `json:"site_name"`
@@ -58,6 +90,15 @@ func New(st *store.Store) *Service {
 	}
 }
 
+func (s *Service) hydrateMeta(ctx context.Context, st *Site) {
+	if u, ok, _ := s.store.GetSetting(ctx, "SITE_URL_"+string(st.ID)); ok && u != "" {
+		st.URL = u
+		if parsed, err := url.Parse(u); err == nil && parsed.Hostname() != "" {
+			st.Domain = parsed.Hostname()
+		}
+	}
+}
+
 func (s *Service) List(ctx context.Context) ([]Site, error) {
 	rows, err := s.store.DB().QueryContext(ctx, `SELECT id, name, kind, rss_url, hr_hours, min_ratio, enabled FROM sites ORDER BY name ASC`)
 	if err != nil {
@@ -66,23 +107,50 @@ func (s *Service) List(ctx context.Context) ([]Site, error) {
 	defer rows.Close()
 	out := []Site{}
 	for rows.Next() {
+		var id string
 		var st Site
 		var en int
-		if err := rows.Scan(&st.ID, &st.Name, &st.Kind, &st.RSSURL, &st.HRHours, &st.MinRatio, &en); err != nil {
+		if err := rows.Scan(&id, &st.Name, &st.Kind, &st.RSSURL, &st.HRHours, &st.MinRatio, &en); err != nil {
 			return nil, err
 		}
+		st.ID = FlexID(id)
 		st.IsActive = en == 1
 		out = append(out, st)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		s.hydrateMeta(ctx, &out[i])
+	}
+	return out, nil
 }
 
-func (s *Service) Save(ctx context.Context, st Site) error {
+func (s *Service) GetByID(ctx context.Context, id string) (Site, error) {
+	var st Site
+	var rawID string
+	var en int
+	err := s.store.DB().QueryRowContext(ctx, `SELECT id, name, kind, rss_url, hr_hours, min_ratio, enabled FROM sites WHERE id = ?`, id).
+		Scan(&rawID, &st.Name, &st.Kind, &st.RSSURL, &st.HRHours, &st.MinRatio, &en)
+	if err != nil {
+		return st, err
+	}
+	st.ID = FlexID(rawID)
+	st.IsActive = en == 1
+	s.hydrateMeta(ctx, &st)
+	return st, nil
+}
+
+func (s *Service) Save(ctx context.Context, st *Site) error {
 	if st.ID == "" {
-		st.ID = fmt.Sprintf("site-%d", time.Now().UnixNano())
+		st.ID = FlexID(fmt.Sprintf("site-%d", time.Now().UnixNano()))
 	}
 	if st.Kind == "" {
-		st.Kind = "prowlarr"
+		if st.RSSURL != "" {
+			st.Kind = "rss"
+		} else {
+			st.Kind = "prowlarr"
+		}
 	}
 	en := 0
 	if st.IsActive {
@@ -95,15 +163,15 @@ func (s *Service) Save(ctx context.Context, st Site) error {
 			name = excluded.name, kind = excluded.kind, rss_url = excluded.rss_url,
 			hr_hours = excluded.hr_hours, min_ratio = excluded.min_ratio,
 			enabled = excluded.enabled, updated_at = CURRENT_TIMESTAMP
-	`, st.ID, st.Name, st.Kind, st.RSSURL, st.HRHours, st.MinRatio, en)
+	`, string(st.ID), st.Name, st.Kind, st.RSSURL, st.HRHours, st.MinRatio, en)
 	if err != nil {
 		return err
 	}
 	if st.Cookie != "" {
-		_ = s.store.SetSetting(ctx, "SITE_COOKIE_"+st.ID, st.Cookie)
+		_ = s.store.SetSetting(ctx, "SITE_COOKIE_"+string(st.ID), st.Cookie)
 	}
 	if st.URL != "" {
-		_ = s.store.SetSetting(ctx, "SITE_URL_"+st.ID, st.URL)
+		_ = s.store.SetSetting(ctx, "SITE_URL_"+string(st.ID), st.URL)
 	}
 	return nil
 }
@@ -119,12 +187,11 @@ func (s *Service) AutoSignIn(ctx context.Context) ([]map[string]any, error) {
 		if !st.IsActive || st.Kind != "nexusphp" {
 			continue
 		}
-		baseURL, _, _ := s.store.GetSetting(ctx, "SITE_URL_"+st.ID)
-		cookie, _, _ := s.store.GetSetting(ctx, "SITE_COOKIE_"+st.ID)
-		if baseURL == "" || cookie == "" {
+		cookie, _, _ := s.store.GetSetting(ctx, "SITE_COOKIE_"+string(st.ID))
+		if st.URL == "" || cookie == "" {
 			continue
 		}
-		msg, ok := s.signInNexusPHP(ctx, strings.TrimRight(baseURL, "/")+"/attendance.php", cookie)
+		msg, ok := s.signInNexusPHP(ctx, strings.TrimRight(st.URL, "/")+"/attendance.php", cookie)
 		results = append(results, map[string]any{"site": st.Name, "ok": ok, "message": msg})
 	}
 	return results, nil
@@ -160,7 +227,7 @@ var (
 	reBonus  = regexp.MustCompile(`(?:魔力值|Bonus)[^0-9]*([0-9,]+(?:\.[0-9]+)?)`)
 )
 
-// FetchStatistics parses lightweight NexusPHP usercp/index metrics for enabled NexusPHP sites.
+// FetchStatistics parses lightweight NexusPHP index metrics for enabled NexusPHP sites.
 func (s *Service) FetchStatistics(ctx context.Context) ([]SiteStat, error) {
 	sites, err := s.List(ctx)
 	if err != nil {
@@ -171,13 +238,12 @@ func (s *Service) FetchStatistics(ctx context.Context) ([]SiteStat, error) {
 		if !st.IsActive || st.Kind != "nexusphp" {
 			continue
 		}
-		baseURL, _, _ := s.store.GetSetting(ctx, "SITE_URL_"+st.ID)
-		cookie, _, _ := s.store.GetSetting(ctx, "SITE_COOKIE_"+st.ID)
-		if baseURL == "" || cookie == "" {
+		cookie, _, _ := s.store.GetSetting(ctx, "SITE_COOKIE_"+string(st.ID))
+		if st.URL == "" || cookie == "" {
 			continue
 		}
-		stat := SiteStat{SiteID: st.ID, SiteName: st.Name, Checked: time.Now().Unix()}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(baseURL, "/")+"/index.php", nil)
+		stat := SiteStat{SiteID: string(st.ID), SiteName: st.Name, Checked: time.Now().Unix()}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(st.URL, "/")+"/index.php", nil)
 		if err != nil {
 			continue
 		}
@@ -259,41 +325,52 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/site/", s.handleList)
 	mux.HandleFunc("POST /api/v1/site/", s.handleSave)
 	mux.HandleFunc("PUT /api/v1/site/", s.handleSave)
-	mux.HandleFunc("DELETE /api/v1/site/{id}", s.handleDelete)
 	mux.HandleFunc("GET /api/v1/site/test/{id}", s.handleTest)
 	mux.HandleFunc("POST /api/v1/site/signin", s.handleSignIn)
 	mux.HandleFunc("GET /api/v1/site/statistic", s.handleStatistic)
+	mux.HandleFunc("POST /api/v1/site/cookiecloud", s.handleCookieCloud)
+	mux.HandleFunc("GET /api/v1/site/{id}", s.handleGetOne)
+	mux.HandleFunc("DELETE /api/v1/site/{id}", s.handleDelete)
 }
 
 func (s *Service) handleList(w http.ResponseWriter, r *http.Request) {
 	sites, err := s.List(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "message": err.Error()})
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, sites)
+	httpx.OK(w, sites)
+}
+
+func (s *Service) handleGetOne(w http.ResponseWriter, r *http.Request) {
+	st, err := s.GetByID(r.Context(), r.PathValue("id"))
+	if err != nil {
+		httpx.Fail(w, http.StatusNotFound, "未找到该站点")
+		return
+	}
+	httpx.OK(w, st)
 }
 
 func (s *Service) handleSave(w http.ResponseWriter, r *http.Request) {
 	var st Site
 	if err := json.NewDecoder(r.Body).Decode(&st); err != nil || strings.TrimSpace(st.Name) == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": "站点名称不能为空"})
+		httpx.Fail(w, http.StatusBadRequest, "站点名称不能为空或参数无效")
 		return
 	}
-	if err := s.Save(r.Context(), st); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "message": err.Error()})
+	if err := s.Save(r.Context(), &st); err != nil {
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": st})
+	st.Cookie = ""
+	httpx.OKMessage(w, "站点已保存", st)
 }
 
 func (s *Service) handleDelete(w http.ResponseWriter, r *http.Request) {
-	_, err := s.store.DB().ExecContext(r.Context(), `DELETE FROM sites WHERE id = ?`, r.PathValue("id"))
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "message": err.Error()})
+	if _, err := s.store.DB().ExecContext(r.Context(), `DELETE FROM sites WHERE id = ?`, r.PathValue("id")); err != nil {
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"success": true})
+	httpx.OK(w, map[string]any{"deleted": true})
 }
 
 func (s *Service) handleTest(w http.ResponseWriter, r *http.Request) {
@@ -303,12 +380,12 @@ func (s *Service) handleTest(w http.ResponseWriter, r *http.Request) {
 		_ = s.store.DB().QueryRowContext(r.Context(), `SELECT rss_url FROM sites WHERE id = ?`, id).Scan(&u)
 	}
 	if u == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": "该站点未配置 URL 或 RSS 地址"})
+		httpx.Fail(w, http.StatusBadRequest, "该站点未配置 URL 或 RSS 地址")
 		return
 	}
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, u, nil)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": err.Error()})
+		httpx.Fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if ck, ok, _ := s.store.GetSetting(r.Context(), "SITE_COOKIE_"+id); ok && ck != "" {
@@ -317,33 +394,90 @@ func (s *Service) handleTest(w http.ResponseWriter, r *http.Request) {
 	req.Header.Set("User-Agent", "Mozilla/5.0")
 	resp, err := s.client.Do(req)
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"success": false, "message": err.Error()})
+		httpx.Fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
 	_ = resp.Body.Close()
-	writeJSON(w, http.StatusOK, map[string]any{"success": resp.StatusCode < 400, "message": fmt.Sprintf("HTTP %d", resp.StatusCode)})
+	if resp.StatusCode >= 400 {
+		httpx.Fail(w, http.StatusBadGateway, fmt.Sprintf("HTTP %d", resp.StatusCode))
+		return
+	}
+	httpx.OKMessage(w, fmt.Sprintf("连接正常 (HTTP %d)", resp.StatusCode), map[string]any{"status": resp.StatusCode})
 }
 
 func (s *Service) handleSignIn(w http.ResponseWriter, r *http.Request) {
 	res, err := s.AutoSignIn(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "message": err.Error()})
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": res})
+	httpx.OK(w, res)
 }
 
 func (s *Service) handleStatistic(w http.ResponseWriter, r *http.Request) {
 	stats, err := s.FetchStatistics(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "message": err.Error()})
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, stats)
+	httpx.OK(w, stats)
 }
 
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+func (s *Service) handleCookieCloud(w http.ResponseWriter, r *http.Request) {
+	host, _, _ := s.store.GetSetting(r.Context(), "COOKIECLOUD_HOST")
+	uuid, _, _ := s.store.GetSetting(r.Context(), "COOKIECLOUD_KEY")
+	pass, _, _ := s.store.GetSetting(r.Context(), "COOKIECLOUD_PASSWORD")
+	if strings.TrimSpace(host) == "" || strings.TrimSpace(uuid) == "" || pass == "" {
+		httpx.Fail(w, http.StatusBadRequest, "未配置 CookieCloud 地址、UUID 或密码")
+		return
+	}
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, strings.TrimRight(strings.TrimSpace(host), "/")+"/get/"+strings.TrimSpace(uuid), nil)
+	if err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	resp, err := s.client.Do(req)
+	if err != nil {
+		httpx.Fail(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	defer resp.Body.Close()
+	var payload struct {
+		Encrypted string `json:"encrypted"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&payload); err != nil || payload.Encrypted == "" {
+		httpx.Fail(w, http.StatusBadGateway, "CookieCloud 响应异常")
+		return
+	}
+	plain, err := DecryptCookieCloud(strings.TrimSpace(uuid), pass, payload.Encrypted)
+	if err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var decoded struct {
+		CookieData map[string][]struct {
+			Name  string `json:"name"`
+			Value string `json:"value"`
+		} `json:"cookie_data"`
+	}
+	if err := json.Unmarshal(plain, &decoded); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, "CookieCloud 解密内容 JSON 解析失败")
+		return
+	}
+	sites, _ := s.List(r.Context())
+	synced := 0
+	for _, st := range sites {
+		if st.Domain == "" {
+			continue
+		}
+		if cookies, ok := decoded.CookieData[st.Domain]; ok && len(cookies) > 0 {
+			pairs := make([]string, 0, len(cookies))
+			for _, c := range cookies {
+				pairs = append(pairs, c.Name+"="+c.Value)
+			}
+			_ = s.store.SetSetting(r.Context(), "SITE_COOKIE_"+string(st.ID), strings.Join(pairs, "; "))
+			synced++
+		}
+	}
+	httpx.OKMessage(w, fmt.Sprintf("CookieCloud 同步完成，更新 %d 个站点", synced), map[string]any{"synced": synced})
 }

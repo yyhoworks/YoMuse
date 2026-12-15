@@ -3,9 +3,11 @@ package cloudstrm
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/yyhoworks/YoLink/pkg/cloud"
+	"github.com/yyhoworks/YoMovie/internal/httpx"
 	"github.com/yyhoworks/YoMovie/internal/store"
 )
 
@@ -27,16 +29,11 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/strm/generate", s.handleGenerate)
 	mux.HandleFunc("POST /api/v1/strm/generate-dir", s.handleGenerate)
 	mux.HandleFunc("POST /api/v1/strm/cancel", s.handleCancel)
+	mux.HandleFunc("POST /api/v1/strm/retry-failed", s.handleRetryFailed)
 	mux.HandleFunc("POST /api/v1/strm/repair", s.handleRepair)
 	mux.HandleFunc("POST /api/v1/strm/migrate-prefix", s.handleMigratePrefix)
 	mux.HandleFunc("POST /api/v1/strm/diagnose", s.handleDiagnose)
 	mux.HandleFunc("POST /api/v1/strm/linked-delete/{id}/undo", s.handleUndoLinkedDelete)
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
 }
 
 func (s *Service) handleOverview(w http.ResponseWriter, r *http.Request) {
@@ -70,112 +67,150 @@ func (s *Service) handleOverview(w http.ResponseWriter, r *http.Request) {
 		latestJob["created"] = j.Created
 		latestJob["skipped"] = j.Skipped
 		latestJob["failed"] = j.Errors
-		if j.Status == "completed" {
+		if j.Status == "completed" || j.Status == "partial_failed" {
 			latestJob["progress"] = 100
 		}
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"success": true,
-		"data": map[string]any{
-			"base_url":       s.BaseURL(ctx),
-			"total_strm":     totalMedia,
-			"running_job_id": runningID,
-			"cache":          s.playSvc.Cache.Stats(),
-			"accounts":       accounts,
-			"rules":          rules,
-			"jobs":           jobs,
-			"job":            latestJob,
-			"linked_delete":  deletes,
-		},
+	pendingDeletes := make([]store.LinkedDeleteItem, 0, len(deletes))
+	for _, d := range deletes {
+		if d.Status == "pending" {
+			pendingDeletes = append(pendingDeletes, d)
+		}
+	}
+
+	httpx.OK(w, map[string]any{
+		"base_url":              s.BaseURL(ctx),
+		"total_strm":            totalMedia,
+		"strm_total":            totalMedia,
+		"running_job_id":        runningID,
+		"cache":                 s.playSvc.Cache.Stats(),
+		"accounts":              accounts,
+		"rules":                 rules,
+		"jobs":                  jobs,
+		"job":                   latestJob,
+		"linked_delete":         deletes,
+		"linked_delete_pending": len(pendingDeletes),
 	})
 }
 
 func (s *Service) handleSaveAccount(w http.ResponseWriter, r *http.Request) {
 	var acc cloud.Account
 	if err := json.NewDecoder(r.Body).Decode(&acc); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": "无效的账号请求体"})
+		httpx.Fail(w, http.StatusBadRequest, "无效的账号请求体")
 		return
 	}
 	if acc.ID == "" {
 		acc.ID = newID()
 	}
 	if acc.Provider == "" || acc.Name == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": "网盘类型与账号名称不能为空"})
+		httpx.Fail(w, http.StatusBadRequest, "网盘类型与账号名称不能为空")
 		return
 	}
 	if err := s.store.SaveAccount(acc); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "message": err.Error()})
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	acc.Secrets = nil
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": acc})
+	httpx.OKMessage(w, "网盘账号已保存", acc)
 }
 
 func (s *Service) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.DeleteAccount(r.Context(), r.PathValue("id")); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "message": err.Error()})
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"success": true})
+	httpx.OK(w, map[string]any{"deleted": true})
 }
 
 func (s *Service) handleTestAccount(w http.ResponseWriter, r *http.Request) {
 	res, err := s.TestAccount(r.Context(), r.PathValue("id"))
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]any{"success": false, "message": err.Error()})
+		httpx.Fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": res})
+	httpx.OK(w, res)
 }
 
 func (s *Service) handleListDir(w http.ResponseWriter, r *http.Request) {
 	parent := r.URL.Query().Get("parent")
 	entries, err := s.ListCloudDir(r.Context(), r.PathValue("id"), parent)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]any{"success": false, "message": err.Error()})
+		httpx.Fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": entries})
+	httpx.OK(w, entries)
 }
 
 func (s *Service) handleSaveRule(w http.ResponseWriter, r *http.Request) {
 	var rule store.StrmRule
 	if err := json.NewDecoder(r.Body).Decode(&rule); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": "无效的规则参数"})
+		httpx.Fail(w, http.StatusBadRequest, "无效的规则参数")
 		return
 	}
 	if rule.ID == "" {
 		rule.ID = newID()
 	}
 	if rule.AccountID == "" || rule.OutputDir == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": "所属网盘账号与本地输出目录不能为空"})
+		httpx.Fail(w, http.StatusBadRequest, "所属网盘账号与本地输出目录不能为空")
 		return
+	}
+	if rule.RemoteDir == "" {
+		rule.RemoteDir = "0"
+	}
+	if rule.RemotePath == "" {
+		rule.RemotePath = "/"
 	}
 	if err := s.store.SaveStrmRule(r.Context(), rule); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "message": err.Error()})
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": rule})
+	httpx.OKMessage(w, "STRM 规则已保存", rule)
 }
 
 func (s *Service) handleGenerate(w http.ResponseWriter, r *http.Request) {
 	var req GenerateRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": "无效的 STRM 生成请求"})
+		httpx.Fail(w, http.StatusBadRequest, "无效的 STRM 生成请求")
 		return
 	}
 	job, result, err := s.StartGenerate(r.Context(), req)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": err.Error()})
+		httpx.Fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "job": job, "result": result})
+	httpx.OKMessage(w, "任务已提交", map[string]any{
+		"active":   job.Status == "running",
+		"mode":     job.Mode,
+		"target":   job.RuleID,
+		"progress": 0,
+		"created":  job.Created,
+		"skipped":  job.Skipped,
+		"failed":   job.Errors,
+		"job":      job,
+		"result":   result,
+	})
 }
 
 func (s *Service) handleCancel(w http.ResponseWriter, _ *http.Request) {
 	ok := s.CancelActive()
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "cancelled": ok})
+	httpx.OK(w, map[string]any{"cancelled": ok})
+}
+
+func (s *Service) handleRetryFailed(w http.ResponseWriter, r *http.Request) {
+	jobs, _ := s.store.ListStrmJobs(r.Context(), 10)
+	for _, j := range jobs {
+		if j.Status == "failed" || j.Status == "partial_failed" {
+			job, res, err := s.StartGenerate(r.Context(), GenerateRequest{RuleID: j.RuleID, Mode: "incremental"})
+			if err != nil {
+				httpx.Fail(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			httpx.OKMessage(w, "已重新提交增量补全任务", map[string]any{"job": job, "result": res})
+			return
+		}
+	}
+	httpx.OKMessage(w, "暂无需要重试的失败任务", map[string]any{"retried": false})
 }
 
 func (s *Service) handleRepair(w http.ResponseWriter, r *http.Request) {
@@ -186,10 +221,10 @@ func (s *Service) handleRepair(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	rep, err := s.RepairMissing(r.Context(), body.RuleID, body.DryRun)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "message": err.Error()})
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": rep})
+	httpx.OK(w, rep)
 }
 
 func (s *Service) handleMigratePrefix(w http.ResponseWriter, r *http.Request) {
@@ -200,38 +235,52 @@ func (s *Service) handleMigratePrefix(w http.ResponseWriter, r *http.Request) {
 		DryRun    bool   `json:"dry_run"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": "无效的迁移参数"})
+		httpx.Fail(w, http.StatusBadRequest, "无效的迁移参数")
 		return
 	}
-	rep, err := s.MigratePrefix(body.OutputDir, body.OldPrefix, body.NewPrefix, body.DryRun)
+	rep, err := s.MigratePrefix(r.Context(), body.OutputDir, body.OldPrefix, body.NewPrefix, body.DryRun)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": err.Error()})
+		httpx.Fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": rep})
+	httpx.OK(w, rep)
 }
 
 func (s *Service) handleDiagnose(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		MediaID string `json:"media_id"`
+		MediaID   string `json:"media_id"`
+		AccountID string `json:"account_id"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.MediaID == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": "缺少 media_id"})
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, "无效的诊断请求")
 		return
 	}
-	res, err := s.DiagnoseMedia(r.Context(), body.MediaID)
-	if err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]any{"success": false, "message": err.Error()})
+	if strings.TrimSpace(body.MediaID) != "" {
+		res, err := s.DiagnoseMedia(r.Context(), body.MediaID)
+		if err != nil {
+			httpx.Fail(w, http.StatusNotFound, err.Error())
+			return
+		}
+		httpx.OK(w, map[string]any{"probe": res, "checked_at": time.Now().Unix()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": res, "checked_at": time.Now().Unix()})
+	if strings.TrimSpace(body.AccountID) != "" {
+		res, err := s.TestAccount(r.Context(), body.AccountID)
+		if err != nil {
+			httpx.Fail(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		httpx.OK(w, map[string]any{"account": res, "checked_at": time.Now().Unix()})
+		return
+	}
+	httpx.Fail(w, http.StatusBadRequest, "缺少 media_id 或 account_id")
 }
 
 func (s *Service) handleUndoLinkedDelete(w http.ResponseWriter, r *http.Request) {
 	undone, err := s.store.UndoLinkedDelete(r.Context(), r.PathValue("id"))
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "message": err.Error()})
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "undone": undone})
+	httpx.OK(w, map[string]any{"undone": undone})
 }

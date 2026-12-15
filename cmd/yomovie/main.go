@@ -139,7 +139,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("init cloudstrm service: %v", err)
 	}
-	fmSvc := filemgr.New(cloudSvc)
+	fmSvc := filemgr.New(st, cloudSvc)
 	dashSvc := dashboard.New(st, sysSvc, dlSvc.Stats)
 
 	// Register built-in scheduled jobs replacing MP3 plugins & cron services.
@@ -193,11 +193,14 @@ func main() {
 		Addr:              addr,
 		Handler:           authSvc.Middleware(mux),
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
 	}
 
+	shutdownDone := make(chan struct{})
 	go func() {
+		defer close(shutdownDone)
 		<-ctx.Done()
-		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(shutCtx)
 	}()
@@ -206,4 +209,8 @@ func main() {
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatalf("http server: %v", err)
 	}
+	stop()
+	<-shutdownDone
+	cloudSvc.Shutdown()
+	sysSvc.WaitJobs()
 }

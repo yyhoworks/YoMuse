@@ -1,0 +1,32 @@
+services:
+  yomovie:
+    image: yomovie:local
+    container_name: yomovie
+    restart: unless-stopped
+    ports:
+      - "8798:8798"
+    environment:
+      - TZ=Asia/Shanghai
+      - YOMOVIE_ADDR=:8798
+      - YOMOVIE_DATA_DIR=/data
+      - YOMOVIE_BASE_URL=http://192.168.1.10:8798
+      - YOMOVIE_ADMIN_USER=demo_user
+      - YOMOVIE_ADMIN_PASSWORD=change-me-on-first-boot
+    volumes:
+      - ./data:/data
+      - /volume1/downloads:/downloads
+      - /volume1/media:/media
+      - /volume1/strm:/strm
+
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:latest
+    container_name: prowlarr
+    restart: unless-stopped
+    ports:
+      - "9696:9696"
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Asia/Shanghai
+    volumes:
+      - ./prowlarr-config:/config

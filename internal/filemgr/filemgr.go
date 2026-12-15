@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/yyhoworks/YoMovie/internal/cloudstrm"
+	"github.com/yyhoworks/YoMovie/internal/httpx"
+	"github.com/yyhoworks/YoMovie/internal/store"
 )
 
 // FileItem matches MoviePilot-Frontend's FileManager item contract for both local and cloud storage.
@@ -26,14 +28,17 @@ type FileItem struct {
 
 // Service unifies local filesystem management and 4 cloud drives browsing via cloudstrm.
 type Service struct {
+	store *store.Store
 	cloud *cloudstrm.Service
 }
 
-func New(cloud *cloudstrm.Service) *Service {
-	return &Service{cloud: cloud}
+func New(st *store.Store, cloud *cloudstrm.Service) *Service {
+	return &Service{store: st, cloud: cloud}
 }
 
 func (s *Service) RegisterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/storage/options", s.handleOptions)
+	mux.HandleFunc("GET /api/v1/download/paths", s.handleDownloadPaths)
 	mux.HandleFunc("POST /api/v1/storage/list", s.handleList)
 	mux.HandleFunc("POST /api/v1/storage/mkdir", s.handleMkdir)
 	mux.HandleFunc("POST /api/v1/storage/rename", s.handleRename)
@@ -41,24 +46,64 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 }
 
 type storageReq struct {
-	Storage   string `json:"storage"` // "local" or "cloud:<accountID>"
-	Path      string `json:"path"`
-	Name      string `json:"name"`
-	NewName   string `json:"new_name"`
-	FileID    string `json:"fileid"`
+	Storage string `json:"storage"` // "local" or "cloud:<accountID>"
+	Path    string `json:"path"`
+	Name    string `json:"name"`
+	NewName string `json:"new_name"`
+	FileID  string `json:"fileid"`
+}
+
+func isLocalStorage(st string) bool {
+	return st == "" || st == "local"
+}
+
+func (s *Service) handleOptions(w http.ResponseWriter, r *http.Request) {
+	opts := []map[string]any{
+		{"type": "local", "name": "本地存储", "storage": "local"},
+	}
+	if s.store != nil {
+		if accs, err := s.store.ListAccounts(r.Context()); err == nil {
+			for _, a := range accs {
+				if !a.Disabled {
+					opts = append(opts, map[string]any{
+						"type":    "cloud",
+						"name":    a.Name + " (" + a.Provider + ")",
+						"storage": "cloud:" + a.ID,
+					})
+				}
+			}
+		}
+	}
+	httpx.OK(w, opts)
+}
+
+func (s *Service) handleDownloadPaths(w http.ResponseWriter, r *http.Request) {
+	paths := []string{}
+	if s.store != nil {
+		if rows, err := s.store.DB().QueryContext(r.Context(), `SELECT DISTINCT src_path FROM directories WHERE src_path != ''`); err == nil {
+			defer rows.Close()
+			for rows.Next() {
+				var p string
+				if rows.Scan(&p) == nil {
+					paths = append(paths, p)
+				}
+			}
+		}
+	}
+	httpx.OK(w, paths)
 }
 
 func (s *Service) handleList(w http.ResponseWriter, r *http.Request) {
 	var req storageReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": "无效的目录请求"})
+		httpx.Fail(w, http.StatusBadRequest, "无效的目录请求")
 		return
 	}
 	if strings.HasPrefix(req.Storage, "cloud:") && s.cloud != nil {
 		accountID := strings.TrimPrefix(req.Storage, "cloud:")
 		entries, err := s.cloud.ListCloudDir(r.Context(), accountID, req.FileID)
 		if err != nil {
-			writeJSON(w, http.StatusBadGateway, map[string]any{"success": false, "message": err.Error()})
+			httpx.Fail(w, http.StatusBadGateway, err.Error())
 			return
 		}
 		out := make([]FileItem, 0, len(entries))
@@ -80,7 +125,11 @@ func (s *Service) handleList(w http.ResponseWriter, r *http.Request) {
 				PickCode:  e.PickCode,
 			})
 		}
-		writeJSON(w, http.StatusOK, out)
+		httpx.OK(w, out)
+		return
+	}
+	if !isLocalStorage(req.Storage) {
+		httpx.Fail(w, http.StatusBadRequest, "不支持的存储类型: "+req.Storage)
 		return
 	}
 
@@ -90,7 +139,7 @@ func (s *Service) handleList(w http.ResponseWriter, r *http.Request) {
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": err.Error()})
+		httpx.Fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	out := make([]FileItem, 0, len(entries))
@@ -115,57 +164,87 @@ func (s *Service) handleList(w http.ResponseWriter, r *http.Request) {
 			ModifyAt:  info.ModTime().Unix(),
 		})
 	}
-	writeJSON(w, http.StatusOK, out)
+	httpx.OK(w, out)
 }
 
 func (s *Service) handleMkdir(w http.ResponseWriter, r *http.Request) {
 	var req storageReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Path == "" || req.Name == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": "缺少目录路径或名称"})
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, "无效的目录创建请求")
 		return
 	}
-	if strings.ContainsAny(req.Name, "/\\") || req.Name == ".." {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": "目录名包含非法字符"})
+	if !isLocalStorage(req.Storage) {
+		httpx.Fail(w, http.StatusBadRequest, "网盘存储为只读浏览模式，不支持新建目录")
 		return
 	}
-	err := os.MkdirAll(filepath.Join(req.Path, req.Name), 0o755)
-	writeJSON(w, http.StatusOK, map[string]any{"success": err == nil, "message": errString(err)})
+	name := strings.TrimSpace(r.URL.Query().Get("name"))
+	if name == "" {
+		name = strings.TrimSpace(req.Name)
+	}
+	if req.Path == "" || name == "" {
+		httpx.Fail(w, http.StatusBadRequest, "缺少目录路径或名称")
+		return
+	}
+	if strings.ContainsAny(name, "/\\\x00") || name == "." || name == ".." {
+		httpx.Fail(w, http.StatusBadRequest, "目录名包含非法字符")
+		return
+	}
+	if err := os.MkdirAll(filepath.Join(req.Path, name), 0o755); err != nil {
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httpx.OK(w, map[string]any{"created": true})
 }
 
 func (s *Service) handleRename(w http.ResponseWriter, r *http.Request) {
 	var req storageReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Path == "" || req.NewName == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": "缺少原路径或新名称"})
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, "无效的重命名请求")
 		return
 	}
-	if strings.ContainsAny(req.NewName, "/\\") || req.NewName == ".." {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": "新名称包含非法字符"})
+	if !isLocalStorage(req.Storage) {
+		httpx.Fail(w, http.StatusBadRequest, "网盘存储为只读浏览模式，不支持重命名")
 		return
 	}
-	target := filepath.Join(filepath.Dir(req.Path), req.NewName)
-	err := os.Rename(req.Path, target)
-	writeJSON(w, http.StatusOK, map[string]any{"success": err == nil, "message": errString(err)})
+	newName := strings.TrimSpace(r.URL.Query().Get("new_name"))
+	if newName == "" {
+		newName = strings.TrimSpace(req.NewName)
+	}
+	if req.Path == "" || newName == "" {
+		httpx.Fail(w, http.StatusBadRequest, "缺少原路径或新名称")
+		return
+	}
+	if strings.ContainsAny(newName, "/\\\x00") || newName == "." || newName == ".." {
+		httpx.Fail(w, http.StatusBadRequest, "新名称包含非法字符")
+		return
+	}
+	target := filepath.Join(filepath.Dir(req.Path), newName)
+	if err := os.Rename(req.Path, target); err != nil {
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httpx.OK(w, map[string]any{"renamed": true})
 }
 
 func (s *Service) handleDelete(w http.ResponseWriter, r *http.Request) {
 	var req storageReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Path == "" || req.Path == "/" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": "无效的删除路径"})
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, "无效的删除请求")
 		return
 	}
-	err := os.RemoveAll(req.Path)
-	writeJSON(w, http.StatusOK, map[string]any{"success": err == nil, "message": errString(err)})
-}
-
-func errString(err error) string {
-	if err == nil {
-		return ""
+	// Never let cloud storage requests touch the local filesystem!
+	if !isLocalStorage(req.Storage) {
+		httpx.Fail(w, http.StatusBadRequest, "网盘文件请通过 STRM 联动删除（回收站安全模式）处理，禁止直接本地删除")
+		return
 	}
-	return err.Error()
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	clean := filepath.Clean(req.Path)
+	if req.Path == "" || clean == "/" || clean == "." || clean == string(filepath.Separator) {
+		httpx.Fail(w, http.StatusBadRequest, "拒绝删除根目录或空路径")
+		return
+	}
+	if err := os.RemoveAll(clean); err != nil {
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httpx.OK(w, map[string]any{"deleted": true})
 }

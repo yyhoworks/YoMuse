@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/yyhoworks/YoMovie/internal/httpx"
 	"github.com/yyhoworks/YoMovie/internal/store"
 )
 
@@ -211,22 +212,17 @@ func RegisterRoute(mux *http.ServeMux, st *store.Store, onImported func(context.
 	mux.HandleFunc("POST /api/v1/system/import-mp3", func(w http.ResponseWriter, r *http.Request) {
 		var snap MP3Snapshot
 		if err := json.NewDecoder(r.Body).Decode(&snap); err != nil {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "message": "无效的 MP3 导出快照 JSON"})
+			httpx.Fail(w, http.StatusBadRequest, "无效的 MP3 导出快照 JSON")
 			return
 		}
 		rep, err := ImportSnapshot(r.Context(), st, snap)
 		if err != nil {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusInternalServerError)
-			_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "message": err.Error()})
+			httpx.Fail(w, http.StatusInternalServerError, err.Error())
 			return
 		}
 		if onImported != nil {
 			onImported(r.Context())
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": rep})
+		httpx.OKMessage(w, "MP3 配置快照已导入", rep)
 	})
 }

@@ -33,6 +33,7 @@ type Pool struct {
 
 	optMu        sync.RWMutex
 	activeOptKey string
+	activeOpts   MetaOptions
 }
 
 // NewPool compiles wasmBytes once and instantiates workerCount isolated workers.
@@ -168,8 +169,64 @@ func (p *Pool) WarmupOptions(ctx context.Context, cacheKey string, opts MetaOpti
 	}
 	p.optMu.Lock()
 	p.activeOptKey = cacheKey
+	p.activeOpts = opts
 	p.optMu.Unlock()
 	return nil
+}
+
+func (p *Pool) instantiateWorker(ctx context.Context, idx int) (*worker, error) {
+	fnNames := []string{
+		"set_options",
+		"parse_meta_batch",
+		"parse_meta_path",
+		"filter_torrents_json",
+		"parse_rss_json",
+	}
+	mcfg := wazero.NewModuleConfig().WithName(fmt.Sprintf("mp-core-%d-%d", idx, time.Now().UnixNano()))
+	mod, err := p.rt.InstantiateModule(ctx, p.compiled, mcfg)
+	if err != nil {
+		return nil, fmt.Errorf("mpcore: instantiate worker %d: %w", idx, err)
+	}
+	w := &worker{
+		mod:     mod,
+		alloc:   mod.ExportedFunction("alloc"),
+		dealloc: mod.ExportedFunction("dealloc"),
+		fns:     make(map[string]api.Function, len(fnNames)),
+	}
+	if w.alloc == nil || w.dealloc == nil {
+		_ = mod.Close(context.Background())
+		return nil, errors.New("mpcore: missing alloc/dealloc exports")
+	}
+	for _, name := range fnNames {
+		fn := mod.ExportedFunction(name)
+		if fn == nil {
+			_ = mod.Close(context.Background())
+			return nil, fmt.Errorf("mpcore: missing export %q", name)
+		}
+		w.fns[name] = fn
+	}
+	return w, nil
+}
+
+func (p *Pool) replacePoisonedWorker(w *worker) *worker {
+	_ = w.mod.Close(context.Background())
+	fresh, err := p.instantiateWorker(context.Background(), 0)
+	if err != nil {
+		return w
+	}
+	p.optMu.RLock()
+	key := p.activeOptKey
+	opts := p.activeOpts
+	p.optMu.RUnlock()
+	if key != "" {
+		if payload, err := json.Marshal(struct {
+			CacheKey string      `json:"cache_key"`
+			Options  MetaOptions `json:"options"`
+		}{CacheKey: key, Options: opts}); err == nil {
+			_, _ = fresh.call(context.Background(), "set_options", payload)
+		}
+	}
+	return fresh
 }
 
 func (p *Pool) call(ctx context.Context, fnName string, payload []byte) ([]byte, error) {
@@ -184,8 +241,12 @@ func (p *Pool) call(ctx context.Context, fnName string, payload []byte) ([]byte,
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	defer func() { p.ch <- w }()
-	return w.call(ctx, fnName, payload)
+	out, err := w.call(ctx, fnName, payload)
+	if w.mod.IsClosed() || (err != nil && ctx.Err() != nil) {
+		w = p.replacePoisonedWorker(w)
+	}
+	p.ch <- w
+	return out, err
 }
 
 func (w *worker) call(ctx context.Context, fnName string, payload []byte) ([]byte, error) {

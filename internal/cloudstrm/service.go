@@ -31,6 +31,7 @@ type Service struct {
 
 	mu        sync.Mutex
 	activeJob *activeRun
+	wg        sync.WaitGroup
 }
 
 type activeRun struct {
@@ -61,6 +62,12 @@ func newWithClouds(st *store.Store, clouds cloud.Clouds, providers *cloud.Provid
 		playKey:   playKey,
 		baseURL:   strings.TrimRight(baseURL, "/"),
 	}
+}
+
+// Shutdown cancels any active STRM scan and waits for its goroutine to exit cleanly.
+func (s *Service) Shutdown() {
+	s.CancelActive()
+	s.wg.Wait()
 }
 
 // BaseURL returns the configured external playback base URL, preferring SQLite setting if set.
@@ -103,28 +110,63 @@ func (s *Service) TestAccount(ctx context.Context, accountID string) (map[string
 
 // GenerateRequest triggers full, incremental, directory-scoped, or dry-run STRM generation.
 type GenerateRequest struct {
-	RuleID       string `json:"rule_id"`
-	Mode         string `json:"mode"` // "full" | "incremental" | "dir"
-	DryRun       bool   `json:"dry_run"`
-	SubFolderID  string `json:"sub_folder_id,omitempty"`
-	SubRelPath   string `json:"sub_rel_path,omitempty"`
-	SyncWait     bool   `json:"sync_wait,omitempty"`
+	RuleID      string `json:"rule_id"`
+	Mode        string `json:"mode"` // "full" | "incremental" | "dir" | "dry_run"
+	DryRun      bool   `json:"dry_run"`
+	SubFolderID string `json:"sub_folder_id,omitempty"`
+	SubRelPath  string `json:"sub_rel_path,omitempty"`
+	SyncWait    bool   `json:"sync_wait,omitempty"`
 }
 
-// StartGenerate launches a bounded single-flight STRM job (synchronous for dry-run or SyncWait).
+// StartGenerate launches a single-flight STRM job with strict mode validation and owned context.
 func (s *Service) StartGenerate(ctx context.Context, req GenerateRequest) (store.StrmJobRecord, *strm.RunResult, error) {
-	rule, err := s.store.GetStrmRule(ctx, req.RuleID)
-	if err != nil {
-		return store.StrmJobRecord{}, nil, fmt.Errorf("未找到 STRM 规则 %s: %w", req.RuleID, err)
+	mode := strings.TrimSpace(req.Mode)
+	if mode == "" {
+		mode = "incremental"
 	}
+	if mode == "dry_run" {
+		req.DryRun = true
+		mode = "full"
+	}
+	switch mode {
+	case "full", "incremental", "dir":
+	default:
+		return store.StrmJobRecord{}, nil, fmt.Errorf("不支持的生成模式: %s", mode)
+	}
+	if req.SubFolderID != "" {
+		mode = "dir"
+	}
+
+	var rule store.StrmRule
+	var err error
+	if strings.TrimSpace(req.RuleID) == "" {
+		rules, lerr := s.store.ListStrmRules(ctx)
+		if lerr != nil {
+			return store.StrmJobRecord{}, nil, lerr
+		}
+		found := false
+		for _, r := range rules {
+			if r.Enabled {
+				rule = r
+				found = true
+				break
+			}
+		}
+		if !found {
+			return store.StrmJobRecord{}, nil, errors.New("当前没有已启用的 STRM 规则，请先添加规则")
+		}
+	} else {
+		rule, err = s.store.GetStrmRule(ctx, req.RuleID)
+		if err != nil {
+			return store.StrmJobRecord{}, nil, fmt.Errorf("未找到 STRM 规则 %s: %w", req.RuleID, err)
+		}
+	}
+
 	acc, err := s.store.Account(rule.AccountID)
 	if err != nil {
 		return store.StrmJobRecord{}, nil, fmt.Errorf("未找到网盘账号 %s: %w", rule.AccountID, err)
 	}
-	mode := req.Mode
-	if mode == "" {
-		mode = "incremental"
-	}
+
 	jobID := newID()
 	job := store.StrmJobRecord{
 		ID:        jobID,
@@ -139,8 +181,6 @@ func (s *Service) StartGenerate(ctx context.Context, req GenerateRequest) (store
 	rootID := rule.RemoteDir
 	relRoot := ""
 	if req.SubFolderID != "" {
-		mode = "dir"
-		job.Mode = "dir"
 		rootID = req.SubFolderID
 		relRoot = req.SubRelPath
 	}
@@ -149,63 +189,96 @@ func (s *Service) StartGenerate(ctx context.Context, req GenerateRequest) (store
 	if mode == "incremental" {
 		existing, _ = s.store.ExistingMediaSizes(ctx, rule.ID)
 	}
+	basePlayURL := s.BaseURL(ctx)
+
+	if req.DryRun {
+		runReq := strm.RunRequest{
+			Account:       acc,
+			RootFolderID:  rootID,
+			RelativeRoot:  relRoot,
+			OutputDir:     rule.OutputDir,
+			BasePlayURL:   basePlayURL,
+			PlayKey:       s.playKey,
+			Mode:          mode,
+			DryRun:        true,
+			CopySubtitles: rule.SyncSubtitles,
+			Existing:      existing,
+		}
+		res, rerr := s.generator.Run(ctx, runReq)
+		s.finalizeJob(context.Background(), &job, rule.ID, res, rerr)
+		return job, &res, rerr
+	}
+
+	// Single-flight admission applies to BOTH async and sync_wait writing runs.
+	s.mu.Lock()
+	if s.activeJob != nil {
+		s.mu.Unlock()
+		return store.StrmJobRecord{}, nil, errors.New("已有正在执行的 STRM 任务，请先等待完成或取消当前任务")
+	}
+	baseRunCtx := context.Background()
+	if req.SyncWait {
+		baseRunCtx = ctx
+	}
+	runCtx, cancel := context.WithTimeout(baseRunCtx, 30*time.Minute)
+	s.activeJob = &activeRun{id: jobID, cancel: cancel}
+	s.mu.Unlock()
+
+	release := func() {
+		cancel()
+		s.mu.Lock()
+		if s.activeJob != nil && s.activeJob.id == jobID {
+			s.activeJob = nil
+		}
+		s.mu.Unlock()
+	}
+
+	_ = s.store.SaveStrmJob(context.Background(), job)
 
 	runReq := strm.RunRequest{
 		Account:       acc,
 		RootFolderID:  rootID,
 		RelativeRoot:  relRoot,
 		OutputDir:     rule.OutputDir,
-		BasePlayURL:   s.BaseURL(ctx),
+		BasePlayURL:   basePlayURL,
 		PlayKey:       s.playKey,
 		Mode:          mode,
-		DryRun:        req.DryRun,
+		DryRun:        false,
 		CopySubtitles: rule.SyncSubtitles,
 		Existing:      existing,
+		// Always bind OnMedia to runCtx (never expired HTTP request ctx).
 		OnMedia: func(m cloud.Media, destPath, strmURL string) error {
-			return s.store.SaveCloudMedia(ctx, rule.ID, m, destPath, strmURL)
+			return s.store.SaveCloudMedia(runCtx, rule.ID, m, destPath, strmURL)
 		},
 	}
 
-	if req.DryRun || req.SyncWait {
-		res, rerr := s.generator.Run(ctx, runReq)
-		s.finalizeJob(ctx, &job, &rule, res, rerr)
+	if req.SyncWait {
+		defer release()
+		res, rerr := s.generator.Run(runCtx, runReq)
+		s.finalizeJob(context.Background(), &job, rule.ID, res, rerr)
 		return job, &res, rerr
 	}
 
-	s.mu.Lock()
-	if s.activeJob != nil {
-		s.mu.Unlock()
-		return store.StrmJobRecord{}, nil, errors.New("已有正在执行的 STRM 任务，请先等待完成或取消当前任务")
-	}
-	runCtx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-	s.activeJob = &activeRun{id: jobID, cancel: cancel}
-	s.mu.Unlock()
-
-	_ = s.store.SaveStrmJob(ctx, job)
-
+	// Copy an immutable snapshot before launching the worker goroutine to avoid data races.
+	submitted := job
+	workerJob := job
+	s.wg.Add(1)
 	go func() {
-		defer func() {
-			cancel()
-			s.mu.Lock()
-			if s.activeJob != nil && s.activeJob.id == jobID {
-				s.activeJob = nil
-			}
-			s.mu.Unlock()
-		}()
+		defer s.wg.Done()
+		defer release()
 		runReq.OnProgress = func(p strm.RunResult) {
-			job.ScannedDir, job.Scanned = p.ScannedDirs, p.ScannedFiles
-			job.Created, job.Updated, job.Skipped = p.Created, p.Updated, p.Skipped
-			job.Subtitles, job.Errors = p.Subtitles, p.Errors
-			_ = s.store.SaveStrmJob(context.Background(), job)
+			workerJob.ScannedDir, workerJob.Scanned = p.ScannedDirs, p.ScannedFiles
+			workerJob.Created, workerJob.Updated, workerJob.Skipped = p.Created, p.Updated, p.Skipped
+			workerJob.Subtitles, workerJob.Errors = p.Subtitles, p.Errors
+			_ = s.store.SaveStrmJob(context.Background(), workerJob)
 		}
 		res, rerr := s.generator.Run(runCtx, runReq)
-		s.finalizeJob(context.Background(), &job, &rule, res, rerr)
+		s.finalizeJob(context.Background(), &workerJob, rule.ID, res, rerr)
 	}()
 
-	return job, nil, nil
+	return submitted, nil, nil
 }
 
-func (s *Service) finalizeJob(ctx context.Context, job *store.StrmJobRecord, rule *store.StrmRule, res strm.RunResult, err error) {
+func (s *Service) finalizeJob(ctx context.Context, job *store.StrmJobRecord, ruleID string, res strm.RunResult, err error) {
 	job.ScannedDir, job.Scanned = res.ScannedDirs, res.ScannedFiles
 	job.Created, job.Updated, job.Skipped = res.Created, res.Updated, res.Skipped
 	job.Subtitles, job.Errors = res.Subtitles, res.Errors
@@ -217,18 +290,23 @@ func (s *Service) finalizeJob(ctx context.Context, job *store.StrmJobRecord, rul
 	case err != nil:
 		job.Status = "failed"
 		job.Message = err.Error()
+	case res.Errors > 0:
+		job.Status = "partial_failed"
+		job.Message = fmt.Sprintf("新增 %d · 更新 %d · 跳过 %d · 失败 %d", res.Created, res.Updated, res.Skipped, res.Errors)
+		if !job.DryRun {
+			_ = s.store.UpdateStrmRuleLastRun(ctx, ruleID, job.FinishedAt)
+		}
 	default:
 		job.Status = "completed"
 		job.Message = fmt.Sprintf("新增 %d · 更新 %d · 跳过 %d · 字幕 %d", res.Created, res.Updated, res.Skipped, res.Subtitles)
 		if !job.DryRun {
-			rule.LastRunAt = job.FinishedAt
-			_ = s.store.SaveStrmRule(ctx, *rule)
+			_ = s.store.UpdateStrmRuleLastRun(ctx, ruleID, job.FinishedAt)
 		}
 	}
 	_ = s.store.SaveStrmJob(ctx, *job)
 }
 
-// CancelActive cancels any running asynchronous STRM generation job.
+// CancelActive cancels any running STRM generation job.
 func (s *Service) CancelActive() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -248,9 +326,24 @@ func (s *Service) RepairMissing(ctx context.Context, ruleID string, dryRun bool)
 	return strm.RepairMissing(expected, dryRun)
 }
 
-// MigratePrefix batch-rewrites old playback host prefixes in STRM files under outputDir.
-func (s *Service) MigratePrefix(outputDir, oldPrefix, newPrefix string, dryRun bool) (strm.MigrateReport, error) {
-	return strm.MigratePrefix(outputDir, oldPrefix, newPrefix, dryRun)
+// MigratePrefix batch-rewrites old playback host prefixes on disk AND syncs DB strm_url + STRM_BASE_URL.
+func (s *Service) MigratePrefix(ctx context.Context, outputDir, oldPrefix, newPrefix string, dryRun bool) (strm.MigrateReport, error) {
+	if strings.TrimSpace(outputDir) == "" {
+		rules, err := s.store.ListStrmRules(ctx)
+		if err != nil || len(rules) == 0 {
+			return strm.MigrateReport{}, errors.New("缺少输出目录且暂无已配置 STRM 规则")
+		}
+		outputDir = rules[0].OutputDir
+	}
+	rep, err := strm.MigratePrefix(outputDir, oldPrefix, newPrefix, dryRun)
+	if err != nil {
+		return rep, err
+	}
+	if !dryRun && rep.Updated > 0 {
+		_ = s.store.UpdateStrmURLPrefix(ctx, strings.TrimRight(strings.TrimSpace(oldPrefix), "/"), strings.TrimRight(strings.TrimSpace(newPrefix), "/"))
+		_ = s.store.SetSetting(ctx, "STRM_BASE_URL", strings.TrimRight(strings.TrimSpace(newPrefix), "/"))
+	}
+	return rep, nil
 }
 
 // DiagnoseMedia resolves a cloud media target and performs a bounded 1-byte probe.
@@ -266,7 +359,7 @@ func (s *Service) DiagnoseMedia(ctx context.Context, mediaID string) (playback.P
 	return playback.ProbeTarget(ctx, target), nil
 }
 
-// ExecuteLinkedDelete moves a queued cloud file into the provider's recycle bin (never permanent delete) and removes local STRM.
+// ExecuteLinkedDelete moves a queued cloud file into recycle bin, removes local STRM, and deletes cloud_media index.
 func (s *Service) ExecuteLinkedDelete(ctx context.Context, item store.LinkedDeleteItem) error {
 	if item.Status != "pending" {
 		return nil
@@ -280,6 +373,9 @@ func (s *Service) ExecuteLinkedDelete(ctx context.Context, item store.LinkedDele
 	}
 	if item.DestPath != "" {
 		_ = os.Remove(item.DestPath)
+	}
+	if item.MediaID != "" {
+		_ = s.store.DeleteCloudMedia(ctx, item.MediaID)
 	}
 	item.Status = "trashed"
 	return s.store.EnqueueLinkedDelete(ctx, item)
