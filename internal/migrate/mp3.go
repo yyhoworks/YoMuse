@@ -54,9 +54,13 @@ type MP3Subscription struct {
 	LackEpisode  int    `json:"lack_episode"`
 	BestVersion  int    `json:"best_version"`
 	Promoted     bool   `json:"promoted,omitempty"`
-	Filter       string `json:"filter"`
-	SavePath     string `json:"save_path"`
-	State        string `json:"state"`
+	Filter       string  `json:"filter"`
+	SavePath     string  `json:"save_path"`
+	State        string  `json:"state"`
+	Poster       string  `json:"poster,omitempty"`
+	Backdrop     string  `json:"backdrop,omitempty"`
+	Vote         float64 `json:"vote,omitempty"`
+	Description  string  `json:"description,omitempty"`
 }
 
 type MP3Site struct {
@@ -74,17 +78,47 @@ type MP3Site struct {
 }
 
 type MP3TransferHistory struct {
-	SrcPath   string `json:"src_path"`
-	DestPath  string `json:"dest_path"`
-	Mode      string `json:"mode"`
-	MediaType string `json:"media_type"`
-	Title     string `json:"title"`
-	Year      string `json:"year"`
-	TmdbID    int    `json:"tmdbid"`
-	Season    int    `json:"season"`
-	Episode   int    `json:"episode"`
-	Status    bool   `json:"status"`
-	ErrMsg    string `json:"errmsg,omitempty"`
+	SrcPath     string `json:"src_path"`
+	DestPath    string `json:"dest_path"`
+	Mode        string `json:"mode"`
+	MediaType   string `json:"media_type"`
+	Title       string `json:"title"`
+	Year        string `json:"year"`
+	TmdbID      int    `json:"tmdbid"`
+	Season      int    `json:"season"`
+	Episode     int    `json:"episode"`
+	Seasons     string `json:"seasons,omitempty"`
+	Episodes    string `json:"episodes,omitempty"`
+	Status      bool   `json:"status"`
+	ErrMsg      string `json:"errmsg,omitempty"`
+	Image       string `json:"image,omitempty"`
+	Date        string `json:"date,omitempty"`
+	SrcStorage  string `json:"src_storage,omitempty"`
+	DestStorage string `json:"dest_storage,omitempty"`
+	FileSize    int64  `json:"file_size,omitempty"`
+	Category    string `json:"category,omitempty"`
+}
+
+func parseMP3Number(raw string, fallback int) int {
+	if fallback > 0 {
+		return fallback
+	}
+	var digits strings.Builder
+	for _, r := range raw {
+		if r >= '0' && r <= '9' {
+			digits.WriteRune(r)
+		} else if digits.Len() > 0 {
+			break
+		}
+	}
+	if digits.Len() == 0 {
+		return 0
+	}
+	n := 0
+	for _, r := range digits.String() {
+		n = n*10 + int(r-'0')
+	}
+	return n
 }
 
 // MP3ImportOptions configures dry-run preview vs live write.
@@ -259,15 +293,20 @@ func ImportSnapshotWithOptions(ctx context.Context, st *store.Store, snap MP3Sna
 			id := firstNonEmpty(sub.ID, fmt.Sprintf("mp3-sub-%d", i+1))
 			state := firstNonEmpty(sub.State, "R")
 			_, err := tx.ExecContext(ctx, `
-				INSERT INTO subscriptions(id, media_type, tmdb_id, title, year, season, total_episode, lack_episode, best_version, promoted, filter_rule, save_path, state)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				INSERT INTO subscriptions(id, media_type, tmdb_id, title, year, season, total_episode, lack_episode, best_version, promoted, filter_rule, save_path, state, poster, backdrop, vote, description)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 				ON CONFLICT(id) DO UPDATE SET
 					title = excluded.title, season = excluded.season,
 					total_episode = excluded.total_episode, lack_episode = excluded.lack_episode,
 					best_version = excluded.best_version, promoted = excluded.promoted,
 					filter_rule = excluded.filter_rule, save_path = excluded.save_path,
-					state = excluded.state, updated_at = CURRENT_TIMESTAMP
-			`, id, sub.Type, sub.TmdbID, sub.Name, sub.Year, sub.Season, sub.TotalEpisode, sub.LackEpisode, sub.BestVersion, boolToInt(sub.Promoted), sub.Filter, sub.SavePath, state)
+					state = excluded.state,
+					poster = CASE WHEN excluded.poster != '' THEN excluded.poster ELSE subscriptions.poster END,
+					backdrop = CASE WHEN excluded.backdrop != '' THEN excluded.backdrop ELSE subscriptions.backdrop END,
+					vote = CASE WHEN excluded.vote > 0 THEN excluded.vote ELSE subscriptions.vote END,
+					description = CASE WHEN excluded.description != '' THEN excluded.description ELSE subscriptions.description END,
+					updated_at = CURRENT_TIMESTAMP
+			`, id, sub.Type, sub.TmdbID, sub.Name, sub.Year, sub.Season, sub.TotalEpisode, sub.LackEpisode, sub.BestVersion, boolToInt(sub.Promoted), sub.Filter, sub.SavePath, state, sub.Poster, sub.Backdrop, sub.Vote, sub.Description)
 			if err != nil {
 				return rep, fmt.Errorf("save subscription %s: %w", id, err)
 			}
@@ -317,18 +356,47 @@ func ImportSnapshotWithOptions(ctx context.Context, st *store.Store, snap MP3Sna
 			continue
 		}
 		if !opts.DryRun {
-			var exists int
-			err := tx.QueryRowContext(ctx, `SELECT 1 FROM transfer_history WHERE src_path = ? AND dest_path = ? LIMIT 1`, th.SrcPath, th.DestPath).Scan(&exists)
+			seasonNum := parseMP3Number(th.Seasons, th.Season)
+			episodeNum := parseMP3Number(th.Episodes, th.Episode)
+			rawSrcStorage := strings.TrimSpace(th.SrcStorage)
+			rawDestStorage := strings.TrimSpace(th.DestStorage)
+			dateVal := strings.TrimSpace(th.Date)
+
+			var existingID int64
+			err := tx.QueryRowContext(ctx, `SELECT id FROM transfer_history WHERE src_path = ? AND dest_path = ? ORDER BY id DESC LIMIT 1`, th.SrcPath, th.DestPath).Scan(&existingID)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return rep, fmt.Errorf("check transfer_history duplicate: %w", err)
 			}
-			if exists == 1 {
+			if existingID > 0 {
+				if _, uerr := tx.ExecContext(ctx, `
+					UPDATE transfer_history SET
+						image = CASE WHEN ? != '' THEN ? ELSE image END,
+						created_at = CASE WHEN ? != '' THEN ? ELSE created_at END,
+						src_storage = CASE WHEN ? != '' THEN ? ELSE src_storage END,
+						dest_storage = CASE WHEN ? != '' THEN ? ELSE dest_storage END,
+						file_size = CASE WHEN ? > 0 THEN ? ELSE file_size END,
+						category = CASE WHEN ? != '' THEN ? ELSE category END,
+						season = CASE WHEN ? > 0 THEN ? ELSE season END,
+						episode = CASE WHEN ? > 0 THEN ? ELSE episode END
+					WHERE id = ?
+				`, th.Image, th.Image, dateVal, dateVal, rawSrcStorage, rawSrcStorage, rawDestStorage, rawDestStorage, th.FileSize, th.FileSize, th.Category, th.Category, seasonNum, seasonNum, episodeNum, episodeNum, existingID); uerr != nil {
+					return rep, fmt.Errorf("update transfer_history %d: %w", existingID, uerr)
+				}
 				continue
 			}
-			_, err = tx.ExecContext(ctx, `
-				INSERT INTO transfer_history(src_path, dest_path, mode, media_type, title, year, tmdb_id, season, episode, status, errmsg)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			`, th.SrcPath, th.DestPath, firstNonEmpty(th.Mode, "link"), th.MediaType, th.Title, th.Year, th.TmdbID, th.Season, th.Episode, boolToInt(th.Status), th.ErrMsg)
+			srcStorage := firstNonEmpty(rawSrcStorage, "local")
+			destStorage := firstNonEmpty(rawDestStorage, "local")
+			if dateVal != "" {
+				_, err = tx.ExecContext(ctx, `
+					INSERT INTO transfer_history(src_path, dest_path, mode, media_type, title, year, tmdb_id, season, episode, status, errmsg, image, src_storage, dest_storage, file_size, category, created_at)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				`, th.SrcPath, th.DestPath, firstNonEmpty(th.Mode, "link"), th.MediaType, th.Title, th.Year, th.TmdbID, seasonNum, episodeNum, boolToInt(th.Status), th.ErrMsg, th.Image, srcStorage, destStorage, th.FileSize, th.Category, dateVal)
+			} else {
+				_, err = tx.ExecContext(ctx, `
+					INSERT INTO transfer_history(src_path, dest_path, mode, media_type, title, year, tmdb_id, season, episode, status, errmsg, image, src_storage, dest_storage, file_size, category)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				`, th.SrcPath, th.DestPath, firstNonEmpty(th.Mode, "link"), th.MediaType, th.Title, th.Year, th.TmdbID, seasonNum, episodeNum, boolToInt(th.Status), th.ErrMsg, th.Image, srcStorage, destStorage, th.FileSize, th.Category)
+			}
 			if err != nil {
 				return rep, fmt.Errorf("insert transfer_history: %w", err)
 			}

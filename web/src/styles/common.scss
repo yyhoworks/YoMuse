@@ -546,13 +546,14 @@ html[data-theme-radius='extra'] {
   }
 }
 
-html:where([data-glass-color-scheme='dark'], [data-theme='plain'][data-glass-color-scheme='dark']) .app-card-colorful {
+html:not([data-theme='light']):not([data-color-scheme='light']):not([data-glass-color-scheme='light']) .app-card-colorful,
+html:where([data-theme='dark'], [data-color-scheme='dark'], [data-glass-color-scheme='dark']) .app-card-colorful {
   --app-card-accent-start-opacity: 0.125;
   --app-card-accent-end-opacity: 0.04;
-  --app-card-bg: rgba(255, 255, 255, 0.036);
-  --app-card-hover-bg: rgba(255, 255, 255, 0.058);
-  --app-card-dock-bg: rgba(0, 0, 0, 0.18);
-  --app-card-border-color: rgba(255, 255, 255, 0.09);
+  --app-card-bg: var(--ym-surface, #141821);
+  --app-card-hover-bg: var(--ym-surface-2, #1b202c);
+  --app-card-dock-bg: var(--ym-bg-subtle, #101319);
+  --app-card-border-color: var(--ym-border, rgba(255, 255, 255, 0.09));
   --app-card-hover-border-color: rgba(var(--app-card-accent-rgb), 0.45);
   --app-card-rest-elevation: none;
   --app-card-hover-elevation: 0 8px 22px rgba(0, 0, 0, 0.24);
@@ -834,7 +835,8 @@ html:where([data-glass-color-scheme='dark'], [data-theme='plain'][data-glass-col
   color: color-mix(in srgb, rgb(var(--app-card-accent-rgb)) 74%, var(--mp-fg, #18181b));
 }
 
-html:where([data-glass-color-scheme='dark'], [data-theme='glass']:not([data-glass-color-scheme='light']))
+html:not([data-theme='light']):not([data-color-scheme='light']):not([data-glass-color-scheme='light']) :is(.mp-setting-card__icon--tinted, .mp-setting-card__badge--accent),
+html:where([data-theme='dark'], [data-color-scheme='dark'], [data-glass-color-scheme='dark'])
   :is(.mp-setting-card__icon--tinted, .mp-setting-card__badge--accent) {
   color: color-mix(in srgb, rgb(var(--app-card-accent-rgb)) 88%, #fff);
 }

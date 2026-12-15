@@ -32,10 +32,14 @@ type Subscription struct {
 	LackEpisode  int    `json:"lack_episode"`
 	BestVersion  int    `json:"best_version"` // 1 = wash-upgrade enabled
 	Promoted     bool   `json:"promoted,omitempty"`
-	Filter       string `json:"filter"`
-	SavePath     string `json:"save_path"`
-	State        string `json:"state"` // "R" active, "S" sleeping, "P" paused
-	UpdatedAt    string `json:"last_update,omitempty"`
+	Filter       string  `json:"filter"`
+	SavePath     string  `json:"save_path"`
+	State        string  `json:"state"` // "R" active, "S" sleeping, "P" paused
+	Poster       string  `json:"poster,omitempty"`
+	Backdrop     string  `json:"backdrop,omitempty"`
+	Vote         float64 `json:"vote,omitempty"`
+	Description  string  `json:"description,omitempty"`
+	UpdatedAt    string  `json:"last_update,omitempty"`
 }
 
 // Service manages movie/TV subscriptions, calendar, RSS auto-match, active search, and assistant guards.
@@ -74,7 +78,7 @@ func (s *Service) Shutdown() {
 
 func (s *Service) List(ctx context.Context) ([]Subscription, error) {
 	rows, err := s.store.DB().QueryContext(ctx, `
-		SELECT id, media_type, tmdb_id, title, year, season, total_episode, lack_episode, best_version, promoted, filter_rule, save_path, state, updated_at
+		SELECT id, media_type, tmdb_id, title, year, season, total_episode, lack_episode, best_version, promoted, filter_rule, save_path, state, poster, backdrop, vote, description, updated_at
 		FROM subscriptions ORDER BY updated_at DESC, id ASC
 	`)
 	if err != nil {
@@ -85,7 +89,7 @@ func (s *Service) List(ctx context.Context) ([]Subscription, error) {
 	for rows.Next() {
 		var sub Subscription
 		var promoted int
-		if err := rows.Scan(&sub.ID, &sub.Type, &sub.TmdbID, &sub.Name, &sub.Year, &sub.Season, &sub.TotalEpisode, &sub.LackEpisode, &sub.BestVersion, &promoted, &sub.Filter, &sub.SavePath, &sub.State, &sub.UpdatedAt); err != nil {
+		if err := rows.Scan(&sub.ID, &sub.Type, &sub.TmdbID, &sub.Name, &sub.Year, &sub.Season, &sub.TotalEpisode, &sub.LackEpisode, &sub.BestVersion, &promoted, &sub.Filter, &sub.SavePath, &sub.State, &sub.Poster, &sub.Backdrop, &sub.Vote, &sub.Description, &sub.UpdatedAt); err != nil {
 			return nil, err
 		}
 		sub.Promoted = promoted == 1
@@ -102,9 +106,9 @@ func (s *Service) GetByID(ctx context.Context, id string) (Subscription, error) 
 	var sub Subscription
 	var promoted int
 	err := s.store.DB().QueryRowContext(ctx, `
-		SELECT id, media_type, tmdb_id, title, year, season, total_episode, lack_episode, best_version, promoted, filter_rule, save_path, state, updated_at
+		SELECT id, media_type, tmdb_id, title, year, season, total_episode, lack_episode, best_version, promoted, filter_rule, save_path, state, poster, backdrop, vote, description, updated_at
 		FROM subscriptions WHERE id = ?
-	`, id).Scan(&sub.ID, &sub.Type, &sub.TmdbID, &sub.Name, &sub.Year, &sub.Season, &sub.TotalEpisode, &sub.LackEpisode, &sub.BestVersion, &promoted, &sub.Filter, &sub.SavePath, &sub.State, &sub.UpdatedAt)
+	`, id).Scan(&sub.ID, &sub.Type, &sub.TmdbID, &sub.Name, &sub.Year, &sub.Season, &sub.TotalEpisode, &sub.LackEpisode, &sub.BestVersion, &promoted, &sub.Filter, &sub.SavePath, &sub.State, &sub.Poster, &sub.Backdrop, &sub.Vote, &sub.Description, &sub.UpdatedAt)
 	if err == nil {
 		sub.Promoted = promoted == 1
 		if sub.TmdbID > 0 {
@@ -141,15 +145,20 @@ func (s *Service) saveWithCreated(ctx context.Context, sub Subscription) (Subscr
 		promoted = 1
 	}
 	_, err := s.store.DB().ExecContext(ctx, `
-		INSERT INTO subscriptions(id, media_type, tmdb_id, title, year, season, total_episode, lack_episode, best_version, promoted, filter_rule, save_path, state, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+		INSERT INTO subscriptions(id, media_type, tmdb_id, title, year, season, total_episode, lack_episode, best_version, promoted, filter_rule, save_path, state, poster, backdrop, vote, description, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
 		ON CONFLICT(id) DO UPDATE SET
 			media_type = excluded.media_type, tmdb_id = excluded.tmdb_id, title = excluded.title,
 			year = excluded.year, season = excluded.season, total_episode = excluded.total_episode,
 			lack_episode = excluded.lack_episode, best_version = excluded.best_version,
 			promoted = excluded.promoted, filter_rule = excluded.filter_rule, save_path = excluded.save_path,
-			state = excluded.state, updated_at = CURRENT_TIMESTAMP
-	`, sub.ID, sub.Type, sub.TmdbID, sub.Name, sub.Year, sub.Season, sub.TotalEpisode, sub.LackEpisode, sub.BestVersion, promoted, sub.Filter, sub.SavePath, sub.State)
+			state = excluded.state,
+			poster = CASE WHEN excluded.poster != '' THEN excluded.poster ELSE subscriptions.poster END,
+			backdrop = CASE WHEN excluded.backdrop != '' THEN excluded.backdrop ELSE subscriptions.backdrop END,
+			vote = CASE WHEN excluded.vote > 0 THEN excluded.vote ELSE subscriptions.vote END,
+			description = CASE WHEN excluded.description != '' THEN excluded.description ELSE subscriptions.description END,
+			updated_at = CURRENT_TIMESTAMP
+	`, sub.ID, sub.Type, sub.TmdbID, sub.Name, sub.Year, sub.Season, sub.TotalEpisode, sub.LackEpisode, sub.BestVersion, promoted, sub.Filter, sub.SavePath, sub.State, sub.Poster, sub.Backdrop, sub.Vote, sub.Description)
 	return sub, isNew, err
 }
 

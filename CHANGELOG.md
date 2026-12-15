@@ -2,6 +2,19 @@
 
 All notable changes to **YoMuse** are documented in this file.
 
+## [v0.2.1] - 2026-12-16
+
+### Added
+- **SSRF 安全图片代理与缓存接口**（`GET /api/v1/system/img/{cache}`、`GET /api/v1/system/cache/image`）：支持 TMDB、豆瓣（自动带 `Referer`）、Bangumi、Emby 及自定义 `TMDB_IMAGE_DOMAIN` 白名单与 `PROXY_HOST` 代理，拦截内网地址与超大截断响应，全站订阅与历史海报直出。
+- **免 API Key 探索发现与推荐榜单实时源**（`internal/discover/public_feeds.go`）：内置豆瓣 Rexxar 热门影剧/动画/口碑榜与 Bangumi 每日放送分页接口（带内存缓存），未配置 `TMDB_API_KEY` 时探索发现与推荐榜单仍可即开即用。
+- **Linux 宿主机实时硬件采集**（`internal/dashboard/metrics_linux.go`）：仪表盘存储空间、宿主机内存占用（`used`/`cached`/`available`/`total`）与 CPU 占比接入真实 `/proc` 与 `statfs` 采样，媒体统计新增近 30 天电影/剧集增量。
+
+### Fixed
+- **恢复 MP3 风格 12 列 GridStack 可拖拽仪表盘**：恢复存储空间、媒体统计、网盘与 302 健康（`CloudStrmCard`）、实时速率、后台任务、最近入库、内存/CPU 曲线、快捷操作、系统信息与影视推荐等 16 张可自定义卡片，同步退役临时替换的 `DashboardPosterWall.vue` 与 `DashboardPipelinePanel.vue`。
+- **媒体整理历史完整度与倒序修复**：数据库新增 `src_storage`、`dest_storage`、`file_size`、`category` 与原始 `created_at` 时间戳，MP3 PostgreSQL / SQLite 导入与幂等回填均保留原始存储/体积/时间/海报（不再覆写已有云盘存储字段），列表按最新整理时间倒序展示，季集格式统一为 `S01E194`。
+- **站点管理元数据联通与接口补齐**：`internal/site` 统一兼容 `import-mp3` 写入的 `site_meta:<id>`（恢复全部导入站点的 `url`/`domain`/`cookie`/`ua`），实现站点优先级持久化、统计缓存与 `icon`/`userdata/latest` 路由，跳过 Prowlarr 索引器避免误触发 NexusPHP 签到。
+- **分类策略与设置页兼容修复**：修复暗房黑模式下 `.app-card-colorful` 变白底、顶部 Tab 显示 `settingTabs.notification.title`、遗留 `GithubTokenPrompt` 弹窗、`MediaClassificationPolicy` 保存后被覆盖以及 `media/category`、`media/mapping`、`mediaserver/*` 404 问题。
+
 ## [v0.2.0] - 2026-12-16
 
 ### Added

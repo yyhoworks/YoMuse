@@ -132,7 +132,7 @@ export function getSettingTabs(t: Composer['t']): NavMenuTabItem[] {
     { title: t('settingTabs.rule.title'), icon: 'mdi-filter', tab: 'rule', description: t('settingTabs.rule.description') },
     { title: t('settingTabs.search.title'), icon: 'mdi-magnify', tab: 'search', description: t('settingTabs.search.description') },
     { title: t('settingTabs.subscribe.title'), icon: 'mdi-rss', tab: 'subscribe', description: t('settingTabs.subscribe.description') },
-    { title: t('settingTabs.notification.title'), icon: 'mdi-bell', tab: 'notification', description: t('settingTabs.notification.description') },
+    { title: t('settingTabs.messaging.title'), icon: 'mdi-bell', tab: 'messaging', description: t('settingTabs.messaging.description') },
     { title: '数据迁移', icon: 'mdi-database-import-outline', tab: 'migrate', description: '无损导入 MoviePilot v3 / YoLink / Muvyo 数据与 STRM' },
   ]
 }

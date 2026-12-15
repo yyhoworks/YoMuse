@@ -194,6 +194,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 		p == "/api/v1/mfa/passkey/authenticate/start" ||
 		p == "/api/v1/system/global" ||
 		p == "/api/v1/system/ping" ||
+		p == "/api/v1/system/cache/image" ||
 		strings.HasPrefix(p, "/api/v1/system/img/") {
 		next.ServeHTTP(w, r)
 		return

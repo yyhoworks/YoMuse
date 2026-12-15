@@ -10,7 +10,6 @@ import { SupportedLocale } from '@/types/i18n'
 import { checkAndEmitUnreadMessages } from '@/utils/badge'
 import { globalLoadingStateManager } from '@/utils/loadingStateManager'
 import PWAInstallPrompt from '@/components/pwa/PWAInstallPrompt.vue'
-import GithubTokenPrompt from '@/components/github/GithubTokenPrompt.vue'
 import SharedDialogHost from '@/components/dialog/SharedDialogHost.vue'
 import NativeNavigationHost from '@/components/native/NativeNavigationHost.vue'
 import {
@@ -308,7 +307,6 @@ onUnmounted(() => {
       <NativeNavigationHost v-if="nativeTransportAvailable" />
       <SharedDialogHost />
       <PWAInstallPrompt v-if="!nativeTransportAvailable" />
-      <GithubTokenPrompt />
     </VApp>
   </div>
 </template>

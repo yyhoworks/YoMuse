@@ -2,8 +2,10 @@ package dashboard
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/yyhoworks/YoMuse/internal/httpx"
@@ -53,29 +55,44 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 
 func (s *Service) handleStatistic(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	var movieCnt, tvCnt, epCnt, activeSubCnt, failedTransferCnt int
+	var movieCnt, tvCnt, epCnt, movieMonth, tvMonth, epMonth, activeSubCnt, totalSubCnt, pausedSubCnt, failedTransferCnt, todayImportCnt int
 	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM transfer_history WHERE status = 1 AND media_type = '电影'`).Scan(&movieCnt)
 	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(DISTINCT tmdb_id) FROM transfer_history WHERE status = 1 AND media_type = '电视剧'`).Scan(&tvCnt)
 	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM transfer_history WHERE status = 1 AND media_type = '电视剧'`).Scan(&epCnt)
+	monthAgo := time.Now().AddDate(0, 0, -30).Format("2006-01-02")
+	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM transfer_history WHERE status = 1 AND media_type = '电影' AND created_at >= ?`, monthAgo).Scan(&movieMonth)
+	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(DISTINCT tmdb_id) FROM transfer_history WHERE status = 1 AND media_type = '电视剧' AND created_at >= ?`, monthAgo).Scan(&tvMonth)
+	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM transfer_history WHERE status = 1 AND media_type = '电视剧' AND created_at >= ?`, monthAgo).Scan(&epMonth)
 	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM subscriptions WHERE state = 'R'`).Scan(&activeSubCnt)
+	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM subscriptions`).Scan(&totalSubCnt)
+	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM subscriptions WHERE state IN ('P', 'S')`).Scan(&pausedSubCnt)
 	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM transfer_history WHERE status = 0`).Scan(&failedTransferCnt)
+	todayPrefix := time.Now().Format("2006-01-02") + "%"
+	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM transfer_history WHERE status = 1 AND created_at LIKE ?`, todayPrefix).Scan(&todayImportCnt)
 	strmCnt, _ := s.store.CountCloudMedia(ctx)
 	httpx.OK(w, map[string]any{
-		"movie_count":           movieCnt,
-		"tv_count":              tvCnt,
-		"episode_count":         epCnt,
-		"user_count":            1,
-		"strm_count":            strmCnt,
+		"movie_count":            movieCnt,
+		"tv_count":               tvCnt,
+		"episode_count":          epCnt,
+		"movie_count_month":      movieMonth,
+		"tv_count_month":         tvMonth,
+		"episode_count_month":    epMonth,
+		"user_count":             1,
+		"strm_count":             strmCnt,
 		"active_subscribe_count": activeSubCnt,
-		"failed_transfer_count": failedTransferCnt,
+		"total_subscribe_count":  totalSubCnt,
+		"paused_subscribe_count": pausedSubCnt,
+		"failed_transfer_count":  failedTransferCnt,
+		"today_import_count":     todayImportCnt,
 	})
 }
 
 func (s *Service) handleStorage(w http.ResponseWriter, r *http.Request) {
 	strmCnt, _ := s.store.CountCloudMedia(r.Context())
+	total, used := readDiskUsage(s.store.DataDir())
 	httpx.OK(w, map[string]any{
-		"total_storage": 0,
-		"used_storage":  0,
+		"total_storage": total,
+		"used_storage":  used,
 		"strm_count":    strmCnt,
 	})
 }
@@ -89,22 +106,18 @@ func (s *Service) handleDownloader(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleCPU(w http.ResponseWriter, _ *http.Request) {
-	httpx.OK(w, 0.0)
+	httpx.OK(w, readHostCPU())
 }
 
 func (s *Service) handleMemory(w http.ResponseWriter, _ *http.Request) {
-	var m runtime.MemStats
-	runtime.ReadMemStats(&m)
-	usedMB := float64(m.Alloc) / (1024 * 1024)
-	sysMB := float64(m.Sys) / (1024 * 1024)
-	pct := 0.0
-	if sysMB > 0 {
-		pct = (usedMB / sysMB) * 100
-	}
+	total, used, cached, available, usage := readHostMemory()
 	httpx.OK(w, map[string]any{
-		"used":    usedMB,
-		"total":   sysMB,
-		"percent": pct,
+		"used":      used,
+		"cached":    cached,
+		"available": available,
+		"total":     total,
+		"usage":     usage,
+		"percent":   usage,
 	})
 }
 
@@ -175,8 +188,9 @@ func (s *Service) handleTransferTrend(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) handleRecentImports(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.store.DB().QueryContext(r.Context(), `
-		SELECT id, title, year, media_type, season, episode, mode, dest_path, status, created_at
-		FROM transfer_history ORDER BY id DESC LIMIT 12
+		SELECT id, title, year, media_type, season, episode, mode, dest_path, status,
+		       image, src_storage, dest_storage, file_size, category, created_at
+		FROM transfer_history ORDER BY created_at DESC, id DESC LIMIT 24
 	`)
 	if err != nil {
 		httpx.OK(w, []any{})
@@ -186,21 +200,38 @@ func (s *Service) handleRecentImports(w http.ResponseWriter, r *http.Request) {
 	out := []map[string]any{}
 	for rows.Next() {
 		var id, season, ep, status int
-		var title, year, mtype, mode, dest, created string
-		if err := rows.Scan(&id, &title, &year, &mtype, &season, &ep, &mode, &dest, &status, &created); err != nil {
+		var fileSize int64
+		var title, year, mtype, mode, dest, image, srcSt, destSt, cat, created string
+		if err := rows.Scan(&id, &title, &year, &mtype, &season, &ep, &mode, &dest, &status, &image, &srcSt, &destSt, &fileSize, &cat, &created); err != nil {
 			continue
 		}
+		seasonStr, epStr := "", ""
+		if season > 0 {
+			seasonStr = fmt.Sprintf("S%02d", season)
+		}
+		if ep > 0 {
+			epStr = fmt.Sprintf("E%02d", ep)
+		}
+		if destSt == "" {
+			destSt = "local"
+		}
 		out = append(out, map[string]any{
-			"id":         id,
-			"title":      title,
-			"year":       year,
-			"type":       mtype,
-			"season":     season,
-			"episode":    ep,
-			"mode":       mode,
-			"dest":       dest,
-			"status":     status == 1,
-			"created_at": created,
+			"id":           id,
+			"title":        title,
+			"year":         year,
+			"type":         mtype,
+			"season":       seasonStr,
+			"episode":      epStr,
+			"mode":         mode,
+			"dest":         dest,
+			"src_storage":  srcSt,
+			"dest_storage": destSt,
+			"file_size":    fileSize,
+			"category":     cat,
+			"status":       status == 1,
+			"image":        image,
+			"poster_path":  image,
+			"created_at":   strings.Replace(strings.TrimSuffix(created, "Z"), "T", " ", 1),
 		})
 	}
 	httpx.OK(w, out)

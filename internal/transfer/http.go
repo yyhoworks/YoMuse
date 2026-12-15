@@ -2,8 +2,10 @@ package transfer
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -51,8 +53,9 @@ func (s *Service) handleListHistory(w http.ResponseWriter, r *http.Request) {
 
 	queryArgs := append(append([]any{}, args...), limit, (page-1)*limit)
 	rows, err := s.store.DB().QueryContext(r.Context(), `
-		SELECT id, src_path, dest_path, mode, media_type, title, year, tmdb_id, season, episode, status, errmsg, created_at
-		FROM transfer_history WHERE `+whereSQL+` ORDER BY id DESC LIMIT ? OFFSET ?
+		SELECT id, src_path, dest_path, mode, media_type, title, year, tmdb_id, season, episode,
+		       status, errmsg, created_at, image, src_storage, dest_storage, file_size, category
+		FROM transfer_history WHERE `+whereSQL+` ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?
 	`, queryArgs...)
 	if err != nil {
 		httpx.OK(w, map[string]any{"list": []any{}, "total": 0})
@@ -62,12 +65,54 @@ func (s *Service) handleListHistory(w http.ResponseWriter, r *http.Request) {
 	list := []map[string]any{}
 	for rows.Next() {
 		var id, tmdb, season, ep, status int
-		var src, dest, mode, mt, t, year, errmsg, created string
-		if rows.Scan(&id, &src, &dest, &mode, &mt, &t, &year, &tmdb, &season, &ep, &status, &errmsg, &created) == nil {
+		var fileSize int64
+		var src, dest, mode, mt, t, year, errmsg, created, image, srcSt, destSt, cat string
+		if rows.Scan(&id, &src, &dest, &mode, &mt, &t, &year, &tmdb, &season, &ep, &status, &errmsg, &created, &image, &srcSt, &destSt, &fileSize, &cat) == nil {
+			if srcSt == "" {
+				srcSt = "local"
+			}
+			if destSt == "" {
+				destSt = "local"
+			}
+			seasonStr, epStr := "", ""
+			if season > 0 {
+				seasonStr = fmt.Sprintf("S%02d", season)
+			}
+			if ep > 0 {
+				epStr = fmt.Sprintf("E%02d", ep)
+			}
 			list = append(list, map[string]any{
-				"id": id, "src": src, "dest": dest, "mode": mode, "type": mt,
-				"title": t, "year": year, "tmdbid": tmdb, "seasons": season,
-				"episodes": ep, "status": status == 1, "errmsg": errmsg, "date": created,
+				"id":           id,
+				"src":          src,
+				"dest":         dest,
+				"src_storage":  srcSt,
+				"dest_storage": destSt,
+				"src_fileitem": map[string]any{
+					"storage": srcSt,
+					"type":    "file",
+					"path":    src,
+					"name":    filepath.Base(src),
+					"size":    fileSize,
+				},
+				"dest_fileitem": map[string]any{
+					"storage": destSt,
+					"type":    "file",
+					"path":    dest,
+					"name":    filepath.Base(dest),
+					"size":    fileSize,
+				},
+				"mode":     mode,
+				"type":     mt,
+				"category": cat,
+				"title":    t,
+				"year":     year,
+				"tmdbid":   tmdb,
+				"seasons":  seasonStr,
+				"episodes": epStr,
+				"image":    image,
+				"status":   status == 1,
+				"errmsg":   errmsg,
+				"date":     strings.Replace(strings.TrimSuffix(created, "Z"), "T", " ", 1),
 			})
 		}
 	}

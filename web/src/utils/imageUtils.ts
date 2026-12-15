@@ -262,16 +262,29 @@ function isSameOriginUrl(url: string): boolean {
  * @returns 转换后的图片地址
  */
 export function getDisplayImageUrl(url: string, useCache = false): string {
-  if (!url || !/^https?:\/\//i.test(url) || isSameOriginUrl(url)) return url
-  const encodedUrl = encodeURIComponent(url)
+  if (!url) return ''
+  let targetUrl = url.trim()
+  if (/^\/[A-Za-z0-9]{20,}\.(?:jpg|jpeg|png|webp)$/i.test(targetUrl)) {
+    const store = getActivePinia() ? useGlobalSettingsStore() : null
+    const domain = String(store?.get('TMDB_IMAGE_DOMAIN') || '').trim()
+    targetUrl = getTmdbImageUrl(targetUrl, 'w500', domain)
+  }
+  if (!/^https?:\/\//i.test(targetUrl) || isSameOriginUrl(targetUrl)) return targetUrl
+  const encodedUrl = encodeURIComponent(targetUrl)
   const bangumiSettings = getBangumiImageProxySettings()
-  if (isBangumiImageUrl(url) && bangumiSettings.enabled) {
-    const proxiedUrl = buildBangumiImageProxyUrl(url, bangumiSettings.baseUrl)
+  if (isBangumiImageUrl(targetUrl) && bangumiSettings.enabled) {
+    const proxiedUrl = buildBangumiImageProxyUrl(targetUrl, bangumiSettings.baseUrl)
     return getProxyImageUrl(proxiedUrl, { proxy: true, useCache })
   }
   if (useCache) return `${import.meta.env.VITE_API_BASE_URL}system/cache/image?url=${encodedUrl}`
-  if (url.includes('doubanio.com')) return getProxyImageUrl(url)
-  return url
+  if (
+    targetUrl.includes('doubanio.com') ||
+    targetUrl.includes('tmdb.org') ||
+    targetUrl.includes('themoviedb.org')
+  ) {
+    return getProxyImageUrl(targetUrl, { proxy: true })
+  }
+  return targetUrl
 }
 
 /**

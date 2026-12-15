@@ -44,6 +44,10 @@ CREATE TABLE IF NOT EXISTS subscriptions (
 	save_path TEXT NOT NULL DEFAULT '',
 	state TEXT NOT NULL DEFAULT 'R',
 	promoted INTEGER NOT NULL DEFAULT 0,
+	poster TEXT NOT NULL DEFAULT '',
+	backdrop TEXT NOT NULL DEFAULT '',
+	vote REAL NOT NULL DEFAULT 0,
+	description TEXT NOT NULL DEFAULT '',
 	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -60,9 +64,15 @@ CREATE TABLE IF NOT EXISTS transfer_history (
 	episode INTEGER NOT NULL DEFAULT 0,
 	status INTEGER NOT NULL DEFAULT 1,
 	errmsg TEXT NOT NULL DEFAULT '',
+	image TEXT NOT NULL DEFAULT '',
+	src_storage TEXT NOT NULL DEFAULT 'local',
+	dest_storage TEXT NOT NULL DEFAULT 'local',
+	file_size INTEGER NOT NULL DEFAULT 0,
+	category TEXT NOT NULL DEFAULT '',
 	created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_transfer_history_tmdb ON transfer_history(tmdb_id, season, episode);
+CREATE INDEX IF NOT EXISTS idx_transfer_history_created ON transfer_history(created_at DESC, id DESC);
 
 CREATE TABLE IF NOT EXISTS sites (
 	id TEXT PRIMARY KEY,
@@ -227,6 +237,15 @@ func migrateAdditiveColumns(ctx context.Context, db *sql.DB) error {
 		{"strm_rules", "remote_path", `ALTER TABLE strm_rules ADD COLUMN remote_path TEXT NOT NULL DEFAULT '/'`},
 		{"strm_rules", "last_run_at", `ALTER TABLE strm_rules ADD COLUMN last_run_at INTEGER NOT NULL DEFAULT 0`},
 		{"subscriptions", "promoted", `ALTER TABLE subscriptions ADD COLUMN promoted INTEGER NOT NULL DEFAULT 0`},
+		{"subscriptions", "poster", `ALTER TABLE subscriptions ADD COLUMN poster TEXT NOT NULL DEFAULT ''`},
+		{"subscriptions", "backdrop", `ALTER TABLE subscriptions ADD COLUMN backdrop TEXT NOT NULL DEFAULT ''`},
+		{"subscriptions", "vote", `ALTER TABLE subscriptions ADD COLUMN vote REAL NOT NULL DEFAULT 0`},
+		{"subscriptions", "description", `ALTER TABLE subscriptions ADD COLUMN description TEXT NOT NULL DEFAULT ''`},
+		{"transfer_history", "image", `ALTER TABLE transfer_history ADD COLUMN image TEXT NOT NULL DEFAULT ''`},
+		{"transfer_history", "src_storage", `ALTER TABLE transfer_history ADD COLUMN src_storage TEXT NOT NULL DEFAULT 'local'`},
+		{"transfer_history", "dest_storage", `ALTER TABLE transfer_history ADD COLUMN dest_storage TEXT NOT NULL DEFAULT 'local'`},
+		{"transfer_history", "file_size", `ALTER TABLE transfer_history ADD COLUMN file_size INTEGER NOT NULL DEFAULT 0`},
+		{"transfer_history", "category", `ALTER TABLE transfer_history ADD COLUMN category TEXT NOT NULL DEFAULT ''`},
 	}
 	for _, m := range migrations {
 		has, err := tableHasColumn(ctx, db, m.table, m.col)

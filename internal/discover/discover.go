@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -58,6 +59,9 @@ func (s *Service) tmdbBaseAndKey(ctx context.Context) (string, string) {
 		domain = "api.themoviedb.org"
 	}
 	key, _, _ := s.store.GetSetting(ctx, "TMDB_API_KEY")
+	if strings.TrimSpace(key) == "" {
+		key = os.Getenv("TMDB_API_KEY")
+	}
 	return "https://" + strings.TrimRight(strings.TrimPrefix(strings.TrimPrefix(domain, "https://"), "http://"), "/"), strings.TrimSpace(key)
 }
 
@@ -199,7 +203,8 @@ func (s *Service) fetchCNDiscover(ctx context.Context, source string, page int) 
 	}
 	raw, err := s.tmdbGet(ctx, ep, q)
 	if err != nil {
-		return []MediaCard{}
+		slug, mt := doubanCollectionSlug(source)
+		return s.fetchDoubanCollection(ctx, slug, mt, page)
 	}
 	cards := parseTMDBResults(raw, "电视剧")
 	for i := range cards {
@@ -213,10 +218,38 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/discover/source", func(w http.ResponseWriter, _ *http.Request) {
 		httpx.OK(w, ExtraCNDiscoverSources())
 	})
+	mux.HandleFunc("GET /api/v1/recommend/source", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, []any{})
+	})
 	mux.HandleFunc("GET /api/v1/media/source", func(w http.ResponseWriter, _ *http.Request) {
 		httpx.OK(w, []map[string]any{
-			{"name": "TheMovieDb", "source": "themoviedb", "enabled": true},
-			{"name": "豆瓣", "source": "douban", "enabled": true},
+			{
+				"name":                "豆瓣",
+				"source":              "douban",
+				"media_source":        "douban",
+				"media_types":         []string{"电影", "电视剧"},
+				"discover_supported":  true,
+				"recommend_supported": true,
+				"enabled":             true,
+			},
+			{
+				"name":                "Bangumi",
+				"source":              "bangumi",
+				"media_source":        "bangumi",
+				"media_types":         []string{"电视剧"},
+				"discover_supported":  true,
+				"recommend_supported": true,
+				"enabled":             true,
+			},
+			{
+				"name":                "TheMovieDb",
+				"source":              "themoviedb",
+				"media_source":        "themoviedb",
+				"media_types":         []string{"电影", "电视剧"},
+				"discover_supported":  true,
+				"recommend_supported": true,
+				"enabled":             true,
+			},
 		})
 	})
 	mux.HandleFunc("GET /api/v1/discover/{source}", s.handleDiscover)
@@ -232,12 +265,25 @@ func (s *Service) handleDiscover(w http.ResponseWriter, r *http.Request) {
 	if page <= 0 {
 		page = 1
 	}
-	switch source {
-	case "tencent", "mgtv", "bilibili", "migu":
+	mt := r.URL.Query().Get("mtype")
+	switch {
+	case source == "tencent" || source == "mgtv" || source == "bilibili" || source == "migu":
 		httpx.OK(w, s.fetchCNDiscover(r.Context(), source, page))
 		return
+	case strings.Contains(source, "bangumi"):
+		httpx.OK(w, s.fetchBangumiCalendar(r.Context(), page))
+		return
+	case strings.Contains(source, "douban"):
+		hint := source
+		if mt == "电视剧" || mt == "tv" {
+			hint = "douban_tv_hot"
+		} else if mt == "电影" || mt == "movie" {
+			hint = "douban_movie_hot"
+		}
+		slug, label := doubanCollectionSlug(hint)
+		httpx.OK(w, s.fetchDoubanCollection(r.Context(), slug, label, page))
+		return
 	default:
-		mt := r.URL.Query().Get("mtype")
 		ep := "/discover/movie"
 		label := "电影"
 		if mt == "电视剧" || mt == "tv" || strings.Contains(source, "tv") {
@@ -252,7 +298,12 @@ func (s *Service) handleDiscover(w http.ResponseWriter, r *http.Request) {
 		}
 		raw, err := s.tmdbGet(r.Context(), ep, q)
 		if err != nil {
-			httpx.OK(w, []MediaCard{})
+			hint := "douban_movie_hot"
+			if label == "电视剧" {
+				hint = "douban_tv_hot"
+			}
+			slug, dl := doubanCollectionSlug(hint)
+			httpx.OK(w, s.fetchDoubanCollection(r.Context(), slug, dl, page))
 			return
 		}
 		httpx.OK(w, parseTMDBResults(raw, label))
@@ -265,6 +316,15 @@ func (s *Service) handleRecommend(w http.ResponseWriter, r *http.Request) {
 	if page <= 0 {
 		page = 1
 	}
+	switch {
+	case strings.Contains(source, "bangumi"):
+		httpx.OK(w, s.fetchBangumiCalendar(r.Context(), page))
+		return
+	case strings.Contains(source, "douban"):
+		slug, label := doubanCollectionSlug(source)
+		httpx.OK(w, s.fetchDoubanCollection(r.Context(), slug, label, page))
+		return
+	}
 	ep := "/trending/all/week"
 	label := ""
 	switch {
@@ -275,7 +335,8 @@ func (s *Service) handleRecommend(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, err := s.tmdbGet(r.Context(), ep, url.Values{"page": {strconv.Itoa(page)}})
 	if err != nil {
-		httpx.OK(w, []MediaCard{})
+		slug, dl := doubanCollectionSlug(source)
+		httpx.OK(w, s.fetchDoubanCollection(r.Context(), slug, dl, page))
 		return
 	}
 	httpx.OK(w, parseTMDBResults(raw, label))

@@ -90,10 +90,36 @@ func New(st *store.Store) *Service {
 	}
 }
 
+type siteMetaPayload struct {
+	URL    string `json:"url"`
+	Cookie string `json:"cookie"`
+	UA     string `json:"ua"`
+	Proxy  bool   `json:"proxy"`
+}
+
+func (s *Service) loadSiteMeta(ctx context.Context, id string) siteMetaPayload {
+	var meta siteMetaPayload
+	if raw, ok, _ := s.store.GetSetting(ctx, "site_meta:"+id); ok && strings.TrimSpace(raw) != "" {
+		_ = json.Unmarshal([]byte(raw), &meta)
+	}
+	if u, ok, _ := s.store.GetSetting(ctx, "SITE_URL_"+id); ok && strings.TrimSpace(u) != "" {
+		meta.URL = strings.TrimSpace(u)
+	}
+	if ck, ok, _ := s.store.GetSetting(ctx, "SITE_COOKIE_"+id); ok && strings.TrimSpace(ck) != "" {
+		meta.Cookie = strings.TrimSpace(ck)
+	}
+	return meta
+}
+
 func (s *Service) hydrateMeta(ctx context.Context, st *Site) {
-	if u, ok, _ := s.store.GetSetting(ctx, "SITE_URL_"+string(st.ID)); ok && u != "" {
-		st.URL = u
-		if parsed, err := url.Parse(u); err == nil && parsed.Hostname() != "" {
+	meta := s.loadSiteMeta(ctx, string(st.ID))
+	if meta.URL != "" {
+		st.URL = meta.URL
+		if parsed, err := url.Parse(meta.URL); err == nil && parsed.Hostname() != "" {
+			st.Domain = parsed.Hostname()
+		}
+	} else if st.RSSURL != "" {
+		if parsed, err := url.Parse(st.RSSURL); err == nil && parsed.Hostname() != "" {
 			st.Domain = parsed.Hostname()
 		}
 	}
@@ -123,6 +149,7 @@ func (s *Service) List(ctx context.Context) ([]Site, error) {
 	for i := range out {
 		s.hydrateMeta(ctx, &out[i])
 	}
+	s.sortSitesByPriority(ctx, out)
 	return out, nil
 }
 
@@ -184,26 +211,29 @@ func (s *Service) AutoSignIn(ctx context.Context) ([]map[string]any, error) {
 	}
 	results := []map[string]any{}
 	for _, st := range sites {
-		if !st.IsActive || st.Kind != "nexusphp" {
+		if !st.IsActive || st.Kind == "prowlarr" {
 			continue
 		}
-		cookie, _, _ := s.store.GetSetting(ctx, "SITE_COOKIE_"+string(st.ID))
-		if st.URL == "" || cookie == "" {
+		meta := s.loadSiteMeta(ctx, string(st.ID))
+		if meta.URL == "" || meta.Cookie == "" {
 			continue
 		}
-		msg, ok := s.signInNexusPHP(ctx, strings.TrimRight(st.URL, "/")+"/attendance.php", cookie)
+		msg, ok := s.signInNexusPHP(ctx, strings.TrimRight(meta.URL, "/")+"/attendance.php", meta.Cookie, meta.UA)
 		results = append(results, map[string]any{"site": st.Name, "ok": ok, "message": msg})
 	}
 	return results, nil
 }
 
-func (s *Service) signInNexusPHP(ctx context.Context, endpoint, cookie string) (string, bool) {
+func (s *Service) signInNexusPHP(ctx context.Context, endpoint, cookie, ua string) (string, bool) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return err.Error(), false
 	}
 	req.Header.Set("Cookie", cookie)
-	req.Header.Set("User-Agent", "Mozilla/5.0")
+	if strings.TrimSpace(ua) == "" {
+		ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36"
+	}
+	req.Header.Set("User-Agent", ua)
 	resp, err := s.client.Do(req)
 	if err != nil {
 		return err.Error(), false
@@ -235,20 +265,24 @@ func (s *Service) FetchStatistics(ctx context.Context) ([]SiteStat, error) {
 	}
 	out := []SiteStat{}
 	for _, st := range sites {
-		if !st.IsActive || st.Kind != "nexusphp" {
+		if !st.IsActive || st.Kind == "prowlarr" {
 			continue
 		}
-		cookie, _, _ := s.store.GetSetting(ctx, "SITE_COOKIE_"+string(st.ID))
-		if st.URL == "" || cookie == "" {
+		meta := s.loadSiteMeta(ctx, string(st.ID))
+		if meta.URL == "" || meta.Cookie == "" {
 			continue
 		}
 		stat := SiteStat{SiteID: string(st.ID), SiteName: st.Name, Checked: time.Now().Unix()}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(st.URL, "/")+"/index.php", nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(meta.URL, "/")+"/index.php", nil)
 		if err != nil {
 			continue
 		}
-		req.Header.Set("Cookie", cookie)
-		req.Header.Set("User-Agent", "Mozilla/5.0")
+		req.Header.Set("Cookie", meta.Cookie)
+		ua := meta.UA
+		if strings.TrimSpace(ua) == "" {
+			ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36"
+		}
+		req.Header.Set("User-Agent", ua)
 		resp, err := s.client.Do(req)
 		if err != nil {
 			continue
@@ -326,8 +360,18 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/site/", s.handleSave)
 	mux.HandleFunc("PUT /api/v1/site/", s.handleSave)
 	mux.HandleFunc("GET /api/v1/site/test/{id}", s.handleTest)
+	mux.HandleFunc("GET /api/v1/site/icon/{id}", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, map[string]any{"icon": ""})
+	})
+	mux.HandleFunc("GET /api/v1/site/userdata/latest", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, []any{})
+	})
+	mux.HandleFunc("POST /api/v1/site/priorities", s.handleSavePriorities)
 	mux.HandleFunc("POST /api/v1/site/signin", s.handleSignIn)
 	mux.HandleFunc("GET /api/v1/site/statistic", s.handleStatistic)
+	mux.HandleFunc("GET /api/v1/site/statistic/{domain}", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, map[string]any{})
+	})
 	mux.HandleFunc("POST /api/v1/site/cookiecloud", s.handleCookieCloud)
 	mux.HandleFunc("GET /api/v1/site/{id}", s.handleGetOne)
 	mux.HandleFunc("DELETE /api/v1/site/{id}", s.handleDelete)
@@ -375,8 +419,9 @@ func (s *Service) handleDelete(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) handleTest(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	u, ok, _ := s.store.GetSetting(r.Context(), "SITE_URL_"+id)
-	if !ok || u == "" {
+	meta := s.loadSiteMeta(r.Context(), id)
+	u := meta.URL
+	if u == "" {
 		_ = s.store.DB().QueryRowContext(r.Context(), `SELECT rss_url FROM sites WHERE id = ?`, id).Scan(&u)
 	}
 	if u == "" {
@@ -388,10 +433,14 @@ func (s *Service) handleTest(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if ck, ok, _ := s.store.GetSetting(r.Context(), "SITE_COOKIE_"+id); ok && ck != "" {
-		req.Header.Set("Cookie", ck)
+	if meta.Cookie != "" {
+		req.Header.Set("Cookie", meta.Cookie)
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0")
+	ua := meta.UA
+	if strings.TrimSpace(ua) == "" {
+		ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36"
+	}
+	req.Header.Set("User-Agent", ua)
 	resp, err := s.client.Do(req)
 	if err != nil {
 		httpx.Fail(w, http.StatusBadGateway, err.Error())
@@ -415,11 +464,16 @@ func (s *Service) handleSignIn(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleStatistic(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("refresh") != "1" {
+		httpx.OK(w, s.loadCachedStats(r.Context()))
+		return
+	}
 	stats, err := s.FetchStatistics(r.Context())
 	if err != nil {
 		httpx.Fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	s.saveCachedStats(r.Context(), stats)
 	httpx.OK(w, stats)
 }
 

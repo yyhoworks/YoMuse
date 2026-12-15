@@ -89,12 +89,40 @@ func readMP3Subscribes(ctx context.Context, db *sql.DB, snap *MP3Snapshot) error
 		snap.Warnings = append(snap.Warnings, "MP3 数据库缺少 subscribe 表，已跳过订阅迁移")
 		return nil
 	}
-	rows, err := db.QueryContext(ctx, `
-		SELECT id, COALESCE(type,''), COALESCE(tmdbid,0), COALESCE(name,''), COALESCE(year,''),
+	hasTmdbCol := sqliteColumnExists(ctx, db, "subscribe", "tmdbid")
+	hasMediaIDCol := sqliteColumnExists(ctx, db, "subscribe", "media_id")
+	hasMediaSrcCol := sqliteColumnExists(ctx, db, "subscribe", "media_source")
+	tmdbExpr := "0"
+	if hasTmdbCol {
+		tmdbExpr = "COALESCE(tmdbid,0)"
+	} else if hasMediaIDCol && hasMediaSrcCol {
+		tmdbExpr = "CASE WHEN lower(COALESCE(media_source,'')) IN ('','themoviedb','tmdb') THEN CAST(COALESCE(media_id,'0') AS INTEGER) ELSE 0 END"
+	} else if hasMediaIDCol {
+		tmdbExpr = "CAST(COALESCE(media_id,'0') AS INTEGER)"
+	}
+	posterExpr := "''"
+	if sqliteColumnExists(ctx, db, "subscribe", "poster") {
+		posterExpr = "COALESCE(poster,'')"
+	}
+	backdropExpr := "''"
+	if sqliteColumnExists(ctx, db, "subscribe", "backdrop") {
+		backdropExpr = "COALESCE(backdrop,'')"
+	}
+	voteExpr := "0"
+	if sqliteColumnExists(ctx, db, "subscribe", "vote") {
+		voteExpr = "COALESCE(vote,0)"
+	}
+	descExpr := "''"
+	if sqliteColumnExists(ctx, db, "subscribe", "description") {
+		descExpr = "COALESCE(description,'')"
+	}
+	rows, err := db.QueryContext(ctx, fmt.Sprintf(`
+		SELECT id, COALESCE(type,''), %s, COALESCE(name,''), COALESCE(year,''),
 		       COALESCE(season,0), COALESCE(total_episode,0), COALESCE(lack_episode,0),
-		       COALESCE(best_version,0), COALESCE(filter,''), COALESCE(save_path,''), COALESCE(state,'R')
+		       COALESCE(best_version,0), COALESCE(filter,''), COALESCE(save_path,''), COALESCE(state,'R'),
+		       %s, %s, %s, %s
 		FROM subscribe
-	`)
+	`, tmdbExpr, posterExpr, backdropExpr, voteExpr, descExpr))
 	if err != nil {
 		return fmt.Errorf("read mp3 subscribe table: %w", err)
 	}
@@ -103,7 +131,8 @@ func readMP3Subscribes(ctx context.Context, db *sql.DB, snap *MP3Snapshot) error
 		var id int
 		var sub MP3Subscription
 		if err := rows.Scan(&id, &sub.Type, &sub.TmdbID, &sub.Name, &sub.Year, &sub.Season,
-			&sub.TotalEpisode, &sub.LackEpisode, &sub.BestVersion, &sub.Filter, &sub.SavePath, &sub.State); err != nil {
+			&sub.TotalEpisode, &sub.LackEpisode, &sub.BestVersion, &sub.Filter, &sub.SavePath, &sub.State,
+			&sub.Poster, &sub.Backdrop, &sub.Vote, &sub.Description); err != nil {
 			return fmt.Errorf("scan mp3 subscribe row: %w", err)
 		}
 		sub.ID = fmt.Sprintf("mp3-%d", id)
@@ -159,28 +188,89 @@ func readMP3TransferHistory(ctx context.Context, db *sql.DB, snap *MP3Snapshot) 
 		snap.Warnings = append(snap.Warnings, "MP3 数据库缺少 transferhistory 表，已跳过整理历史迁移")
 		return nil
 	}
-	rows, err := db.QueryContext(ctx, `
+	hasTmdbCol := sqliteColumnExists(ctx, db, "transferhistory", "tmdbid")
+	hasMediaIDCol := sqliteColumnExists(ctx, db, "transferhistory", "media_id")
+	hasMediaSrcCol := sqliteColumnExists(ctx, db, "transferhistory", "media_source")
+	tmdbExpr := "0"
+	if hasTmdbCol {
+		tmdbExpr = "COALESCE(tmdbid,0)"
+	} else if hasMediaIDCol && hasMediaSrcCol {
+		tmdbExpr = "CASE WHEN lower(COALESCE(media_source,'')) IN ('','themoviedb','tmdb') THEN CAST(COALESCE(media_id,'0') AS INTEGER) ELSE 0 END"
+	} else if hasMediaIDCol {
+		tmdbExpr = "CAST(COALESCE(media_id,'0') AS INTEGER)"
+	}
+	colOrEmpty := func(col string) string {
+		if sqliteColumnExists(ctx, db, "transferhistory", col) {
+			return "COALESCE(" + col + ",'')"
+		}
+		return "''"
+	}
+	imageExpr := colOrEmpty("image")
+	dateExpr := colOrEmpty("date")
+	srcStExpr := colOrEmpty("src_storage")
+	destStExpr := colOrEmpty("dest_storage")
+	catExpr := colOrEmpty("category")
+	srcItemExpr := colOrEmpty("src_fileitem")
+	destItemExpr := colOrEmpty("dest_fileitem")
+	rows, err := db.QueryContext(ctx, fmt.Sprintf(`
 		SELECT COALESCE(src,''), COALESCE(dest,''), COALESCE(mode,'link'), COALESCE(type,''),
-		       COALESCE(title,''), COALESCE(year,''), COALESCE(tmdbid,0), COALESCE(seasons,''),
-		       COALESCE(episodes,''), COALESCE(status,1), COALESCE(errmsg,'')
+		       COALESCE(title,''), COALESCE(year,''), %s, COALESCE(seasons,''),
+		       COALESCE(episodes,''), COALESCE(status,1), COALESCE(errmsg,''), %s,
+		       %s, %s, %s, %s, %s, %s
 		FROM transferhistory
-	`)
+	`, tmdbExpr, imageExpr, dateExpr, srcStExpr, destStExpr, catExpr, srcItemExpr, destItemExpr))
 	if err != nil {
 		return fmt.Errorf("read mp3 transferhistory table: %w", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var th MP3TransferHistory
-		var seasonsRaw, episodesRaw string
+		var seasonsRaw, episodesRaw, srcItemRaw, destItemRaw string
 		if err := rows.Scan(&th.SrcPath, &th.DestPath, &th.Mode, &th.MediaType, &th.Title, &th.Year,
-			&th.TmdbID, &seasonsRaw, &episodesRaw, &th.Status, &th.ErrMsg); err != nil {
+			&th.TmdbID, &seasonsRaw, &episodesRaw, &th.Status, &th.ErrMsg, &th.Image,
+			&th.Date, &th.SrcStorage, &th.DestStorage, &th.Category, &srcItemRaw, &destItemRaw); err != nil {
 			return fmt.Errorf("scan mp3 transferhistory row: %w", err)
 		}
 		th.Season = parseFirstInt(seasonsRaw)
 		th.Episode = parseFirstInt(episodesRaw)
+		th.FileSize = extractFileItemSize(srcItemRaw, destItemRaw)
 		snap.TransferHistory = append(snap.TransferHistory, th)
 	}
 	return rows.Err()
+}
+
+func extractFileItemSize(raws ...string) int64 {
+	for _, raw := range raws {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		var item struct {
+			Size int64 `json:"size"`
+		}
+		if json.Unmarshal([]byte(raw), &item) == nil && item.Size > 0 {
+			return item.Size
+		}
+	}
+	return 0
+}
+
+func sqliteColumnExists(ctx context.Context, db *sql.DB, table, col string) bool {
+	rows, err := db.QueryContext(ctx, fmt.Sprintf(`PRAGMA table_info(%s)`, table))
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull int
+		var dflt sql.NullString
+		var pk int
+		if rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk) == nil && strings.EqualFold(name, col) {
+			return true
+		}
+	}
+	return false
 }
 
 // ParseAppEnv extracts safe, relevant configuration keys from a MoviePilot app.env file.
