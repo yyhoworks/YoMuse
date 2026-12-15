@@ -2,6 +2,13 @@ module github.com/yyhoworks/YoMovie
 
 go 1.25
 
+ignore (
+	./dist
+	./rust
+	./third_party
+	./web
+)
+
 require (
 	github.com/tetratelabs/wazero v1.9.0
 	modernc.org/sqlite v1.39.1
