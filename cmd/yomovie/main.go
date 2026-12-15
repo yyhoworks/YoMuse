@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/yyhoworks/YoMovie/internal/cloudstrm"
 	"github.com/yyhoworks/YoMovie/internal/mpcore"
 	"github.com/yyhoworks/YoMovie/internal/store"
 )
@@ -86,6 +87,12 @@ func main() {
 			"wasm_loaded": pool != nil,
 		})
 	})
+
+	cloudSvc, err := cloudstrm.New(st, envOr("YOMOVIE_BASE_URL", "http://127.0.0.1:8798"))
+	if err != nil {
+		log.Fatalf("init cloudstrm service: %v", err)
+	}
+	cloudSvc.RegisterRoutes(mux)
 
 	if _, err := os.Stat(filepath.Join(webDist, "index.html")); err == nil {
 		mux.Handle("/", spaHandler(webDist))

@@ -1,0 +1,144 @@
+package cloudstrm
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/yyhoworks/YoLink/pkg/cloud"
+	"github.com/yyhoworks/YoLink/pkg/playback"
+	"github.com/yyhoworks/YoMovie/internal/store"
+)
+
+type mockClouds struct {
+	tree    map[string][]cloud.Entry
+	trashed []string
+}
+
+func (m *mockClouds) List(_ context.Context, _ string, parent string) ([]cloud.Entry, error) {
+	return m.tree[parent], nil
+}
+
+func (m *mockClouds) Resolve(_ context.Context, med cloud.Media) (cloud.PlaybackTarget, error) {
+	return cloud.PlaybackTarget{URL: "https://cdn.example.test/" + med.RemoteID, Mode: "302"}, nil
+}
+
+func (m *mockClouds) Trash(_ context.Context, med cloud.Media) error {
+	m.trashed = append(m.trashed, med.RemoteID)
+	return nil
+}
+
+func TestCloudStrmEndToEndGeneratePlayRepairAndLinkedDelete(t *testing.T) {
+	ctx := context.Background()
+	tmp := t.TempDir()
+	st, err := store.Open(ctx, filepath.Join(tmp, "yomovie.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	acc := cloud.Account{
+		ID:       "acc-115",
+		Provider: "115",
+		Name:     "Demo115",
+		Root:     "0",
+		Secrets:  map[string]string{"cookie": "UID=1; CID=2; SEID=3"},
+	}
+	if err := st.SaveAccount(acc); err != nil {
+		t.Fatalf("save account: %v", err)
+	}
+	outDir := filepath.Join(tmp, "strm")
+	rule := store.StrmRule{
+		ID:            "rule-1",
+		AccountID:     acc.ID,
+		Name:          "4K Movies",
+		RemoteDir:     "0",
+		RemotePath:    "/Movies",
+		OutputDir:     outDir,
+		SyncSubtitles: false,
+		LinkedDelete:  true,
+		Enabled:       true,
+	}
+	if err := st.SaveStrmRule(ctx, rule); err != nil {
+		t.Fatalf("save rule: %v", err)
+	}
+
+	mc := &mockClouds{
+		tree: map[string][]cloud.Entry{
+			"0": {
+				{ID: "10", Name: "SubDir", Dir: true},
+				{ID: "20", Name: "Inception.2010.mkv", Size: 4096},
+			},
+			"10": {
+				{ID: "11", Name: "Show.S01E01.mp4", Size: 2048},
+			},
+		},
+	}
+	playKey := make([]byte, 32)
+	for i := range playKey {
+		playKey[i] = byte(i + 7)
+	}
+	svc := newWithClouds(st, mc, nil, playKey, "http://192.168.1.10:8798")
+
+	// 1. Directory-scoped STRM generation for SubDir only.
+	job, res, err := svc.StartGenerate(ctx, GenerateRequest{
+		RuleID:      rule.ID,
+		Mode:        "dir",
+		SubFolderID: "10",
+		SubRelPath:  "SubDir",
+		SyncWait:    true,
+	})
+	if err != nil || job.Status != "completed" || res.Created != 1 {
+		t.Fatalf("dir generate failed: err=%v job=%+v res=%+v", err, job, res)
+	}
+
+	// 2. Full STRM generation creates the remaining root movie and skips unchanged SubDir file.
+	job, res, err = svc.StartGenerate(ctx, GenerateRequest{
+		RuleID:   rule.ID,
+		Mode:     "full",
+		SyncWait: true,
+	})
+	if err != nil || res.Created != 1 || res.Skipped != 1 {
+		t.Fatalf("full generate unexpected: err=%v res=%+v", err, res)
+	}
+
+	// 3. Play signed STRM URL via HTTP mux and verify 302 redirect.
+	strmContent, err := os.ReadFile(filepath.Join(outDir, "Inception.2010.strm"))
+	if err != nil {
+		t.Fatalf("read strm: %v", err)
+	}
+	u := strings.TrimSpace(string(strmContent))
+	playPath := strings.TrimPrefix(u, "http://192.168.1.10:8798")
+	mux := http.NewServeMux()
+	svc.RegisterRoutes(mux)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, playPath, nil))
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "https://cdn.example.test/20" {
+		t.Fatalf("expected 302 to cdn, got %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+
+	// 4. Linked-delete moves cloud file to recycle bin and removes local STRM.
+	mid := playback.MediaID(acc.ID, acc.Provider, acc.Drive, "20")
+	item := store.LinkedDeleteItem{
+		ID:        "ld-1",
+		MediaID:   mid,
+		AccountID: acc.ID,
+		RemoteID:  "20",
+		Name:      "Inception.2010.mkv",
+		DestPath:  filepath.Join(outDir, "Inception.2010.strm"),
+		Status:    "pending",
+	}
+	if err := svc.ExecuteLinkedDelete(ctx, item); err != nil {
+		t.Fatalf("linked delete failed: %v", err)
+	}
+	if len(mc.trashed) != 1 || mc.trashed[0] != "20" {
+		t.Fatalf("expected cloud trash of 20, got %v", mc.trashed)
+	}
+	if _, err := os.Stat(item.DestPath); !os.IsNotExist(err) {
+		t.Fatalf("expected local strm removed after linked delete")
+	}
+}

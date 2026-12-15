@@ -6,6 +6,8 @@ rust/mp-core-wasm/target/
 internal/mpcore/embed/*.wasm
 *.exe
 *.wasm
+go.work
+go.work.sum
 
 # Local runtime data & secrets
 data/

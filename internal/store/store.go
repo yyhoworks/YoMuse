@@ -78,9 +78,12 @@ CREATE TABLE IF NOT EXISTS cloud_accounts (
 	id TEXT PRIMARY KEY,
 	provider TEXT NOT NULL,
 	name TEXT NOT NULL,
+	root TEXT NOT NULL DEFAULT '0',
+	drive TEXT NOT NULL DEFAULT '',
 	credentials_enc TEXT NOT NULL DEFAULT '',
 	play_mode TEXT NOT NULL DEFAULT '302',
 	enabled INTEGER NOT NULL DEFAULT 1,
+	revision INTEGER NOT NULL DEFAULT 1,
 	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -89,18 +92,77 @@ CREATE TABLE IF NOT EXISTS strm_rules (
 	account_id TEXT NOT NULL,
 	name TEXT NOT NULL,
 	remote_dir TEXT NOT NULL,
+	remote_path TEXT NOT NULL DEFAULT '/',
 	output_dir TEXT NOT NULL,
 	sync_subtitles INTEGER NOT NULL DEFAULT 1,
 	sync_nfo INTEGER NOT NULL DEFAULT 0,
 	linked_delete INTEGER NOT NULL DEFAULT 0,
 	enabled INTEGER NOT NULL DEFAULT 1,
+	last_run_at INTEGER NOT NULL DEFAULT 0,
+	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS cloud_media (
+	id TEXT PRIMARY KEY,
+	account_id TEXT NOT NULL,
+	rule_id TEXT NOT NULL DEFAULT '',
+	remote_id TEXT NOT NULL,
+	pickcode TEXT NOT NULL DEFAULT '',
+	name TEXT NOT NULL,
+	remote_path TEXT NOT NULL,
+	dest_path TEXT NOT NULL,
+	strm_url TEXT NOT NULL,
+	size INTEGER NOT NULL DEFAULT 0,
+	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_cloud_media_rule ON cloud_media(rule_id);
+CREATE INDEX IF NOT EXISTS idx_cloud_media_dest ON cloud_media(dest_path);
+
+CREATE TABLE IF NOT EXISTS strm_jobs (
+	id TEXT PRIMARY KEY,
+	rule_id TEXT NOT NULL DEFAULT '',
+	account_id TEXT NOT NULL DEFAULT '',
+	mode TEXT NOT NULL,
+	dry_run INTEGER NOT NULL DEFAULT 0,
+	status TEXT NOT NULL,
+	scanned_dirs INTEGER NOT NULL DEFAULT 0,
+	scanned_files INTEGER NOT NULL DEFAULT 0,
+	created_count INTEGER NOT NULL DEFAULT 0,
+	updated_count INTEGER NOT NULL DEFAULT 0,
+	skipped_count INTEGER NOT NULL DEFAULT 0,
+	subtitles_count INTEGER NOT NULL DEFAULT 0,
+	errors_count INTEGER NOT NULL DEFAULT 0,
+	message TEXT NOT NULL DEFAULT '',
+	started_at INTEGER NOT NULL DEFAULT 0,
+	finished_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS linked_delete_queue (
+	id TEXT PRIMARY KEY,
+	media_id TEXT NOT NULL,
+	account_id TEXT NOT NULL,
+	remote_id TEXT NOT NULL,
+	name TEXT NOT NULL,
+	dest_path TEXT NOT NULL,
+	source TEXT NOT NULL DEFAULT 'emby',
+	status TEXT NOT NULL DEFAULT 'pending',
+	error_msg TEXT NOT NULL DEFAULT '',
+	created_at INTEGER NOT NULL,
+	execute_after INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_configs (
+	key TEXT PRIMARY KEY,
+	value TEXT NOT NULL,
 	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 `
 
 // Store encapsulates SQLite persistence for YoMovie.
 type Store struct {
-	db *sql.DB
+	db        *sql.DB
+	dataDir   string
+	secretKey []byte
 }
 
 func Open(ctx context.Context, dbPath string) (*Store, error) {
@@ -121,8 +183,20 @@ func Open(ctx context.Context, dbPath string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("store: migrate: %w", err)
 	}
-	return &Store{db: db}, nil
+	dir := filepath.Dir(dbPath)
+	secKey, err := loadOrCreateSecretKey(filepath.Join(dir, "secret.key"))
+	if err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("store: secret key: %w", err)
+	}
+	return &Store{db: db, dataDir: dir, secretKey: secKey}, nil
 }
+
+// DB exposes the underlying *sql.DB for domain repositories in sibling internal packages.
+func (s *Store) DB() *sql.DB { return s.db }
+
+// DataDir returns the directory holding yomovie.db and key files.
+func (s *Store) DataDir() string { return s.dataDir }
 
 func (s *Store) Close() error {
 	return s.db.Close()
