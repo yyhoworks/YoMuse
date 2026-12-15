@@ -17,6 +17,7 @@ const AccountSettingRule = defineAsyncComponent(() => import('@/views/setting/Ac
 const AccountSettingSearch = defineAsyncComponent(() => import('@/views/setting/AccountSettingSearch.vue'))
 const AccountSettingSubscribe = defineAsyncComponent(() => import('@/views/setting/AccountSettingSubscribe.vue'))
 const AccountSettingMessaging = defineAsyncComponent(() => import('@/views/setting/AccountSettingMessaging.vue'))
+const MigrationCenterPanel = defineAsyncComponent(() => import('@/views/strm/MigrationCenterPanel.vue'))
 
 const visitedTabs = ref(new Set<string>())
 
@@ -28,6 +29,7 @@ const settingTabComponents = [
   { value: 'search', component: AccountSettingSearch },
   { value: 'subscribe', component: AccountSettingSubscribe },
   { value: 'messaging', component: AccountSettingMessaging },
+  { value: 'migrate', component: MigrationCenterPanel },
 ]
 const settingTabValues = new Set(settingTabComponents.map(item => item.value))
 

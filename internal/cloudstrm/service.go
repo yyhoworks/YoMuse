@@ -24,6 +24,7 @@ type Service struct {
 	store     *store.Store
 	clouds    cloud.Clouds
 	providers *cloud.Providers
+	playMu    sync.RWMutex
 	playSvc   *playback.Service
 	generator *strm.Generator
 	playKey   []byte
@@ -80,7 +81,33 @@ func (s *Service) BaseURL(ctx context.Context) string {
 
 // ServePlay delegates /play/{id}?k={sig} directly to YoLink's signed playback service.
 func (s *Service) ServePlay(w http.ResponseWriter, r *http.Request, id string) {
-	s.playSvc.ServePlay(w, r, id)
+	s.playMu.RLock()
+	ps := s.playSvc
+	s.playMu.RUnlock()
+	ps.ServePlay(w, r, id)
+}
+
+// PlayKey returns a copy of the active 32-byte HMAC playback signing key.
+func (s *Service) PlayKey() []byte {
+	s.playMu.RLock()
+	defer s.playMu.RUnlock()
+	out := make([]byte, len(s.playKey))
+	copy(out, s.playKey)
+	return out
+}
+
+// ReloadPlayKey atomically swaps the in-memory playback HMAC signing key (e.g. after YoLink play.key inheritance).
+func (s *Service) ReloadPlayKey(key []byte) error {
+	if len(key) != 32 {
+		return fmt.Errorf("invalid play.key length: %d (expected 32)", len(key))
+	}
+	copied := make([]byte, 32)
+	copy(copied, key)
+	s.playMu.Lock()
+	s.playKey = copied
+	s.playSvc = playback.NewService(copied, s.store, s.clouds)
+	s.playMu.Unlock()
+	return nil
 }
 
 // ListCloudDir browses a cloud account directory for both strm.vue and filemgr.

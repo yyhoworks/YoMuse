@@ -92,9 +92,18 @@ func main() {
 	defer stop()
 
 	dataDir := envOr("YOMUSE_DATA_DIR", "./data")
-	if len(os.Args) > 1 && os.Args[1] == "import-mp3" {
-		runImportMP3(ctx, dataDir, os.Args[2:])
-		return
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "import-mp3":
+			runImportMP3(ctx, dataDir, os.Args[2:])
+			return
+		case "import-yolink":
+			runImportYoLink(ctx, dataDir, os.Args[2:])
+			return
+		case "import-muvyo":
+			runImportMuvyo(ctx, dataDir, os.Args[2:])
+			return
+		}
 	}
 
 	addr := envOr("YOMUSE_ADDR", ":8798")
@@ -198,7 +207,9 @@ func main() {
 	trSvc.RegisterAutoRoutes(mux)
 	fmSvc.RegisterRoutes(mux)
 	cloudSvc.RegisterRoutes(mux)
-	migrate.RegisterRoute(mux, st, func(c context.Context) { sysSvc.ReloadIdentifiers(c) })
+	migrate.NewService(st, cloudSvc.BaseURL, cloudSvc.PlayKey, cloudSvc.ReloadPlayKey, func(c context.Context) {
+		sysSvc.ReloadIdentifiers(c)
+	}).RegisterRoutes(mux)
 
 	if _, err := os.Stat(filepath.Join(webDist, "index.html")); err == nil {
 		mux.Handle("/", spaHandler(webDist))
@@ -209,7 +220,7 @@ func main() {
 		Addr:              addr,
 		Handler:           authSvc.Middleware(mux),
 		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
+		ReadTimeout:       5 * time.Minute,
 	}
 
 	shutdownDone := make(chan struct{})

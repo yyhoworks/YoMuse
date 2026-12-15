@@ -2,6 +2,14 @@
 
 All notable changes to **YoMuse** are documented in this file.
 
+## [v0.2.0] - 2026-12-16
+
+### Added
+- **数据迁移中心（Web UI + HTTP API + CLI）**：在「设定 → 数据迁移」与「STRM 与播放 → 数据迁移」双入口提供统一可视化迁移工作台，全线支持「先试运行预览（Dry-Run）」与幂等无损写入。
+- **MoviePilot v3 全量无损导入**（`POST /api/v1/migrate/mp3`、`yomuse import-mp3`）：支持直传 SQLite `user.db`、PostgreSQL 只读导出 JSON 快照（界面内置一键复制只读导出命令），并可选附带 `app.env` 与 `category.yaml`；单事务原子写入，自动提取 `QB_*` / `EMBY_*` 扁平配置并去重迁移整理历史。
+- **YoLink 100% 无损导入**（`POST /api/v1/migrate/yolink`、`yomuse import-yolink`）：支持上传 `.zip` / `.tar.gz` 数据目录归档或分别选择 `strmlink.db` + `credentials.key` + `playback.key`，按 AES-256-GCM 原生解密网盘凭据并无损迁移规则与媒体索引；支持热切换继承 `playback.key`（失败自动双向回滚，保持旧 STRM 签名直接可用）。
+- **Muvyo 数据库与原地 STRM 双模式迁移**（`POST /api/v1/migrate/muvyo`、`yomuse import-muvyo`）：支持从 `115_files.db` 无损导入 115 / 移动云盘 / 夸克 / 阿里云盘账号骨架、STRM 目录规则与 `strm_records` + `file_info` 索引；同时提供本地 `.strm` 目录扫描与原地重写，将 `/redirect?storage=...&path=...` 幂等转换为 YoMuse 签名 `/play/{id}?k={sig}` 链接。
+
 ## [v0.1.0] - 2026-12-15
 
 ### Added

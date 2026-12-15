@@ -8,47 +8,17 @@ import StrmDialogs, {
 } from '@/views/strm/StrmDialogs.vue'
 import StrmKpiStrip from '@/views/strm/StrmKpiStrip.vue'
 import StrmSecondaryTabs from '@/views/strm/StrmSecondaryTabs.vue'
-
-interface StrmRule {
-  id: string
-  account_id: string
-  name: string
-  remote_dir: string
-  remote_path: string
-  output_dir: string
-  sync_subtitles: boolean
-  sync_nfo: boolean
-  linked_delete: boolean
-  enabled: boolean
-}
-
-interface CloudAccount {
-  id: string
-  provider: string
-  name: string
-  root: string
-  drive: string
-  allow_proxy: boolean
-  disabled: boolean
-}
-
-interface StrmJobStatus {
-  active: boolean
-  mode: string
-  target: string
-  progress: number
-  created: number
-  skipped: number
-  failed: number
-}
-
-interface LinkedDeleteItem {
-  id: string
-  name: string
-  dest_path: string
-  status: string
-  error_msg?: string
-}
+import MigrationCenterPanel from '@/views/strm/MigrationCenterPanel.vue'
+import type {
+  CloudAccount,
+  LinkedDeleteItem,
+  StrmGenerateResponse,
+  StrmJobStatus,
+  StrmMigrateResponse,
+  StrmOverviewResponse,
+  StrmRepairResponse,
+  StrmRule,
+} from '@/views/strm/strmTypes'
 
 const activeTab = ref('workbench')
 const loading = ref(false)
@@ -102,39 +72,6 @@ const jobStatus = ref<StrmJobStatus>({
 const rules = ref<StrmRule[]>([])
 const accounts = ref<CloudAccount[]>([])
 const linkedDeleteQueue = ref<LinkedDeleteItem[]>([])
-
-interface StrmOverviewResponse {
-  rules?: StrmRule[]
-  accounts?: CloudAccount[]
-  linked_delete?: LinkedDeleteItem[]
-  total_strm?: number
-  strm_total?: number
-  cache?: { hits?: number; misses?: number }
-  job?: JobStatus
-}
-
-interface StrmGenerateResponse {
-  active?: boolean
-  mode?: string
-  target?: string
-  progress?: number
-  created?: number
-  skipped?: number
-  failed?: number
-}
-
-interface StrmRepairResponse {
-  checked?: number
-  missing?: number
-  drifted?: number
-  repaired?: number
-}
-
-interface StrmMigrateResponse {
-  scanned?: number
-  matched?: number
-  updated?: number
-}
 
 function getErrorMessage(err: unknown, fallback: string) {
   if (err && typeof err === 'object' && 'message' in err && typeof err.message === 'string' && err.message) {
@@ -391,6 +328,7 @@ onMounted(() => {
         <VTab value="maintenance" prepend-icon="mdi-wrench-outline">缺失修复与迁移</VTab>
         <VTab value="linked-delete" prepend-icon="mdi-delete-restore">Emby 联动删除</VTab>
         <VTab value="diagnostics" prepend-icon="mdi-stethoscope">302 诊断</VTab>
+        <VTab value="migrate" prepend-icon="mdi-database-import-outline">数据迁移</VTab>
       </VTabs>
 
       <div class="ym-strm-body">
@@ -510,6 +448,10 @@ onMounted(() => {
               @undo-linked-delete="undoLinkedDelete"
               @run-diagnostics="runDiagnostics"
             />
+          </VWindowItem>
+
+          <VWindowItem value="migrate">
+            <MigrationCenterPanel @migrated="fetchOverview" />
           </VWindowItem>
         </VWindow>
       </div>
