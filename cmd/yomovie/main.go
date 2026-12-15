@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"flag"
 	"log"
 	"net/http"
 	"os"
@@ -12,9 +13,21 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/yyhoworks/YoMovie/internal/auth"
 	"github.com/yyhoworks/YoMovie/internal/cloudstrm"
+	"github.com/yyhoworks/YoMovie/internal/dashboard"
+	"github.com/yyhoworks/YoMovie/internal/discover"
+	"github.com/yyhoworks/YoMovie/internal/downloader"
+	"github.com/yyhoworks/YoMovie/internal/filemgr"
+	"github.com/yyhoworks/YoMovie/internal/indexer"
+	"github.com/yyhoworks/YoMovie/internal/migrate"
 	"github.com/yyhoworks/YoMovie/internal/mpcore"
+	"github.com/yyhoworks/YoMovie/internal/notify"
+	"github.com/yyhoworks/YoMovie/internal/site"
 	"github.com/yyhoworks/YoMovie/internal/store"
+	"github.com/yyhoworks/YoMovie/internal/subscribe"
+	"github.com/yyhoworks/YoMovie/internal/system"
+	"github.com/yyhoworks/YoMovie/internal/transfer"
 )
 
 const Version = "0.1.0-dev"
@@ -51,12 +64,37 @@ func spaHandler(distDir string) http.Handler {
 	})
 }
 
+func runImportMP3(ctx context.Context, dataDir string, args []string) {
+	fs := flag.NewFlagSet("import-mp3", flag.ExitOnError)
+	snapshotPath := fs.String("snapshot", "", "Path to exported MoviePilot V3 JSON snapshot")
+	_ = fs.Parse(args)
+	if *snapshotPath == "" {
+		log.Fatalf("usage: yomovie import-mp3 -snapshot <path/to/mp3_snapshot.json>")
+	}
+	st, err := store.Open(ctx, filepath.Join(dataDir, "yomovie.db"))
+	if err != nil {
+		log.Fatalf("open sqlite store: %v", err)
+	}
+	defer st.Close()
+	rep, err := migrate.ImportSnapshotFile(ctx, st, *snapshotPath)
+	if err != nil {
+		log.Fatalf("import-mp3 failed: %v", err)
+	}
+	out, _ := json.MarshalIndent(rep, "", "  ")
+	log.Printf("import-mp3 completed:\n%s", string(out))
+}
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	addr := envOr("YOMOVIE_ADDR", ":8798")
 	dataDir := envOr("YOMOVIE_DATA_DIR", "./data")
+	if len(os.Args) > 1 && os.Args[1] == "import-mp3" {
+		runImportMP3(ctx, dataDir, os.Args[2:])
+		return
+	}
+
+	addr := envOr("YOMOVIE_ADDR", ":8798")
 	wasmPath := envOr("YOMOVIE_WASM_PATH", filepath.Join("dist", "mp_core_wasm.wasm"))
 	webDist := envOr("YOMOVIE_WEB_DIST", filepath.Join("web", "dist"))
 
@@ -78,6 +116,51 @@ func main() {
 		log.Printf("warning: wasm binary not found at %s (run scripts/build-wasm.ps1)", wasmPath)
 	}
 
+	logs := system.NewLogRing(500)
+	authSvc, err := auth.New(ctx, st)
+	if err != nil {
+		log.Fatalf("init auth: %v", err)
+	}
+	if pw := authSvc.BootstrapPassword(); pw != "" {
+		log.Printf("initial admin credentials generated (change via settings): user=admin password=%s", pw)
+	}
+
+	sysSvc := system.New(ctx, st, pool, Version, logs)
+	notifySvc := notify.New(st)
+	dlSvc := downloader.New(st)
+	siteSvc := site.New(st)
+	idxSvc := indexer.New(st, pool)
+	discSvc := discover.New(st, pool, sysSvc.CacheKey, func(c context.Context, raw string) (string, string, int, error) {
+		return transfer.FallbackRecognize(c, st, raw)
+	})
+	subSvc := subscribe.New(st, idxSvc, dlSvc)
+	trSvc := transfer.New(st, pool, notifySvc, sysSvc.CacheKey)
+	cloudSvc, err := cloudstrm.New(st, envOr("YOMOVIE_BASE_URL", "http://127.0.0.1:8798"))
+	if err != nil {
+		log.Fatalf("init cloudstrm service: %v", err)
+	}
+	fmSvc := filemgr.New(cloudSvc)
+	dashSvc := dashboard.New(st, sysSvc, dlSvc.Stats)
+
+	// Register built-in scheduled jobs replacing MP3 plugins & cron services.
+	sysSvc.RegisterJob(system.JobSpec{
+		ID: "rss_poll", Name: "直连 RSS 订阅轮询", Provider: "YoMovie", Interval: 15 * time.Minute,
+		Run: func(c context.Context) error { _, err := idxSvc.FetchDirectRSS(c); return err },
+	})
+	sysSvc.RegisterJob(system.JobSpec{
+		ID: "subscribe_guards", Name: "追剧订阅巡检与换源保护", Provider: "YoMovie", Interval: 30 * time.Minute,
+		Run: subSvc.RunGuardCycle,
+	})
+	sysSvc.RegisterJob(system.JobSpec{
+		ID: "site_signin", Name: "标准 NexusPHP 自动签到", Provider: "YoMovie", Interval: 12 * time.Hour,
+		Run: func(c context.Context) error { _, err := siteSvc.AutoSignIn(c); return err },
+	})
+	sysSvc.RegisterJob(system.JobSpec{
+		ID: "remote_identifiers", Name: "远程识别词同步", Provider: "YoMovie", Interval: 24 * time.Hour,
+		Run: sysSvc.SyncRemoteIdentifiers,
+	})
+	sysSvc.StartScheduler(ctx)
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -88,11 +171,18 @@ func main() {
 		})
 	})
 
-	cloudSvc, err := cloudstrm.New(st, envOr("YOMOVIE_BASE_URL", "http://127.0.0.1:8798"))
-	if err != nil {
-		log.Fatalf("init cloudstrm service: %v", err)
-	}
+	authSvc.RegisterRoutes(mux)
+	sysSvc.RegisterRoutes(mux)
+	dashSvc.RegisterRoutes(mux)
+	discSvc.RegisterRoutes(mux)
+	idxSvc.RegisterRoutes(mux)
+	siteSvc.RegisterRoutes(mux)
+	subSvc.RegisterRoutes(mux)
+	dlSvc.RegisterRoutes(mux)
+	trSvc.RegisterRoutes(mux)
+	fmSvc.RegisterRoutes(mux)
 	cloudSvc.RegisterRoutes(mux)
+	migrate.RegisterRoute(mux, st, func(c context.Context) { sysSvc.ReloadIdentifiers(c) })
 
 	if _, err := os.Stat(filepath.Join(webDist, "index.html")); err == nil {
 		mux.Handle("/", spaHandler(webDist))
@@ -101,7 +191,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           mux,
+		Handler:           authSvc.Middleware(mux),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
