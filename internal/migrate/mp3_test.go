@@ -5,12 +5,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/yyhoworks/YoMovie/internal/store"
+	"github.com/yyhoworks/YoMuse/internal/store"
 )
 
 func TestImportSnapshotIdempotent(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "yomovie.db"))
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "yomuse.db"))
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}

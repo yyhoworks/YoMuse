@@ -11,17 +11,17 @@ Push-Location (Join-Path $Root 'web')
 npm run build
 Pop-Location
 
-Write-Host "[3/4] Cross-compiling YoMovie linux/amd64 static binary..."
+Write-Host "[3/4] Cross-compiling YoMuse linux/amd64 static binary..."
 New-Item -ItemType Directory -Force -Path (Join-Path $Root 'dist') | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $Root 'release') | Out-Null
 $env:CGO_ENABLED = '0'
 $env:GOOS = 'linux'
 $env:GOARCH = 'amd64'
-go build -trimpath -ldflags="-s -w" -o (Join-Path $Root 'dist\yomovie-linux-amd64') ./cmd/yomovie
+go build -trimpath -ldflags="-s -w" -o (Join-Path $Root 'dist\yomuse-linux-amd64') ./cmd/yomuse
 
 Write-Host "[4/4] Generating SHA256SUMS.txt..."
 $artifacts = @(
-    (Join-Path $Root 'dist\yomovie-linux-amd64'),
+    (Join-Path $Root 'dist\yomuse-linux-amd64'),
     (Join-Path $Root 'dist\mp_core_wasm.wasm')
 )
 $lines = foreach ($f in $artifacts) {

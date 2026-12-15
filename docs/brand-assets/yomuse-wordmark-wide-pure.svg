@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 32" fill="none" role="img" aria-label="YOMUSE">
+  <path d="M2 2 H7.2 L14.2 14.4 L21.2 2 H26.4 L16.5 18.4 V30 H11.9 V18.4 Z" fill="currentColor"/>
+  <circle cx="45.0" cy="16.0" r="12.15" stroke="currentColor" stroke-width="4.2"/>
+  <path d="M73.5 30 V2 H78.0 L88.0 19.2 L98.0 2 H102.5 V30 H98.9 V8.6 L89.5 24.4 H86.5 L77.1 8.6 V30 Z" fill="currentColor" opacity="0.90"/>
+  <path d="M117.2 2 V18.2 C117.2 24.3 121.0 28.35 127.0 28.35 C133.0 28.35 136.8 24.3 136.8 18.2 V2" stroke="currentColor" stroke-width="3.7" stroke-linecap="butt" opacity="0.90"/>
+  <path d="M170.6 7.5 C169.0 4.7 166.2 3.65 162.4 3.65 C157.4 3.65 154.2 6.0 154.2 9.6 C154.2 13.2 157.8 14.5 162.8 15.6 C168.0 16.7 171.8 18.3 171.8 22.4 C171.8 26.4 168.0 28.4 162.6 28.4 C158.4 28.4 155.2 27.0 153.4 24.2" stroke="currentColor" stroke-width="3.7" stroke-linecap="butt" opacity="0.90"/>
+  <path d="M206.8 3.85 H189.6 V28.15 H207.2 M189.6 15.7 H204.2" stroke="currentColor" stroke-width="3.7" stroke-linecap="butt" stroke-linejoin="miter" opacity="0.90"/>
+</svg>

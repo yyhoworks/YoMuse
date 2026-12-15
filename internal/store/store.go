@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS subscriptions (
 	filter_rule TEXT NOT NULL DEFAULT '',
 	save_path TEXT NOT NULL DEFAULT '',
 	state TEXT NOT NULL DEFAULT 'R',
+	promoted INTEGER NOT NULL DEFAULT 0,
 	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -156,9 +157,25 @@ CREATE TABLE IF NOT EXISTS user_configs (
 	value TEXT NOT NULL,
 	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS rss_seen (
+	item_key TEXT PRIMARY KEY,
+	sub_id TEXT NOT NULL DEFAULT '',
+	seen_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sub_torrents (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	sub_id TEXT NOT NULL,
+	title TEXT NOT NULL,
+	enclosure TEXT NOT NULL DEFAULT '',
+	state TEXT NOT NULL DEFAULT 'active',
+	created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sub_torrents_sub ON sub_torrents(sub_id, state);
 `
 
-// Store encapsulates SQLite persistence for YoMovie.
+// Store encapsulates SQLite persistence for YoMuse.
 type Store struct {
 	db        *sql.DB
 	dataDir   string
@@ -209,6 +226,7 @@ func migrateAdditiveColumns(ctx context.Context, db *sql.DB) error {
 		{"cloud_accounts", "revision", `ALTER TABLE cloud_accounts ADD COLUMN revision INTEGER NOT NULL DEFAULT 1`},
 		{"strm_rules", "remote_path", `ALTER TABLE strm_rules ADD COLUMN remote_path TEXT NOT NULL DEFAULT '/'`},
 		{"strm_rules", "last_run_at", `ALTER TABLE strm_rules ADD COLUMN last_run_at INTEGER NOT NULL DEFAULT 0`},
+		{"subscriptions", "promoted", `ALTER TABLE subscriptions ADD COLUMN promoted INTEGER NOT NULL DEFAULT 0`},
 	}
 	for _, m := range migrations {
 		has, err := tableHasColumn(ctx, db, m.table, m.col)
@@ -249,7 +267,7 @@ func tableHasColumn(ctx context.Context, db *sql.DB, table, col string) (bool, e
 // DB exposes the underlying *sql.DB for domain repositories in sibling internal packages.
 func (s *Store) DB() *sql.DB { return s.db }
 
-// DataDir returns the directory holding yomovie.db and key files.
+// DataDir returns the directory holding yomuse.db and key files.
 func (s *Store) DataDir() string { return s.dataDir }
 
 func (s *Store) Close() error {

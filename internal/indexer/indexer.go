@@ -8,14 +8,15 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/yyhoworks/YoMovie/internal/httpx"
-	"github.com/yyhoworks/YoMovie/internal/mpcore"
-	"github.com/yyhoworks/YoMovie/internal/store"
+	"github.com/yyhoworks/YoMuse/internal/httpx"
+	"github.com/yyhoworks/YoMuse/internal/mpcore"
+	"github.com/yyhoworks/YoMuse/internal/store"
 )
 
 // SearchResult represents one torrent candidate returned by Prowlarr or direct RSS.
@@ -316,6 +317,7 @@ func (s *Service) FilterWithWASM(ctx context.Context, results []SearchResult, ru
 	if s.pool == nil {
 		return nil, fmt.Errorf("WASM 过滤引擎未加载，已拒绝放行未过滤种子")
 	}
+	ruleSpecs := s.loadRuleSpecs(ctx)
 	torrents := make([]mpcore.TorrentInput, len(results))
 	for i, r := range results {
 		dlFactor := r.DownloadVolume
@@ -331,7 +333,7 @@ func (s *Service) FilterWithWASM(ctx context.Context, results []SearchResult, ru
 	out, err := s.pool.FilterTorrents(
 		ctx,
 		[]mpcore.FilterGroup{{Name: "default", RuleString: strings.Join(rules, " > ")}},
-		map[string]mpcore.RuleSpec{},
+		ruleSpecs,
 		torrents,
 		nil,
 		false,
@@ -339,6 +341,9 @@ func (s *Service) FilterWithWASM(ctx context.Context, results []SearchResult, ru
 	if err != nil {
 		return nil, err
 	}
+	sort.SliceStable(out.Matches, func(i, j int) bool {
+		return out.Matches[i].Priority > out.Matches[j].Priority
+	})
 	filtered := make([]SearchResult, 0, len(out.Matches))
 	for _, m := range out.Matches {
 		if m.Index >= 0 && m.Index < len(results) {
@@ -346,6 +351,38 @@ func (s *Service) FilterWithWASM(ctx context.Context, results []SearchResult, ru
 		}
 	}
 	return filtered, nil
+}
+
+func (s *Service) loadRuleSpecs(ctx context.Context) map[string]mpcore.RuleSpec {
+	zero := 0.0
+	specs := map[string]mpcore.RuleSpec{
+		"4K":         {Includes: []string{`2160p|4K|UHD`}},
+		"2160P":      {Includes: []string{`2160p|4K`}},
+		"1080P":      {Includes: []string{`1080p|1080i`}},
+		"720P":       {Includes: []string{`720p`}},
+		"H265":       {Includes: []string{`H\.?265|HEVC|x265`}},
+		"H264":       {Includes: []string{`H\.?264|AVC|x264`}},
+		"HDR":        {Includes: []string{`HDR|HDR10`}},
+		"DV":         {Includes: []string{`Dolby\.?Vision|\bDV\b|DoVi`}},
+		"REMUX":      {Includes: []string{`REMUX`}},
+		"CHINESE":    {Includes: []string{`CHS|CHT|中字|简繁|国语`}},
+		"FREE":       {DownloadFactor: &zero},
+		"FULLSEASON": {Includes: []string{`全集|Complete|S\d{2}(?:\s|$|\.)`}, Excludes: []string{`S\d{2}E\d{2}\b`}},
+	}
+	if s.store == nil {
+		return specs
+	}
+	for _, key := range []string{"CustomFilterRules", "FilterRules"} {
+		if raw, ok, _ := s.store.GetSetting(ctx, key); ok && strings.TrimSpace(raw) != "" {
+			var custom map[string]mpcore.RuleSpec
+			if json.Unmarshal([]byte(raw), &custom) == nil {
+				for k, v := range custom {
+					specs[k] = v
+				}
+			}
+		}
+	}
+	return specs
 }
 
 // Pool exposes the WASM pool for downstream title/season verification in subscribe.

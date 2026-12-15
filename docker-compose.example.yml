@@ -1,17 +1,17 @@
 services:
-  yomovie:
-    image: yomovie:local
-    container_name: yomovie
+  yomuse:
+    image: yomuse:local
+    container_name: yomuse
     restart: unless-stopped
     ports:
       - "8798:8798"
     environment:
       - TZ=Asia/Shanghai
-      - YOMOVIE_ADDR=:8798
-      - YOMOVIE_DATA_DIR=/data
-      - YOMOVIE_BASE_URL=http://192.168.1.10:8798
-      - YOMOVIE_ADMIN_USER=demo_user
-      - YOMOVIE_ADMIN_PASSWORD=change-me-on-first-boot
+      - YOMUSE_ADDR=:8798
+      - YOMUSE_DATA_DIR=/data
+      - YOMUSE_BASE_URL=http://192.168.1.10:8798
+      - YOMUSE_ADMIN_USER=demo_user
+      - YOMUSE_ADMIN_PASSWORD=change-me-on-first-boot
     volumes:
       - ./data:/data
       - /volume1/downloads:/downloads

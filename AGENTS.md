@@ -1,6 +1,6 @@
-# YoMovie 工程约定（单一真相源）
+# YoMuse 工程约定（单一真相源）
 
-> 本文件融合 `YoLink`、`WispBoo`、`YoPlayer`、`YoEmby`、`YoRoute` 的长期工程治理规范，是 `YoMovie` 仓库的最高约束。`CLAUDE.md` 仅作薄桥接指向本文件。
+> 本文件融合 `YoLink`、`WispBoo`、`YoPlayer`、`YoEmby`、`YoRoute` 的长期工程治理规范，是 `YoMuse` 仓库的最高约束。`CLAUDE.md` 仅作薄桥接指向本文件。
 
 ---
 
@@ -9,10 +9,10 @@
 - **定位**：面向 NAS 的轻量一体化影视自动化与网盘 STRM 中枢（Go + SQLite 单静态二进制容器，前端经 `go:embed` 打包）。
 - **核心引擎分工**：
   - **识别 / 过滤 / RSS 核**：`rust/mp-core-wasm` 极薄封装上游子模块 `third_party/MoviePilot-Rust`（GPL-3.0）编译为 `wasm32-wasip1`，由 `internal/mpcore` 的 `wazero` 并发实例池零 CGO 调用（支持 `set_options(cache_key)` 预热）；仅在规则 + 识别词 + TMDB 全失败时调一次 OpenAI 兼容 LLM JSON 兜底。
-  - **网盘 / STRM / 302 播放 / Emby 联动删除核**：双仓共享内核模式，复用 `YoLink` 抽离的 `pkg/cloud`、`pkg/strm`、`pkg/playback`（**明确不做网盘上传子系统**，保持职责纯粹）。
+  - **网盘 / STRM / 302 播放 / Emby 联动删除核**：仓内自包含 `pkg/cloud`、`pkg/strm`、`pkg/playback`（源自 `YoLink` 抽离的共享内核，按 AGPL-3.0 协议分发，**明确不做网盘上传子系统**，保持职责纯粹）。
   - **PT 索引与站点维护**：V1 接入开源 Prowlarr（Torznab API）+ 原生直连 RSS + 极薄通用 NexusPHP 适配器（CookieCloud 同步、Free/HR 精判、标准站自动签到与站点流量统计，绝不引入 OCR/Playwright）；探索发现支持 TMDB + 腾讯/芒果/B站/咪咕 4 个轻量公开片单源。
   - **本地自动化与防呆能力**：完整覆盖 `CustomReleaseGroups`、`Customization`、`TorrentsPriority`、`category.yaml` 二级分类、本地+网盘双模联动删除（`LinkedMediaDel` + YoLink 云端回收站）、QB 自动站点/媒体标签与分类（`DownloadSiteTag`）、带 `mponly`/`skip_paused`/`exclude_tags`/`max_delete_per_run` 熔断的保种清理（`QBAutoClean`），以及订阅超时换源重搜、删种补搜、洗版单集转全季与长期无更新休眠。
-  - **前端底座与导航**：基于 MIT 协议的 `MoviePilot-Frontend` v3.0.0 精简迁入 `web/`（保留原作者 MIT 版权与致谢），内页交互沿用 MP3 原版成熟组件（含 GridStack 12 列仪表盘），新增 `strm.vue` 承载网盘全量/指定目录/增量 STRM 生成、缺失修复、入口迁移、302 诊断与联动删除；侧边栏收口为 **3 组 9 项紧凑悬浮胶囊**（顶部 `仪表盘`；`影视与订阅`：`探索发现[推荐/探索/搜索结果]`、`订阅管理[电视剧/电影/追剧日历]`；`整理与网盘`：`下载管理`、`媒体整理`、`文件管理`、`STRM 与播放`；`系统`：`站点管理`、`设定`），仅保留动态待办角标（活跃下载 / 整理失败）。Go 后端按需兼容保留页面实际调用的 `/api/v1/*` 契约。
+  - **前端底座与导航**：基于 MIT 协议的 `MoviePilot-Frontend` v3.0.0 精简迁入 `web/`（保留原作者 MIT 版权与致谢），内页交互沿用 MP3 原版成熟组件，`dashboard.vue` 重构为 Swiss Columns VI 手册第 06 节布局（4 列柱色点缀 KPI、2:3 海报规格墙、4 步自动化流水线、多云 302 健康状态卡），新增 `strm.vue` 承载网盘全量/指定目录/增量 STRM 生成、缺失修复、入口迁移、302 诊断与联动删除；侧边栏收口为 **208px 瑞士极简 3 组 9 项导航**（顶部 `仪表盘`；`影视与订阅`：`探索发现[推荐/探索/搜索结果]`、`订阅管理[电视剧/电影/追剧日历]`；`整理与网盘`：`下载管理`、`媒体整理`、`文件管理`、`STRM 与播放`；`系统`：`站点管理`、`设定`），仅保留动态待办角标（活跃下载 / 整理失败）。Go 后端按需兼容保留页面实际调用的 `/api/v1/*` 契约。
 
 ---
 
@@ -44,9 +44,10 @@
   - 后台长任务（RSS 轮询、目录监控、STRM 增量扫、保种清理）必须有单一生命周期归属、有界并发、超时与 `context` 取消；禁止在 HTTP Handler 中起脱离管控的孤儿 goroutine；正确关闭 `rows` 与事务，避免单连接池 SQLite 死锁。
 - **文件规模与上游隔离**：
   - 新增或重构的自研 `.go` / `.vue` / `.ts` 文件软上限 **350 行**、硬上限 **550 行**；超限应按真实职责拆分（以降低调用方认知或提升可测性为目的，不做无意义碎拆）。
-  - `web/` 中保留的 MP3 上游页面**只减不增**；YoMovie 专属能力（如 `strm.vue`、侧边栏精简装配、Go 后端适配）收口在独立模块，便于后续审计与维护。
+  - `web/` 中保留的 MP3 上游页面**只减不增**；YoMuse 专属能力（如 `strm.vue`、侧边栏精简装配、Go 后端适配）收口在独立模块，便于后续审计与维护。
 - **前端样式与交互红线**：
-  - 全部颜色走语义 CSS Token，禁止在页面/业务组件散落硬编码 `#hex`、`!important` 或低 `opacity` 糊弄停用态；保持无 Emoji 风格，统一使用清晰 SVG 图标，兼顾桌面端与移动端可读性。
+  - 视觉规范单一真相源为根目录 [`DESIGN.md`](./DESIGN.md)（交互版手册见 [`docs/vi-manual.html`](./docs/vi-manual.html)，采用 **YoMuse Swiss Columns VI v1.0**）。
+  - 全部颜色走 `--ym-*` 语义 CSS Token，禁止在页面/业务组件散落硬编码 `#hex`、`!important` 或低 `opacity` 糊弄停用态；品牌字标必须使用锁定后的纯 SVG 矢量路径，禁止依赖系统字体回退；保持无 Emoji 风格，统一使用清晰 SVG 图标，数字指标启用 `tabular-nums`，兼顾桌面端与移动端可读性。
 
 ---
 

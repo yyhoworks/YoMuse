@@ -11,10 +11,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"time"
 
-	"github.com/yyhoworks/YoLink/pkg/cloud"
-	"github.com/yyhoworks/YoLink/pkg/strm"
+	"github.com/yyhoworks/YoMuse/pkg/cloud"
+	"github.com/yyhoworks/YoMuse/pkg/strm"
 )
 
 func loadOrCreateSecretKey(path string) ([]byte, error) {
@@ -437,66 +436,4 @@ func (s *Store) ListStrmJobs(ctx context.Context, limit int) ([]StrmJobRecord, e
 		out = append(out, j)
 	}
 	return out, rows.Err()
-}
-
-// LinkedDeleteItem represents one queued Emby/manual linked-delete entry with undo window.
-type LinkedDeleteItem struct {
-	ID           string `json:"id"`
-	MediaID      string `json:"media_id"`
-	AccountID    string `json:"account_id"`
-	RemoteID     string `json:"remote_id"`
-	Name         string `json:"name"`
-	DestPath     string `json:"dest_path"`
-	Source       string `json:"source"`
-	Status       string `json:"status"`
-	ErrorMsg     string `json:"error_msg,omitempty"`
-	CreatedAt    int64  `json:"created_at"`
-	ExecuteAfter int64  `json:"execute_after"`
-}
-
-func (s *Store) EnqueueLinkedDelete(ctx context.Context, item LinkedDeleteItem) error {
-	if item.CreatedAt == 0 {
-		item.CreatedAt = time.Now().Unix()
-	}
-	if item.Status == "" {
-		item.Status = "pending"
-	}
-	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO linked_delete_queue(id, media_id, account_id, remote_id, name, dest_path, source, status, error_msg, created_at, execute_after)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET status = excluded.status, error_msg = excluded.error_msg
-	`, item.ID, item.MediaID, item.AccountID, item.RemoteID, item.Name, item.DestPath, item.Source, item.Status, item.ErrorMsg, item.CreatedAt, item.ExecuteAfter)
-	return err
-}
-
-func (s *Store) ListLinkedDeletes(ctx context.Context, limit int) ([]LinkedDeleteItem, error) {
-	if limit <= 0 {
-		limit = 30
-	}
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, media_id, account_id, remote_id, name, dest_path, source, status, error_msg, created_at, execute_after
-		FROM linked_delete_queue ORDER BY created_at DESC LIMIT ?
-	`, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []LinkedDeleteItem{}
-	for rows.Next() {
-		var it LinkedDeleteItem
-		if err := rows.Scan(&it.ID, &it.MediaID, &it.AccountID, &it.RemoteID, &it.Name, &it.DestPath, &it.Source, &it.Status, &it.ErrorMsg, &it.CreatedAt, &it.ExecuteAfter); err != nil {
-			return nil, err
-		}
-		out = append(out, it)
-	}
-	return out, rows.Err()
-}
-
-func (s *Store) UndoLinkedDelete(ctx context.Context, id string) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `UPDATE linked_delete_queue SET status = 'undone' WHERE id = ? AND status = 'pending'`, id)
-	if err != nil {
-		return false, err
-	}
-	n, _ := res.RowsAffected()
-	return n > 0, nil
 }

@@ -1,4 +1,4 @@
-# YoMovie 前端精简版 `/api/v1/*` 契约清单
+# YoMuse 前端精简版 `/api/v1/*` 契约清单
 
 > 由 `web/src`（基于 `MoviePilot-Frontend` v3.3.5 剪枝版 + `strm.vue`）自动扫描整理，供 Phase 1 Go 后端按模块逐批实现。
 

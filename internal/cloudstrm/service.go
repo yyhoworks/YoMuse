@@ -13,13 +13,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yyhoworks/YoLink/pkg/cloud"
-	"github.com/yyhoworks/YoLink/pkg/playback"
-	"github.com/yyhoworks/YoLink/pkg/strm"
-	"github.com/yyhoworks/YoMovie/internal/store"
+	"github.com/yyhoworks/YoMuse/pkg/cloud"
+	"github.com/yyhoworks/YoMuse/pkg/playback"
+	"github.com/yyhoworks/YoMuse/pkg/strm"
+	"github.com/yyhoworks/YoMuse/internal/store"
 )
 
-// Service orchestrates YoMovie's cloud browsing, STRM generation, 302 playback, and linked-delete.
+// Service orchestrates YoMuse's cloud browsing, STRM generation, 302 playback, and linked-delete.
 type Service struct {
 	store     *store.Store
 	clouds    cloud.Clouds
@@ -359,26 +359,66 @@ func (s *Service) DiagnoseMedia(ctx context.Context, mediaID string) (playback.P
 	return playback.ProbeTarget(ctx, target), nil
 }
 
-// ExecuteLinkedDelete moves a queued cloud file into recycle bin, removes local STRM, and deletes cloud_media index.
+// ExecuteLinkedDelete atomically claims a pending queue entry, moves cloud media into recycle bin
+// (never permanently deleting), removes local STRM/companion files inside rootBoundary, and marks history.
 func (s *Service) ExecuteLinkedDelete(ctx context.Context, item store.LinkedDeleteItem) error {
+	_, err := s.executeLinkedDeleteClaimed(ctx, item)
+	return err
+}
+
+func (s *Service) executeLinkedDeleteClaimed(ctx context.Context, item store.LinkedDeleteItem) (bool, error) {
 	if item.Status != "pending" {
-		return nil
+		return false, nil
 	}
-	err := s.clouds.Trash(ctx, cloud.Media{ID: item.MediaID, Account: item.AccountID, RemoteID: item.RemoteID, Name: item.Name})
+	claimed, err := s.store.ClaimLinkedDelete(ctx, item.ID)
 	if err != nil {
-		item.Status = "failed"
-		item.ErrorMsg = err.Error()
-		_ = s.store.EnqueueLinkedDelete(ctx, item)
-		return err
+		return false, err
 	}
-	if item.DestPath != "" {
+	if !claimed {
+		return false, nil
+	}
+
+	var rootBoundary string
+	if item.AccountID == "local" && item.RemoteID == "" && item.MediaID == "" {
+		if item.DestPath != "" {
+			if err := os.Remove(item.DestPath); err != nil && !os.IsNotExist(err) {
+				_ = s.store.FinishLinkedDelete(ctx, item.ID, "failed", err.Error())
+				return true, err
+			}
+			// Mark transfer_history row as deleted instead of removing it so AutoTransferCompleted
+			// will not re-import the still-seeding qBittorrent source file.
+			_, _ = s.store.DB().ExecContext(ctx, `
+				UPDATE transfer_history
+				SET status = 0, mode = 'deleted', errmsg = 'Emby 联动删除'
+				WHERE dest_path = ? AND status = 1
+			`, item.DestPath)
+			cleanupLinkedSidecars(item.DestPath, filepath.Dir(filepath.Dir(item.DestPath)))
+		}
+		return true, s.store.FinishLinkedDelete(ctx, item.ID, "trashed", "")
+	}
+
+	if err := s.clouds.Trash(ctx, cloud.Media{ID: item.MediaID, Account: item.AccountID, RemoteID: item.RemoteID, Name: item.Name}); err != nil {
+		_ = s.store.FinishLinkedDelete(ctx, item.ID, "failed", err.Error())
+		return true, err
+	}
+	if item.MediaID != "" {
+		if rules, rerr := s.store.ListStrmRules(ctx); rerr == nil {
+			for _, r := range rules {
+				if isPathInsideRoot(r.OutputDir, item.DestPath) {
+					rootBoundary = r.OutputDir
+					break
+				}
+			}
+		}
+	}
+	if item.DestPath != "" && rootBoundary != "" {
 		_ = os.Remove(item.DestPath)
+		cleanupLinkedSidecars(item.DestPath, rootBoundary)
 	}
 	if item.MediaID != "" {
 		_ = s.store.DeleteCloudMedia(ctx, item.MediaID)
 	}
-	item.Status = "trashed"
-	return s.store.EnqueueLinkedDelete(ctx, item)
+	return true, s.store.FinishLinkedDelete(ctx, item.ID, "trashed", "")
 }
 
 func newID() string {

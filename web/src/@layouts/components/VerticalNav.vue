@@ -1,32 +1,21 @@
 <script lang="ts" setup>
+import BrandLogo from '@/components/brand/BrandLogo.vue'
 import type { Component } from 'vue'
 import { useDisplay } from 'vuetify'
-import { useI18n } from 'vue-i18n'
-import ThemeLogoMark from '@/components/misc/ThemeLogoMark.vue'
-import { useGlobalSettingsStore } from '@/stores'
 
 interface Props {
   tag?: string | Component
   isOverlayNavActive: boolean
   toggleIsOverlayNavActive: (value: boolean) => void
+  collapsed?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
   tag: 'aside',
+  collapsed: false,
 })
 
 const { mdAndDown } = useDisplay()
-const { t } = useI18n()
-const globalSettingsStore = useGlobalSettingsStore()
-const pythonFreeThreaded = computed(() => globalSettingsStore.get('PYTHON_FREE_THREADED') === true)
-const runtimeVersion = computed(() => (pythonFreeThreaded.value ? 'v3t' : 'v3'))
-const runtimeGilFallback = computed(
-  () => pythonFreeThreaded.value && globalSettingsStore.get('PYTHON_GIL_ENABLED') === true,
-)
-const runtimeStatusIcon = computed(() => (runtimeGilFallback.value ? 'mdi-alert-circle-outline' : 'mdi-flask-outline'))
-const runtimeStatusHint = computed(() =>
-  t(runtimeGilFallback.value ? 'app.freeThreadedGilFallbackWarning' : 'app.freeThreadedExperimentalHint'),
-)
 const refNav = ref()
 const route = useRoute()
 
@@ -37,11 +26,9 @@ watch(
   },
 )
 
-// 是否滚动
 const isVerticalNavScrolled = ref(false)
 const updateIsVerticalNavScrolled = (val: boolean) => (isVerticalNavScrolled.value = val)
 
-// 滚动响应
 function handleNavScroll(evt: Event) {
   isVerticalNavScrolled.value = (evt.target as HTMLElement).scrollTop > 0
 }
@@ -52,36 +39,21 @@ function handleNavScroll(evt: Event) {
     :is="props.tag"
     ref="refNav"
     class="layout-vertical-nav touch-none"
-    :class="[
-      {
-        'visible': isOverlayNavActive,
-        'scrolled': isVerticalNavScrolled,
-        'overlay-nav': mdAndDown,
-      },
-    ]"
+    :class="{
+      'visible': isOverlayNavActive,
+      'scrolled': isVerticalNavScrolled,
+      'overlay-nav': mdAndDown,
+    }"
   >
-    <!-- 👉 Header -->
     <div class="nav-header">
       <slot name="nav-header">
-        <RouterLink to="/" class="app-logo d-flex align-center app-title-wrapper">
-          <ThemeLogoMark />
-
-          <h1 class="leading-normal text-xl">
-            <span class="moviepilot-wordmark">MOVIEPILOT</span>
-            <span
-              class="runtime-version text-sm text-medium-emphasis d-inline-flex align-center"
-              :class="{
-                'runtime-version--free-threaded': pythonFreeThreaded,
-                'runtime-version--degraded': runtimeGilFallback,
-              }"
-            >
-              {{ runtimeVersion }}
-              <VIcon v-if="pythonFreeThreaded" :icon="runtimeStatusIcon" size="13" :aria-label="runtimeStatusHint" />
-              <VTooltip v-if="pythonFreeThreaded" activator="parent" location="bottom">
-                {{ runtimeStatusHint }}
-              </VTooltip>
-            </span>
-          </h1>
+        <RouterLink to="/dashboard" class="app-logo" :title="props.collapsed ? 'YoMuse' : undefined">
+          <BrandLogo
+            :layout="props.collapsed && !mdAndDown ? 'icon-only' : 'horizontal'"
+            :icon-size="26"
+            :wordmark-height="13.5"
+            :gap="9"
+          />
         </RouterLink>
       </slot>
     </div>
@@ -96,7 +68,9 @@ function handleNavScroll(evt: Event) {
       </PerfectScrollbar>
     </slot>
 
-    <slot name="after-nav-items" />
+    <div v-if="$slots['after-nav-items']" class="nav-footer-slot">
+      <slot name="after-nav-items" />
+    </div>
   </Component>
 </template>
 
@@ -108,25 +82,20 @@ function handleNavScroll(evt: Event) {
   visibility: visible !important;
 }
 
-// 收紧展开态导航头部的右侧留白，确保 V3t 状态图标留在 overflow 裁剪区域内。
-.layout-nav-type-vertical .layout-vertical-nav .nav-header {
-  margin-inline-end: 0.5rem;
-}
-
-// 👉 Vertical Nav
 .layout-vertical-nav {
   position: fixed;
   z-index: variables.$layout-vertical-nav-z-index;
   display: flex;
   flex-direction: column;
+  border-inline-end: 1px solid var(--ym-border);
+  background: var(--ym-bg-subtle);
   block-size: 100%;
   inline-size: variables.$layout-vertical-nav-width;
   inset-block-start: 0;
   inset-inline-start: 0;
   transition:
-    transform 0.25s ease-in-out,
-    inline-size 0.25s ease-in-out,
-    box-shadow 0.25s ease-in-out;
+    transform 0.22s var(--ym-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    inline-size 0.22s var(--ym-ease, cubic-bezier(0.22, 1, 0.36, 1));
   visibility: hidden;
   will-change: transform, inline-size;
 
@@ -137,38 +106,26 @@ function handleNavScroll(evt: Event) {
   .nav-header {
     display: flex;
     align-items: center;
-
-    .header-action {
-      cursor: pointer;
-    }
+    block-size: variables.$layout-vertical-nav-navbar-height;
+    border-block-end: 1px solid var(--ym-border);
+    padding-inline: 16px;
   }
 
-  .app-title-wrapper {
-    margin-inline-end: auto;
-  }
-
-  .runtime-version {
-    margin-inline-start: 0.25rem;
-    font-weight: 600;
-    line-height: 1;
-  }
-
-  .runtime-version--free-threaded {
-    gap: 0.2rem;
-  }
-
-  .runtime-version--degraded {
-    color: var(--mp-warning-fg) !important;
+  .app-logo {
+    display: inline-flex;
+    align-items: center;
+    text-decoration: none;
   }
 
   .nav-items {
-    block-size: 100%;
+    flex: 1 1 auto;
+    min-block-size: 0;
+    padding-block: 10px 6px;
+  }
 
-    // ℹ️ We no loner needs this overflow styles as perfect scrollbar applies it
-    // overflow-x: hidden;
-
-    // // ℹ️ We used `overflow-y` instead of `overflow` to mitigate overflow x. Revert back if any issue found.
-    // overflow-y: auto;
+  .nav-footer-slot {
+    flex-shrink: 0;
+    padding: 10px 10px calc(12px + env(safe-area-inset-bottom, 0px));
   }
 
   .nav-item-title {
@@ -178,14 +135,12 @@ function handleNavScroll(evt: Event) {
     white-space: nowrap;
   }
 
-  // 👉 Collapsed
   .layout-vertical-nav-collapsed & {
-    &:not(.hovered) {
+    &:not(.overlay-nav) {
       inline-size: variables.$layout-vertical-nav-collapsed-width;
     }
   }
 
-  // 👉 Overlay nav
   &.overlay-nav {
     &:not(.visible) {
       transform: translateX(-#{variables.$layout-vertical-nav-width});

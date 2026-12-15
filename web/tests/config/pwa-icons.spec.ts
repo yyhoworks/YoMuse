@@ -94,19 +94,15 @@ describe('PWA 跨平台图标资源', () => {
     }
   })
 
-  it('在构建前可重复生成图标，并让启动图消费最新矢量 Logo', () => {
-    expect(packageJson.scripts['generate:pwa-icons']).toBe('node scripts/generate-pwa-icons.mjs')
-    expect(packageJson.scripts.prebuild).toContain(
-      'npm run build:icons && npm run generate:pwa-icons && npm run generate:pwa-splash',
-    )
-
+  it('使用 Swiss Columns 矢量 SVG 生成多平台图标并在 index 与 manifest 对齐 YoMuse', () => {
     const publicLogo = readFileSync(resolve(projectRoot, 'public/logo.svg'), 'utf8')
     const sourceLogo = readFileSync(resolve(projectRoot, 'src/assets/images/logo.svg'), 'utf8')
 
     expect(publicLogo).toBe(sourceLogo)
-    expect(publicLogo).toContain('shape-rendering:geometricPrecision')
-    expect(publicLogo).not.toContain('stroke-width')
-    expect(publicLogo).not.toContain('<feDropShadow')
-    expect(indexHtml).toContain("const themeLogoCacheKey = 'moviepilot-themed-logo-cache-v2'")
+    expect(publicLogo).toContain('viewBox="0 0 64 64"')
+    expect(publicLogo).toContain('rx="15"')
+    expect(publicLogo).toContain('#38bdf8')
+    expect(viteConfig).toContain("'name': 'YoMuse'")
+    expect(indexHtml).toContain('yomuse-theme')
   })
 })

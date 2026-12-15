@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 308 64" fill="none" role="img" aria-label="YoMuse">
+  <!-- Swiss Columns Mark (Dark) -->
+  <rect x="4" y="4" width="56" height="56" rx="15" fill="#111318" stroke="#ffffff" stroke-opacity="0.16" stroke-width="1.5"/>
+  <rect x="13.75" y="18" width="6.5" height="28" rx="3.25" fill="#f5f5f7"/>
+  <rect x="23.75" y="24" width="6.5" height="22" rx="3.25" fill="#94a3b8"/>
+  <rect x="33.75" y="24" width="6.5" height="22" rx="3.25" fill="#34d399"/>
+  <rect x="43.75" y="28" width="6.5" height="18" rx="3.25" fill="#38bdf8"/>
+  <circle cx="47" cy="20.5" r="3.4" fill="#38bdf8"/>
+  <!-- YOMUSE Wide Wordmark -->
+  <g transform="translate(78, 16)">
+    <path d="M2 2 H7.2 L14.2 14.4 L21.2 2 H26.4 L16.5 18.4 V30 H11.9 V18.4 Z" fill="#f5f5f7"/>
+    <circle cx="45.0" cy="16.0" r="12.15" stroke="#f5f5f7" stroke-width="4.2"/>
+    <path d="M73.5 30 V2 H78.0 L88.0 19.2 L98.0 2 H102.5 V30 H98.9 V8.6 L89.5 24.4 H86.5 L77.1 8.6 V30 Z" fill="#f5f5f7" opacity="0.90"/>
+    <path d="M117.2 2 V18.2 C117.2 24.3 121.0 28.35 127.0 28.35 C133.0 28.35 136.8 24.3 136.8 18.2 V2" stroke="#f5f5f7" stroke-width="3.7" stroke-linecap="butt" opacity="0.90"/>
+    <path d="M170.6 7.5 C169.0 4.7 166.2 3.65 162.4 3.65 C157.4 3.65 154.2 6.0 154.2 9.6 C154.2 13.2 157.8 14.5 162.8 15.6 C168.0 16.7 171.8 18.3 171.8 22.4 C171.8 26.4 168.0 28.4 162.6 28.4 C158.4 28.4 155.2 27.0 153.4 24.2" stroke="#f5f5f7" stroke-width="3.7" stroke-linecap="butt" opacity="0.90"/>
+    <path d="M206.8 3.85 H189.6 V28.15 H207.2 M189.6 15.7 H204.2" stroke="#f5f5f7" stroke-width="3.7" stroke-linecap="butt" stroke-linejoin="miter" opacity="0.90"/>
+    <rect x="215.6" y="24.6" width="5.4" height="5.4" rx="1.6" fill="#38bdf8"/>
+  </g>
+</svg>

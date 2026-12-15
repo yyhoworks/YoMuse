@@ -4,7 +4,7 @@ import { PERMISSION_FEATURE } from '@/utils/permission'
 import { getMediaSourceCatalog, isMediaSourceCatalogLoaded } from '@/utils/mediaId'
 
 /**
- * YoMovie 3 组 9 项紧凑主导航菜单：
+ * YoMuse 3 组 9 项紧凑主导航菜单：
  * - 顶部：仪表盘
  * - 影视与订阅（discovery）：探索发现（推荐/探索/搜索结果）、订阅管理（电视剧/电影/追剧日历）
  * - 整理与网盘（organize）：下载管理、媒体整理、文件管理、STRM 与播放
@@ -28,6 +28,7 @@ export function getNavMenus(t: Composer['t']): NavMenu[] {
       icon: 'mdi-compass-outline',
       iconColor: 'info',
       to: '/recommend',
+      matchPrefixes: ['/recommend', '/discover', '/resource'],
       header: t('menu.discovery'),
       admin: false,
       footer: true,
@@ -41,6 +42,7 @@ export function getNavMenus(t: Composer['t']): NavMenu[] {
       icon: 'mdi-television',
       iconColor: 'warning',
       to: '/subscribe/tv',
+      matchPrefixes: ['/subscribe', '/calendar'],
       header: t('menu.discovery'),
       admin: false,
       footer: true,

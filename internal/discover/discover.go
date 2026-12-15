@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yyhoworks/YoMovie/internal/httpx"
-	"github.com/yyhoworks/YoMovie/internal/mpcore"
-	"github.com/yyhoworks/YoMovie/internal/store"
+	"github.com/yyhoworks/YoMuse/internal/httpx"
+	"github.com/yyhoworks/YoMuse/internal/mpcore"
+	"github.com/yyhoworks/YoMuse/internal/store"
 )
 
 // MediaCard matches MoviePilot-Frontend's MediaInfo card + useMediaSubscribe identity contract.

@@ -7,13 +7,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yyhoworks/YoMovie/internal/store"
+	"github.com/yyhoworks/YoMuse/internal/store"
 )
 
 func TestOrganizeHardlinkSubtitleSameFileAndPathContainment(t *testing.T) {
 	ctx := context.Background()
 	tmp := t.TempDir()
-	st, err := store.Open(ctx, filepath.Join(tmp, "yomovie.db"))
+	st, err := store.Open(ctx, filepath.Join(tmp, "yomuse.db"))
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}

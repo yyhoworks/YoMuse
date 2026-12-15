@@ -14,9 +14,8 @@ import { useConfirm } from '@/composables/useConfirm'
 import { usePWA, type UIMode } from '@/composables/usePWA'
 import {
   readThemeCustomizerSettings,
-  useGlassEffectsEnabled,
   THEME_CUSTOMIZER_CHANGE_EVENT,
-  THEME_CUSTOMIZER_OPEN_EVENT,
+  useThemeCustomizer,
   type ThemeCustomizerSettings,
 } from '@/composables/useThemeCustomizer'
 import { useSystemRestartStatus } from '@/composables/useSystemRestart'
@@ -35,7 +34,6 @@ import { NAVBAR_ACTION_TRAY_KEY } from './navbarActionTray'
 const AboutDialog = defineAsyncComponent(() => import('@/components/dialog/AboutDialog.vue'))
 const CommunityMedalDialog = defineAsyncComponent(() => import('@/components/dialog/CommunityMedalDialog.vue'))
 const CustomCssDialog = defineAsyncComponent(() => import('@/components/dialog/CustomCssDialog.vue'))
-const GlassSettingsDialog = defineAsyncComponent(() => import('@/components/dialog/GlassSettingsDialog.vue'))
 const ProgressDialog = defineAsyncComponent(() => import('@/components/dialog/ProgressDialog.vue'))
 const UserAuthDialog = defineAsyncComponent(() => import('@/components/dialog/UserAuthDialog.vue'))
 
@@ -47,7 +45,7 @@ const userStore = useUserStore()
 const { t } = useI18n()
 // PWA
 const { appMode, uiMode, setUIMode } = usePWA()
-const glassEnabled = useGlassEffectsEnabled()
+const { setTheme, setLayout } = useThemeCustomizer()
 
 // 提示框
 const $toast = useToast()
@@ -471,25 +469,17 @@ const themeCustomizerSettings = ref(readThemeCustomizerSettings())
 const currentThemeName = computed(() => themeCustomizerSettings.value.theme)
 
 const themes: ThemeSwitcherTheme[] = [
-  { name: 'light', title: t('theme.light'), icon: 'mdi-weather-sunny' },
-  { name: 'dark', title: t('theme.dark'), icon: 'mdi-weather-night' },
-  { name: 'auto', title: t('theme.auto'), icon: 'mdi-laptop' },
+  { name: 'dark', title: '暗房黑 (Dark)', icon: 'mdi-weather-night' },
+  { name: 'light', title: '瑞士白 (Light)', icon: 'mdi-weather-sunny' },
+  { name: 'auto', title: '跟随系统', icon: 'mdi-laptop' },
 ]
 
 function getThemeLayoutTitle(layout: ThemeCustomizerSettings['layout']) {
-  switch (layout) {
-    case 'collapsed':
-      return t('theme.customizer.layoutCollapsed')
-    case 'horizontal':
-      return t('theme.customizer.layoutHorizontal')
-    case 'vertical':
-    default:
-      return t('theme.customizer.layoutVertical')
-  }
+  return layout === 'collapsed' ? '折叠侧栏' : '展开侧栏'
 }
 
 const currentThemeSummary = computed(() => {
-  const themeTitle = themes.find(theme => theme.name === currentThemeName.value)?.title || t('theme.glass')
+  const themeTitle = themes.find(theme => theme.name === currentThemeName.value)?.title || '暗房黑 (Dark)'
   const layoutTitle = appMode.value ? '' : getThemeLayoutTitle(themeCustomizerSettings.value.layout)
 
   if (layoutTitle) return `${themeTitle} · ${layoutTitle}`
@@ -546,20 +536,17 @@ watch(editorTheme, theme => {
   customCssDialogController?.updateProps({ editorTheme: theme })
 })
 
-/** 打开玻璃主题的外观与质量设置共享弹窗。 */
-function showGlassSettingsDialog() {
-  if (!glassEnabled.value || nativeChromeActive.value) return
-
-  openSharedDialog(GlassSettingsDialog, {}, {}, { closeOn: ['close', 'update:modelValue'] })
+/** 切换暗房黑 / 瑞士白 / 跟随系统。 */
+function selectThemeMode(theme: 'dark' | 'light' | 'auto') {
+  setTheme(theme)
+  showThemeMenu.value = false
 }
 
-/** 从用户菜单打开主题定制器，原生套壳显示明暗与主色选择。 */
-function showThemeCustomizerDrawer() {
-  showUserMenu.value = false
+/** 切换侧边栏展开 / 折叠。 */
+function toggleSidebarCollapsed() {
+  const next = themeCustomizerSettings.value.layout === 'collapsed' ? 'vertical' : 'collapsed'
+  setLayout(next)
   showThemeMenu.value = false
-
-  // 主题定制器由 DefaultLayout 统一挂载
-  window.dispatchEvent(new CustomEvent(THEME_CUSTOMIZER_OPEN_EVENT))
 }
 
 /** 保存自定义 CSS。 */
@@ -639,11 +626,18 @@ function nativeProfilePanel(): NativePanelSource {
   }
   const themeItems: NativePanelEntry[] = [
     {
-      id: 'customizer',
-      title: t('common.theme'),
-      subtitle: t(`theme.${currentThemeName.value}`),
-      icon: 'mdi-tune',
-      invoke: showThemeCustomizerDrawer,
+      id: 'theme-dark',
+      title: '暗房黑 (Dark)',
+      icon: 'mdi-weather-night',
+      selected: currentThemeName.value === 'dark',
+      invoke: () => selectThemeMode('dark'),
+    },
+    {
+      id: 'theme-light',
+      title: '瑞士白 (Light)',
+      icon: 'mdi-weather-sunny',
+      selected: currentThemeName.value === 'light',
+      invoke: () => selectThemeMode('light'),
     },
   ]
   const information: NativePanelEntry[] = [
@@ -652,7 +646,7 @@ function nativeProfilePanel(): NativePanelSource {
       title: t('user.helpDocs'),
       icon: 'mdi-help-circle-outline',
       invoke: () => {
-        window.open('https://movie-pilot.org', '_blank')
+        window.open('https://github.com/yyhoworks/YoMuse', '_blank')
       },
     },
   ]
@@ -913,27 +907,31 @@ onUnmounted(() => {
               </VListItem>
             </template>
             <VList>
-              <VListItem @click="showThemeCustomizerDrawer">
+              <VListItem
+                v-for="item in themes"
+                :key="item.name"
+                :active="currentThemeName === item.name"
+                @click="selectThemeMode(item.name as 'dark' | 'light' | 'auto')"
+              >
                 <template #prepend>
-                  <VIcon icon="mdi-tune-variant" />
+                  <VIcon :icon="item.icon" />
                 </template>
-                <VListItemTitle>{{ t('theme.customizer.title') }}</VListItemTitle>
-                <template #append>
-                  <VIcon icon="mdi-chevron-right" size="small" />
+                <VListItemTitle>{{ item.title }}</VListItemTitle>
+                <template v-if="currentThemeName === item.name" #append>
+                  <VIcon icon="mdi-check" color="primary" size="small" />
                 </template>
               </VListItem>
 
-              <VDivider class="my-2" />
-
-              <VListItem v-if="glassEnabled && !nativeChromeActive" @click="showGlassSettingsDialog">
+              <VListItem v-if="!appMode && !nativeChromeActive" @click="toggleSidebarCollapsed">
                 <template #prepend>
-                  <VIcon icon="mdi-blur-radial" />
+                  <VIcon :icon="themeCustomizerSettings.layout === 'collapsed' ? 'mdi-arrow-expand-right' : 'mdi-arrow-collapse-left'" />
                 </template>
-                <VListItemTitle>{{ t('theme.glassSettings') }}</VListItemTitle>
-                <template #append>
-                  <VIcon icon="mdi-chevron-right" size="small" />
-                </template>
+                <VListItemTitle>
+                  {{ themeCustomizerSettings.layout === 'collapsed' ? '展开侧栏' : '折叠侧栏' }}
+                </VListItemTitle>
               </VListItem>
+
+              <VDivider v-if="canAdmin" class="my-2" />
 
               <VListItem v-if="canAdmin" @click="showCustomCssDialog">
                 <template #prepend>
@@ -988,8 +986,8 @@ onUnmounted(() => {
             </VList>
           </VMenu>
 
-          <!-- 👉 FAQ -->
-          <VListItem href="https://movie-pilot.org" target="_blank" class="mb-1 rounded-lg" hover>
+          <!-- 👉 Docs -->
+          <VListItem href="https://github.com/yyhoworks/YoMuse" target="_blank" class="mb-1 rounded-lg" hover>
             <template #prepend>
               <VIcon icon="mdi-help-circle-outline" />
             </template>

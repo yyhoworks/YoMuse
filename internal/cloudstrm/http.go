@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yyhoworks/YoLink/pkg/cloud"
-	"github.com/yyhoworks/YoMovie/internal/httpx"
-	"github.com/yyhoworks/YoMovie/internal/store"
+	"github.com/yyhoworks/YoMuse/pkg/cloud"
+	"github.com/yyhoworks/YoMuse/internal/httpx"
+	"github.com/yyhoworks/YoMuse/internal/store"
 )
 
 // RegisterRoutes mounts /api/v1/strm/* and /play/{id} onto mux.
@@ -34,6 +34,8 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/strm/migrate-prefix", s.handleMigratePrefix)
 	mux.HandleFunc("POST /api/v1/strm/diagnose", s.handleDiagnose)
 	mux.HandleFunc("POST /api/v1/strm/linked-delete/{id}/undo", s.handleUndoLinkedDelete)
+	mux.HandleFunc("POST /api/v1/strm/webhook/emby", s.handleEmbyWebhook)
+	mux.HandleFunc("POST /api/v1/webhook/emby", s.handleEmbyWebhook)
 }
 
 func (s *Service) handleOverview(w http.ResponseWriter, r *http.Request) {

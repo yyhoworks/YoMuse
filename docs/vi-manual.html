@@ -1,0 +1,1736 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>YoMuse — Brand Identity &amp; Web UI Manual (Swiss Columns VI v1.0)</title>
+  <style>
+    /* =========================================================
+       YoMuse Design Tokens — Swiss Precision × Cinema Darkroom
+       100% Self-Contained CSS (No External CDN Required)
+       ========================================================= */
+    :root,
+    html[data-theme="dark"] {
+      --ym-bg: #0b0d11;
+      --ym-bg-subtle: #101319;
+      --ym-surface: #141821;
+      --ym-surface-2: #1b202c;
+      --ym-surface-hover: #212836;
+      --ym-ink: #f5f5f7;
+      --ym-ink-secondary: #c4ccd9;
+      --ym-ink-muted: #8892a4;
+      --ym-border: rgba(255, 255, 255, 0.09);
+      --ym-border-strong: rgba(255, 255, 255, 0.18);
+
+      /* Brand 4-Column DNA */
+      --ym-col-1: #f5f5f7; /* Titanium Light */
+      --ym-col-2: #94a3b8; /* Mist Silver */
+      --ym-col-3: #34d399; /* Emerald Link */
+      --ym-col-4: #38bdf8; /* Signal Cyan */
+
+      /* Semantic */
+      --ym-primary: #38bdf8;
+      --ym-primary-ink: #07131a;
+      --ym-primary-soft: rgba(56, 189, 248, 0.14);
+      --ym-success: #34d399;
+      --ym-success-soft: rgba(52, 211, 153, 0.14);
+      --ym-warning: #f59e0b;
+      --ym-warning-soft: rgba(245, 158, 11, 0.15);
+      --ym-danger: #ef4444;
+      --ym-danger-soft: rgba(239, 68, 68, 0.15);
+
+      --ym-glass: rgba(20, 24, 33, 0.78);
+      --ym-shadow: 0 20px 50px rgba(0, 0, 0, 0.42);
+      --ym-shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.28);
+      --ym-grid-dot: rgba(255, 255, 255, 0.06);
+      --ym-code-bg: #0e1118;
+    }
+
+    html[data-theme="light"] {
+      --ym-bg: #f5f6f8;
+      --ym-bg-subtle: #eceff3;
+      --ym-surface: #ffffff;
+      --ym-surface-2: #f2f4f7;
+      --ym-surface-hover: #e8ecf2;
+      --ym-ink: #111318;
+      --ym-ink-secondary: #374151;
+      --ym-ink-muted: #64748b;
+      --ym-border: rgba(15, 23, 42, 0.09);
+      --ym-border-strong: rgba(15, 23, 42, 0.18);
+
+      --ym-col-1: #111318;
+      --ym-col-2: #64748b;
+      --ym-col-3: #10b981;
+      --ym-col-4: #0284c7;
+
+      --ym-primary: #0284c7;
+      --ym-primary-ink: #ffffff;
+      --ym-primary-soft: rgba(2, 132, 199, 0.1);
+      --ym-success: #059669;
+      --ym-success-soft: rgba(5, 150, 105, 0.1);
+      --ym-warning: #d97706;
+      --ym-warning-soft: rgba(217, 119, 6, 0.11);
+      --ym-danger: #dc2626;
+      --ym-danger-soft: rgba(220, 38, 38, 0.1);
+
+      --ym-glass: rgba(255, 255, 255, 0.82);
+      --ym-shadow: 0 18px 44px rgba(15, 23, 42, 0.08);
+      --ym-shadow-sm: 0 3px 10px rgba(15, 23, 42, 0.05);
+      --ym-grid-dot: rgba(15, 23, 42, 0.06);
+      --ym-code-bg: #11141c;
+    }
+
+    :root {
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "PingFang SC", "Noto Sans SC", "Microsoft YaHei UI", system-ui, sans-serif;
+      --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+      --r-pill: 999px;
+      --r-sm: 8px;
+      --r-md: 12px;
+      --r-lg: 18px;
+      --r-xl: 24px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--ym-bg);
+      color: var(--ym-ink);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      transition: background 0.25s ease, color 0.25s ease;
+    }
+
+    /* =========================================================
+       Manual Shell Layout (Left Sticky Index + Main Document)
+       ========================================================= */
+    .shell {
+      max-width: 1380px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 236px minmax(0, 1fr);
+      gap: 32px;
+      padding: 20px 24px 96px;
+    }
+
+    @media (max-width: 1020px) {
+      .shell { grid-template-columns: 1fr; gap: 20px; padding: 14px 16px 72px; }
+    }
+
+    /* Left Rail Navigation */
+    .rail {
+      position: sticky;
+      top: 20px;
+      height: fit-content;
+      background: var(--ym-surface);
+      border: 1px solid var(--ym-border);
+      border-radius: var(--r-lg);
+      padding: 18px 14px;
+      box-shadow: var(--ym-shadow-sm);
+    }
+
+    @media (max-width: 1020px) {
+      .rail { position: static; }
+    }
+
+    .rail-brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 4px 6px 16px;
+      margin-bottom: 12px;
+      border-bottom: 1px solid var(--ym-border);
+    }
+
+    .rail-brand svg { width: 34px; height: 34px; flex-shrink: 0; }
+    .rail-brand-title { font-size: 16px; font-weight: 760; letter-spacing: -0.03em; line-height: 1.1; }
+    .rail-brand-sub { font-size: 11px; color: var(--ym-ink-muted); font-family: var(--font-mono); margin-top: 2px; }
+
+    .rail-nav { display: flex; flex-direction: column; gap: 3px; }
+    @media (max-width: 1020px) {
+      .rail-nav { flex-direction: row; flex-wrap: wrap; gap: 6px; }
+    }
+
+    .rail-link {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      text-decoration: none;
+      color: var(--ym-ink-muted);
+      font-size: 13px;
+      font-weight: 560;
+      padding: 8px 10px;
+      border-radius: 10px;
+      transition: all 0.15s ease;
+    }
+
+    .rail-link:hover { color: var(--ym-ink); background: var(--ym-surface-2); }
+    .rail-link.active { color: var(--ym-ink); background: var(--ym-primary-soft); font-weight: 660; }
+    .rail-num { font-family: var(--font-mono); font-size: 11px; color: var(--ym-primary); opacity: 0.9; }
+
+    .rail-footer {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--ym-border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    /* Theme & Action Controls */
+    .theme-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+      background: var(--ym-surface-2);
+      padding: 4px;
+      border-radius: var(--r-pill);
+      border: 1px solid var(--ym-border);
+    }
+
+    .theme-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--ym-ink-muted);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 640;
+      padding: 6px 8px;
+      border-radius: var(--r-pill);
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+
+    .theme-btn.active {
+      background: var(--ym-surface);
+      color: var(--ym-ink);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
+    }
+
+    /* Main Content Flow */
+    .content { display: flex; flex-direction: column; gap: 40px; min-width: 0; }
+
+    /* Hero Cover */
+    .cover {
+      position: relative;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 82% 20%, rgba(56, 189, 248, 0.16), transparent 44%),
+        radial-gradient(circle at 65% 88%, rgba(52, 211, 153, 0.12), transparent 46%),
+        var(--ym-surface);
+      border: 1px solid var(--ym-border);
+      border-radius: var(--r-xl);
+      padding: 40px 38px 36px;
+      box-shadow: var(--ym-shadow);
+    }
+
+    .cover-grid-bg {
+      position: absolute;
+      inset: 0;
+      background-image: radial-gradient(var(--ym-grid-dot) 1px, transparent 1px);
+      background-size: 20px 20px;
+      pointer-events: none;
+    }
+
+    .cover-inner {
+      position: relative;
+      z-index: 2;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 32px;
+      align-items: center;
+    }
+
+    @media (max-width: 760px) {
+      .cover { padding: 26px 20px; }
+      .cover-inner { grid-template-columns: 1fr; }
+    }
+
+    .kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 650;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ym-primary);
+      background: var(--ym-primary-soft);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      padding: 4px 12px;
+      border-radius: var(--r-pill);
+      margin-bottom: 16px;
+    }
+
+    .cover h1 {
+      font-size: clamp(30px, 3.6vw, 44px);
+      font-weight: 780;
+      letter-spacing: -0.035em;
+      line-height: 1.1;
+    }
+
+    .cover-lead {
+      margin-top: 14px;
+      font-size: 15px;
+      color: var(--ym-ink-secondary);
+      max-width: 620px;
+    }
+
+    .cover-pillars {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 22px;
+    }
+
+    .pillar-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 13px;
+      border-radius: var(--r-pill);
+      background: var(--ym-surface-2);
+      border: 1px solid var(--ym-border);
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+
+    .pillar-dot { width: 8px; height: 8px; border-radius: 50%; }
+
+    .cover-emblem {
+      width: 148px;
+      height: 148px;
+      display: grid;
+      place-items: center;
+      border-radius: 34px;
+      background: #111318;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.36);
+    }
+
+    .cover-emblem svg { width: 132px; height: 132px; }
+
+    /* Section Header */
+    .sec { display: flex; flex-direction: column; gap: 18px; scroll-margin-top: 24px; }
+    .sec-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--ym-border);
+    }
+
+    .sec-title-group { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+    .sec-num { font-family: var(--font-mono); font-size: 13px; font-weight: 700; color: var(--ym-primary); }
+    .sec-title { font-size: 23px; font-weight: 750; letter-spacing: -0.025em; }
+    .sec-sub { font-size: 13px; color: var(--ym-ink-muted); }
+
+    /* Surface Cards */
+    .panel {
+      background: var(--ym-surface);
+      border: 1px solid var(--ym-border);
+      border-radius: var(--r-lg);
+      padding: 22px;
+      box-shadow: var(--ym-shadow-sm);
+    }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+
+    @media (max-width: 860px) {
+      .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+    }
+
+    /* Buttons */
+    .btn {
+      appearance: none;
+      border: 1px solid var(--ym-border-strong);
+      background: var(--ym-surface-2);
+      color: var(--ym-ink);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 620;
+      padding: 8px 14px;
+      border-radius: 10px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .btn:hover { background: var(--ym-surface-hover); }
+    .btn-pill { border-radius: var(--r-pill); }
+    .btn-primary { background: var(--ym-primary); border-color: var(--ym-primary); color: var(--ym-primary-ink); }
+    .btn-primary:hover { filter: brightness(1.08); background: var(--ym-primary); }
+    .btn-ghost { background: transparent; border-color: transparent; color: var(--ym-ink-muted); }
+    .btn-ghost:hover { background: var(--ym-surface-2); color: var(--ym-ink); }
+    .btn-danger { background: var(--ym-danger-soft); border-color: rgba(239, 68, 68, 0.36); color: var(--ym-danger); }
+    .btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
+
+    /* =========================================================
+       Section 02: Logo System & Construction Spec
+       ========================================================= */
+    .logo-anatomy {
+      display: grid;
+      grid-template-columns: 300px minmax(0, 1fr);
+      gap: 22px;
+      align-items: center;
+    }
+
+    @media (max-width: 820px) { .logo-anatomy { grid-template-columns: 1fr; } }
+
+    .blueprint-box {
+      position: relative;
+      aspect-ratio: 1;
+      border-radius: var(--r-lg);
+      background: #0d1016;
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      overflow: hidden;
+    }
+
+    .blueprint-box svg { width: 100%; height: 100%; max-width: 248px; max-height: 248px; }
+
+    .spec-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 12px; }
+    .spec-table th, .spec-table td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--ym-border); }
+    .spec-table th { color: var(--ym-ink-muted); font-weight: 600; font-size: 12px; }
+    .spec-table td code { font-family: var(--font-mono); font-size: 12px; color: var(--ym-primary); background: var(--ym-primary-soft); padding: 2px 6px; border-radius: 6px; }
+
+    .variant-card {
+      border-radius: 16px;
+      border: 1px solid var(--ym-border);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .variant-stage {
+      height: 136px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      padding: 16px;
+    }
+
+    .variant-stage.dark { background: #0e1015; color: #f5f5f7; }
+    .variant-stage.light { background: #f8f9fb; color: #111318; }
+    .variant-stage.glass {
+      background:
+        radial-gradient(circle at 20% 25%, rgba(52, 211, 153, 0.35), transparent 48%),
+        radial-gradient(circle at 82% 30%, rgba(56, 189, 248, 0.42), transparent 50%),
+        #0d1422;
+      color: #ffffff;
+    }
+
+    .variant-foot {
+      padding: 12px 14px;
+      background: var(--ym-surface);
+      border-top: 1px solid var(--ym-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12.5px;
+    }
+
+    .variant-foot strong { font-weight: 660; }
+    .variant-foot span { color: var(--ym-ink-muted); font-size: 11.5px; display: block; }
+
+    .dont-card {
+      padding: 14px;
+      border-radius: 14px;
+      border: 1px dashed rgba(239, 68, 68, 0.4);
+      background: var(--ym-danger-soft);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 12.5px;
+    }
+
+    .dont-badge {
+      width: 24px; height: 24px; border-radius: 50%; background: var(--ym-danger); color: #fff;
+      display: grid; place-items: center; font-weight: 800; font-size: 12px; flex-shrink: 0;
+    }
+
+    /* =========================================================
+       Section 03: Color System
+       ========================================================= */
+    .swatch-card {
+      border-radius: 16px;
+      border: 1px solid var(--ym-border);
+      overflow: hidden;
+      background: var(--ym-surface);
+      cursor: pointer;
+      transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+
+    .swatch-card:hover { transform: translateY(-2px); border-color: var(--ym-border-strong); }
+    .swatch-top { height: 78px; padding: 10px 12px; display: flex; align-items: flex-end; justify-content: space-between; font-family: var(--font-mono); font-size: 11.5px; font-weight: 650; }
+    .swatch-info { padding: 12px; }
+    .swatch-name { font-size: 13.5px; font-weight: 700; }
+    .swatch-token { font-family: var(--font-mono); font-size: 11px; color: var(--ym-primary); margin-top: 2px; }
+    .swatch-role { font-size: 12px; color: var(--ym-ink-muted); margin-top: 5px; }
+
+    /* =========================================================
+       Section 04: Typography & Motion
+       ========================================================= */
+    .type-row {
+      display: grid;
+      grid-template-columns: 160px minmax(0, 1fr) 150px;
+      gap: 14px;
+      align-items: baseline;
+      padding: 14px 0;
+      border-bottom: 1px solid var(--ym-border);
+    }
+
+    .type-row:last-child { border-bottom: 0; }
+    @media (max-width: 720px) { .type-row { grid-template-columns: 1fr; gap: 4px; } }
+    .type-label { font-family: var(--font-mono); font-size: 11.5px; color: var(--ym-ink-muted); }
+    .type-meta { font-family: var(--font-mono); font-size: 11.5px; color: var(--ym-ink-muted); text-align: right; }
+    @media (max-width: 720px) { .type-meta { text-align: left; } }
+
+    /* Brand Animated Loader (Swiss Columns Equalizer) */
+    @keyframes colWave {
+      0%, 100% { transform: scaleY(0.55); opacity: 0.7; }
+      50% { transform: scaleY(1); opacity: 1; }
+    }
+    @keyframes dotPulse {
+      0%, 100% { opacity: 0.45; transform: scale(0.86); }
+      50% { opacity: 1; transform: scale(1.12); }
+    }
+
+    .loader-bar { transform-box: fill-box; transform-origin: center bottom; animation: colWave 1.3s ease-in-out infinite; }
+    .loader-bar.b2 { animation-delay: 0.16s; }
+    .loader-bar.b3 { animation-delay: 0.32s; }
+    .loader-bar.b4 { animation-delay: 0.48s; }
+    .loader-dot { transform-box: fill-box; transform-origin: center; animation: dotPulse 1.3s ease-in-out infinite; }
+
+    /* =========================================================
+       Section 05: UI Component Kit
+       ========================================================= */
+    .comp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      font-weight: 650;
+      padding: 4px 10px;
+      border-radius: var(--r-pill);
+      border: 1px solid var(--ym-border);
+      background: var(--ym-surface-2);
+      color: var(--ym-ink-secondary);
+      white-space: nowrap;
+    }
+
+    .badge-cyan { background: var(--ym-primary-soft); border-color: rgba(56, 189, 248, 0.34); color: var(--ym-primary); }
+    .badge-green { background: var(--ym-success-soft); border-color: rgba(52, 211, 153, 0.34); color: var(--ym-success); }
+    .badge-amber { background: var(--ym-warning-soft); border-color: rgba(245, 158, 11, 0.34); color: var(--ym-warning); }
+    .badge-red { background: var(--ym-danger-soft); border-color: rgba(239, 68, 68, 0.34); color: var(--ym-danger); }
+
+    .spec-tag {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #f5f5f7;
+    }
+
+    .ym-input-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--ym-surface-2);
+      border: 1px solid var(--ym-border-strong);
+      border-radius: 10px;
+      padding: 8px 12px;
+      min-width: 240px;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .ym-input-wrap:focus-within {
+      border-color: var(--ym-primary);
+      box-shadow: 0 0 0 3px var(--ym-primary-soft);
+    }
+
+    .ym-input {
+      border: 0;
+      background: transparent;
+      color: var(--ym-ink);
+      font-family: inherit;
+      font-size: 13px;
+      outline: none;
+      width: 100%;
+    }
+
+    .kbd {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--ym-ink-muted);
+      background: var(--ym-surface);
+      border: 1px solid var(--ym-border);
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+
+    /* Interactive Switch */
+    .switch {
+      position: relative;
+      width: 42px;
+      height: 24px;
+      border-radius: var(--r-pill);
+      background: var(--ym-surface-hover);
+      border: 1px solid var(--ym-border-strong);
+      cursor: pointer;
+      transition: background 0.2s ease, border-color 0.2s ease;
+    }
+
+    .switch::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.25);
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .switch[aria-checked="true"] {
+      background: var(--ym-success);
+      border-color: var(--ym-success);
+    }
+
+    .switch[aria-checked="true"]::after { transform: translateX(18px); }
+
+    /* =========================================================
+       Section 06: Full Website UI Mockup (YoMuse Web Console)
+       ========================================================= */
+    .browser-frame {
+      border-radius: 20px;
+      border: 1px solid var(--ym-border-strong);
+      background: var(--ym-bg);
+      overflow: hidden;
+      box-shadow: var(--ym-shadow);
+    }
+
+    .browser-chrome {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 16px;
+      background: var(--ym-surface-2);
+      border-bottom: 1px solid var(--ym-border);
+    }
+
+    .chrome-dots { display: flex; gap: 6px; }
+    .chrome-dot { width: 10px; height: 10px; border-radius: 50%; opacity: 0.8; }
+
+    .chrome-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 12px;
+      border-radius: 8px;
+      background: var(--ym-surface);
+      border: 1px solid var(--ym-border);
+      color: var(--ym-ink);
+    }
+
+    .chrome-tab svg { width: 15px; height: 15px; }
+
+    .chrome-url {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--ym-ink-muted);
+      padding: 4px 12px;
+      border-radius: var(--r-pill);
+      background: var(--ym-surface);
+      border: 1px solid var(--ym-border);
+    }
+
+    .webapp {
+      display: grid;
+      grid-template-columns: 208px minmax(0, 1fr);
+      min-height: 620px;
+    }
+
+    @media (max-width: 900px) { .webapp { grid-template-columns: 1fr; } }
+
+    .app-sidebar {
+      background: var(--ym-surface);
+      border-right: 1px solid var(--ym-border);
+      padding: 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    @media (max-width: 900px) { .app-sidebar { border-right: 0; border-bottom: 1px solid var(--ym-border); } }
+
+    .app-logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 4px 8px;
+    }
+
+    .app-logo svg { width: 28px; height: 28px; }
+    .app-logo-name { font-size: 16px; font-weight: 760; letter-spacing: -0.03em; }
+
+    .app-nav-group { display: flex; flex-direction: column; gap: 3px; }
+    .app-nav-label { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ym-ink-muted); padding: 6px 10px 4px; }
+
+    .app-nav-item {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--ym-ink-secondary);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 560;
+      padding: 8px 10px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      text-align: left;
+      transition: all 0.14s ease;
+    }
+
+    .app-nav-item:hover { background: var(--ym-surface-2); color: var(--ym-ink); }
+    .app-nav-item.active { background: var(--ym-primary-soft); color: var(--ym-primary); font-weight: 680; }
+
+    .nav-pill-count {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 1px 7px;
+      border-radius: var(--r-pill);
+      background: var(--ym-surface-2);
+      color: var(--ym-ink-muted);
+    }
+
+    .app-main {
+      padding: 18px 22px 24px;
+      background: var(--ym-bg);
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      min-width: 0;
+    }
+
+    .app-topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    @media (max-width: 760px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+    .kpi-card {
+      background: var(--ym-surface);
+      border: 1px solid var(--ym-border);
+      border-radius: 14px;
+      padding: 14px 15px;
+    }
+
+    .kpi-label { font-size: 11.5px; color: var(--ym-ink-muted); display: flex; justify-content: space-between; align-items: center; }
+    .kpi-val { font-size: 23px; font-weight: 760; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; margin-top: 4px; }
+    .kpi-delta { font-family: var(--font-mono); font-size: 11px; margin-top: 3px; color: var(--ym-success); }
+
+    /* Poster Wall (Self-Contained Pure CSS Cinematic Art) */
+    .poster-row {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    @media (max-width: 760px) { .poster-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+    .poster-card {
+      background: var(--ym-surface);
+      border: 1px solid var(--ym-border);
+      border-radius: 14px;
+      overflow: hidden;
+      transition: transform 0.18s ease, border-color 0.18s ease;
+    }
+
+    .poster-card:hover { transform: translateY(-3px); border-color: var(--ym-border-strong); }
+
+    .poster-art {
+      position: relative;
+      height: 152px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      color: #ffffff;
+    }
+
+    .poster-art.p1 { background: linear-gradient(155deg, #c26d2d 0%, #5c2a12 58%, #151013 100%); }
+    .poster-art.p2 { background: linear-gradient(155deg, #1d4ed8 0%, #0f172a 62%, #050811 100%); }
+    .poster-art.p3 { background: linear-gradient(155deg, #0f766e 0%, #134e4a 52%, #0b1417 100%); }
+    .poster-art.p4 { background: linear-gradient(155deg, #9f1239 0%, #4c1d95 62%, #0f0d1a 100%); }
+
+    .poster-top-tags { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+    .poster-art-title { font-size: 14px; font-weight: 760; letter-spacing: -0.02em; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45); }
+    .poster-meta { padding: 10px 11px; }
+    .poster-sub { font-size: 11.5px; color: var(--ym-ink-muted); display: flex; justify-content: space-between; margin-top: 2px; font-family: var(--font-mono); }
+
+    /* Pipeline + Cloud Health */
+    .split-widgets {
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+      gap: 14px;
+    }
+
+    @media (max-width: 820px) { .split-widgets { grid-template-columns: 1fr; } }
+
+    .widget-box {
+      background: var(--ym-surface);
+      border: 1px solid var(--ym-border);
+      border-radius: 14px;
+      padding: 15px 16px;
+    }
+
+    .widget-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+      font-size: 13.5px;
+      font-weight: 700;
+    }
+
+    .pipe-item {
+      padding: 9px 0;
+      border-bottom: 1px solid var(--ym-border);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .pipe-item:last-child { border-bottom: 0; padding-bottom: 0; }
+    .pipe-top { display: flex; justify-content: space-between; font-size: 12.5px; font-weight: 600; gap: 8px; }
+    .pipe-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+    .pipe-seg { height: 5px; border-radius: 99px; background: var(--ym-surface-2); }
+    .pipe-seg.done { background: var(--ym-success); }
+    .pipe-seg.active { background: var(--ym-primary); }
+
+    .cloud-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--ym-border);
+      font-size: 12.5px;
+    }
+
+    .cloud-row:last-child { border-bottom: 0; padding-bottom: 0; }
+    .cloud-name { display: inline-flex; align-items: center; gap: 8px; font-weight: 620; }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ym-success); box-shadow: 0 0 0 3px var(--ym-success-soft); }
+    .status-dot.cyan { background: var(--ym-primary); box-shadow: 0 0 0 3px var(--ym-primary-soft); }
+
+    /* Code Export Box */
+    .code-box {
+      background: var(--ym-code-bg);
+      color: #dbe4f0;
+      border: 1px solid var(--ym-border);
+      border-radius: 14px;
+      padding: 16px 18px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.65;
+      overflow-x: auto;
+      white-space: pre;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%) translateY(16px);
+      background: var(--ym-ink);
+      color: var(--ym-bg);
+      font-size: 13px;
+      font-weight: 650;
+      padding: 9px 18px;
+      border-radius: var(--r-pill);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+      z-index: 99;
+    }
+
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <!-- Left Sticky Table of Contents -->
+    <aside class="rail" aria-label="VI 手册导航">
+      <div class="rail-brand">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+          <rect x="4" y="4" width="56" height="56" rx="15" fill="#111318" stroke="#ffffff" stroke-opacity="0.16" stroke-width="1.5"/>
+          <rect x="13.75" y="18" width="6.5" height="28" rx="3.25" fill="#f5f5f7"/>
+          <rect x="23.75" y="24" width="6.5" height="22" rx="3.25" fill="#94a3b8"/>
+          <rect x="33.75" y="24" width="6.5" height="22" rx="3.25" fill="#34d399"/>
+          <rect x="43.75" y="28" width="6.5" height="18" rx="3.25" fill="#38bdf8"/>
+          <circle cx="47" cy="20.5" r="3.4" fill="#38bdf8"/>
+        </svg>
+        <div>
+          <div class="rail-brand-title">YoMuse VI</div>
+          <div class="rail-brand-sub">Swiss Columns · v1.0</div>
+        </div>
+      </div>
+
+      <nav class="rail-nav">
+        <a class="rail-link active" href="#essence"><span class="rail-num">01</span> 品牌内核与定位</a>
+        <a class="rail-link" href="#logo"><span class="rail-num">02</span> 标志规范与网格</a>
+        <a class="rail-link" href="#color"><span class="rail-num">03</span> 色彩与语义 Token</a>
+        <a class="rail-link" href="#type"><span class="rail-num">04</span> 排版与品牌动效</a>
+        <a class="rail-link" href="#components"><span class="rail-num">05</span> 网站 UI 组件库</a>
+        <a class="rail-link" href="#webui"><span class="rail-num">06</span> 控制台实景 UI</a>
+        <a class="rail-link" href="#tokens"><span class="rail-num">07</span> CSS Token 导出</a>
+      </nav>
+
+      <div class="rail-footer">
+        <div style="font-size:11px;color:var(--ym-ink-muted);font-weight:600;">全局界面主题试穿</div>
+        <div class="theme-switch" id="themeSwitch" role="group" aria-label="明暗主题切换">
+          <button class="theme-btn active" data-theme="dark" type="button">暗房黑</button>
+          <button class="theme-btn" data-theme="light" type="button">瑞士白</button>
+        </div>
+        <button class="btn btn-primary btn-pill" id="downloadMainSvgBtn" type="button" style="width:100%;margin-top:4px;">下载主标 .svg</button>
+      </div>
+    </aside>
+
+    <!-- Main VI Manual Document -->
+    <main class="content">
+      <!-- Cover -->
+      <section class="cover" id="essence">
+        <div class="cover-grid-bg"></div>
+        <div class="cover-inner">
+          <div>
+            <div class="kicker">Brand Identity &amp; Web UI System · Edition 1.0</div>
+            <h1>YoMuse 品牌视觉识别<br/>与网站 UI 设计规范</h1>
+            <p class="cover-lead">
+              <strong>瑞士精密网格（Swiss Precision） × 暗房影院秩序（Cinema Darkroom）</strong>。
+              围绕 <strong>Swiss Columns（神殿音柱）</strong> 标志基因，为融合「自动化订阅整理」与「多网盘直连 STRM / 302 光影直达」的下一代私人影音中枢建立统一、克制、工程级可落地的视觉系统。
+            </p>
+            <div class="cover-pillars">
+              <span class="pillar-chip"><span class="pillar-dot" style="background:#f5f5f7"></span>01 · 缪斯典藏（刮削归档）</span>
+              <span class="pillar-chip"><span class="pillar-dot" style="background:#94a3b8"></span>02 · 秩序索引（多源观测）</span>
+              <span class="pillar-chip"><span class="pillar-dot" style="background:#34d399"></span>03 · 云端直连（多网盘入库）</span>
+              <span class="pillar-chip"><span class="pillar-dot" style="background:#38bdf8"></span>04 · 光影信号（302 秒播）</span>
+            </div>
+          </div>
+          <div class="cover-emblem" aria-label="YoMuse Swiss Columns 主标志">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+              <rect x="4" y="4" width="56" height="56" rx="15" fill="#111318"/>
+              <rect x="13.75" y="18" width="6.5" height="28" rx="3.25" fill="#f5f5f7"/>
+              <rect x="23.75" y="24" width="6.5" height="22" rx="3.25" fill="#94a3b8"/>
+              <rect x="33.75" y="24" width="6.5" height="22" rx="3.25" fill="#34d399"/>
+              <rect x="43.75" y="28" width="6.5" height="18" rx="3.25" fill="#38bdf8"/>
+              <circle cx="47" cy="20.5" r="3.4" fill="#38bdf8"/>
+            </svg>
+          </div>
+        </div>
+      </section>
+
+      <!-- 01 Brand Philosophy -->
+      <section class="sec">
+        <div class="grid-3">
+          <div class="panel">
+            <div style="font-size:12px;font-family:var(--font-mono);color:var(--ym-primary);margin-bottom:6px;">BRAND SLOGAN</div>
+            <div style="font-size:16px;font-weight:720;">你的私人云端影音殿堂</div>
+            <p style="font-size:13px;color:var(--ym-ink-muted);margin-top:6px;">英文标语：<em>Your Cloud Cinema, Orchestrated.</em> — 自动领航每一部片源，从云端直达大银幕。</p>
+          </div>
+          <div class="panel">
+            <div style="font-size:12px;font-family:var(--font-mono);color:var(--ym-success);margin-bottom:6px;">DESIGN PRINCIPLE</div>
+            <div style="font-size:16px;font-weight:720;">瑞士网格 · 德系精密</div>
+            <p style="font-size:13px;color:var(--ym-ink-muted);margin-top:6px;">参考 Dieter Rams 与 Massimo Vignelli：零多余装饰，用柱列节奏、清晰层级与一点信号青蓝传达状态与掌控感。</p>
+          </div>
+          <div class="panel">
+            <div style="font-size:12px;font-family:var(--font-mono);color:var(--ym-ink-muted);margin-bottom:6px;">ICON METAPHOR</div>
+            <div style="font-size:16px;font-weight:720;">一标四义 · 经久耐看</div>
+            <p style="font-size:13px;color:var(--ym-ink-muted);margin-top:6px;">4 根音柱同时表达「缪斯神殿柱廊」「声画频谱」「胶片帧格」与抽象「M」；右上圆点如 Leica 标点睛，指示 302 播放就绪。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 02 Logo System & Construction Grid -->
+      <section class="sec" id="logo">
+        <div class="sec-head">
+          <div class="sec-title-group">
+            <span class="sec-num">02</span>
+            <h2 class="sec-title">标志规范与几何网格</h2>
+          </div>
+          <span class="sec-sub">64×64 基准画布 · 1u = 1px · 最小安全留白 ≥ 1 柱宽（6.5u）</span>
+        </div>
+
+        <div class="panel logo-anatomy">
+          <div class="blueprint-box" aria-label="Swiss Columns 黄金构造蓝图">
+            <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <!-- Outer safe grid -->
+              <rect x="4" y="4" width="56" height="56" rx="15" fill="#111318" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="0.7" stroke-dasharray="2 1.5"/>
+              <!-- Guide lines -->
+              <line x1="13.75" y1="6" x2="13.75" y2="58" stroke="#f43f5e" stroke-width="0.35" stroke-opacity="0.6"/>
+              <line x1="20.25" y1="6" x2="20.25" y2="58" stroke="#f43f5e" stroke-width="0.35" stroke-opacity="0.4"/>
+              <line x1="23.75" y1="6" x2="23.75" y2="58" stroke="#f43f5e" stroke-width="0.35" stroke-opacity="0.4"/>
+              <line x1="50.25" y1="6" x2="50.25" y2="58" stroke="#f43f5e" stroke-width="0.35" stroke-opacity="0.6"/>
+              <line x1="6" y1="18" x2="58" y2="18" stroke="#f43f5e" stroke-width="0.35" stroke-opacity="0.6"/>
+              <line x1="6" y1="24" x2="58" y2="24" stroke="#f43f5e" stroke-width="0.35" stroke-opacity="0.45"/>
+              <line x1="6" y1="46" x2="58" y2="46" stroke="#f43f5e" stroke-width="0.35" stroke-opacity="0.6"/>
+              <!-- 4 Columns + Dot -->
+              <rect x="13.75" y="18" width="6.5" height="28" rx="3.25" fill="#f5f5f7"/>
+              <rect x="23.75" y="24" width="6.5" height="22" rx="3.25" fill="#94a3b8"/>
+              <rect x="33.75" y="24" width="6.5" height="22" rx="3.25" fill="#34d399"/>
+              <rect x="43.75" y="28" width="6.5" height="18" rx="3.25" fill="#38bdf8"/>
+              <circle cx="47" cy="20.5" r="3.4" fill="#38bdf8"/>
+              <!-- Center marker -->
+              <line x1="32" y1="4" x2="32" y2="60" stroke="#38bdf8" stroke-width="0.35" stroke-dasharray="1.5 1.5" stroke-opacity="0.6"/>
+            </svg>
+          </div>
+
+          <div>
+            <h3 style="font-size:17px;font-weight:720;">精密几何构造参数</h3>
+            <p style="font-size:13.5px;color:var(--ym-ink-muted);margin-top:4px;">
+              全部图形基于严格整数倍步进与对称居中公式构建，确保在 16px 浏览器标签页 Favicon、高分屏 Retina 图标、以及实体金属铭牌雕刻中均保持绝对锐利。
+            </p>
+            <table class="spec-table">
+              <thead>
+                <tr><th>几何要素</th><th>精确规格</th><th>设计说明</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>外框容器（App Icon）</td><td><code>56×56 · rx=15</code></td><td>苹果 Squircle 柔顺比例，画布边距 4u</td></tr>
+                <tr><td>柱体宽度 / 圆角</td><td><code>w=6.5u · rx=3.25u</code></td><td>标准半圆端帽胶囊，柱间步进 <code>10u</code>（净距 <code>3.5u</code>）</td></tr>
+                <tr><td>四柱高度序列</td><td><code>28 / 22 / 22 / 18u</code></td><td>底部统一齐平于 <code>y=46u</code>，顶部形成节奏阶梯</td></tr>
+                <tr><td>点睛信号圆点</td><td><code>r=3.4u · (47, 20.5)</code></td><td>严格与第四柱水平同轴，与柱顶保留 <code>4.1u</code> 光学空隙</td></tr>
+                <tr><td>最小使用尺寸</td><td><code>16px (数字) / 8mm (印刷)</code></td><td>16px 下依然保持 4 柱清晰不粘连</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Logo Variants -->
+        <div class="grid-3">
+          <div class="variant-card">
+            <div class="variant-stage dark">
+              <svg width="56" height="56" viewBox="0 0 64 64" fill="none">
+                <rect x="4" y="4" width="56" height="56" rx="15" fill="#111318" stroke="#ffffff" stroke-opacity="0.16" stroke-width="1.5"/>
+                <rect x="13.75" y="18" width="6.5" height="28" rx="3.25" fill="#f5f5f7"/>
+                <rect x="23.75" y="24" width="6.5" height="22" rx="3.25" fill="#94a3b8"/>
+                <rect x="33.75" y="24" width="6.5" height="22" rx="3.25" fill="#34d399"/>
+                <rect x="43.75" y="28" width="6.5" height="18" rx="3.25" fill="#38bdf8"/>
+                <circle cx="47" cy="20.5" r="3.4" fill="#38bdf8"/>
+              </svg>
+              <div style="font-size:26px;font-weight:760;letter-spacing:-0.035em;">Yo<span style="font-weight:420;opacity:0.76">Muse</span></div>
+            </div>
+            <div class="variant-foot">
+              <div><strong>标准横版组合（暗底）</strong><span>导航栏 / 文档抬头 / 封面主标</span></div>
+              <button class="btn btn-sm" data-export="main" type="button">复制 SVG</button>
+            </div>
+          </div>
+
+          <div class="variant-card">
+            <div class="variant-stage light">
+              <svg width="52" height="52" viewBox="0 0 64 64" fill="none">
+                <rect x="13.75" y="18" width="6.5" height="28" rx="3.25" fill="#111318"/>
+                <rect x="23.75" y="24" width="6.5" height="22" rx="3.25" fill="#64748b"/>
+                <rect x="33.75" y="24" width="6.5" height="22" rx="3.25" fill="#10b981"/>
+                <rect x="43.75" y="28" width="6.5" height="18" rx="3.25" fill="#0284c7"/>
+                <circle cx="47" cy="20.5" r="3.4" fill="#0284c7"/>
+              </svg>
+              <div style="font-size:26px;font-weight:760;letter-spacing:-0.035em;">Yo<span style="font-weight:420;opacity:0.68">Muse</span></div>
+            </div>
+            <div class="variant-foot">
+              <div><strong>无框纯符号（浅底）</strong><span>浅色 UI / 印刷品 / 极简顶栏</span></div>
+              <button class="btn btn-sm" data-export="symbol" type="button">复制 SVG</button>
+            </div>
+          </div>
+
+          <div class="variant-card">
+            <div class="variant-stage glass">
+              <svg width="52" height="52" viewBox="0 0 64 64" fill="none">
+                <rect x="13.75" y="18" width="6.5" height="28" rx="3.25" fill="#ffffff"/>
+                <rect x="23.75" y="24" width="6.5" height="22" rx="3.25" fill="#ffffff" fill-opacity="0.72"/>
+                <rect x="33.75" y="24" width="6.5" height="22" rx="3.25" fill="#ffffff" fill-opacity="0.86"/>
+                <rect x="43.75" y="28" width="6.5" height="18" rx="3.25" fill="#ffffff"/>
+                <circle cx="47" cy="20.5" r="3.4" fill="#ffffff"/>
+              </svg>
+              <div style="font-size:26px;font-weight:760;letter-spacing:-0.035em;">Yo<span style="font-weight:420;opacity:0.78">Muse</span></div>
+            </div>
+            <div class="variant-foot">
+              <div><strong>纯白反白单色版</strong><span>海报水印 / 玻璃叠层 / 深彩底</span></div>
+              <button class="btn btn-sm" data-export="mono" type="button">复制 SVG</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Don'ts -->
+        <div class="grid-4">
+          <div class="dont-card"><span class="dont-badge">✕</span><span>禁止不等比拉伸柱体宽度或压扁圆点</span></div>
+          <div class="dont-card"><span class="dont-badge">✕</span><span>禁止打乱「白→银→绿→蓝」四柱色彩顺序</span></div>
+          <div class="dont-card"><span class="dont-badge">✕</span><span>禁止移除右上角信号圆点或加粗描边外发光</span></div>
+          <div class="dont-card"><span class="dont-badge">✕</span><span>禁止在低对比度杂乱海报上裸放彩色无底标</span></div>
+        </div>
+      </section>
+
+      <!-- 03 Color System -->
+      <section class="sec" id="color">
+        <div class="sec-head">
+          <div class="sec-title-group">
+            <span class="sec-num">03</span>
+            <h2 class="sec-title">色彩体系与语义 Token</h2>
+          </div>
+          <span class="sec-sub">点击任意色卡即可复制 HEX 色值 · 严格满足 WCAG 2.1 AA 对比度</span>
+        </div>
+
+        <div class="grid-4">
+          <div class="swatch-card" data-hex="#0B0D11">
+            <div class="swatch-top" style="background:#0b0d11;color:#f5f5f7;"><span>Obsidian</span><span>#0B0D11</span></div>
+            <div class="swatch-info">
+              <div class="swatch-name">暗房曜石底</div>
+              <div class="swatch-token">--ym-bg (Dark)</div>
+              <div class="swatch-role">暗色画布主底色，突出电影海报色彩而不反光。</div>
+            </div>
+          </div>
+
+          <div class="swatch-card" data-hex="#141821">
+            <div class="swatch-top" style="background:#141821;color:#f5f5f7;"><span>Slate Panel</span><span>#141821</span></div>
+            <div class="swatch-info">
+              <div class="swatch-name">冷灰控制台面</div>
+              <div class="swatch-token">--ym-surface (Dark)</div>
+              <div class="swatch-role">卡片、侧栏与面板容器，靠微弱亮度差建立层级。</div>
+            </div>
+          </div>
+
+          <div class="swatch-card" data-hex="#F5F6F8">
+            <div class="swatch-top" style="background:#f5f6f8;color:#111318;"><span>Swiss Paper</span><span>#F5F6F8</span></div>
+            <div class="swatch-info">
+              <div class="swatch-name">瑞士瓷白底</div>
+              <div class="swatch-token">--ym-bg (Light)</div>
+              <div class="swatch-role">浅色模式主画布，配合纯白卡片 #FFFFFF 使用。</div>
+            </div>
+          </div>
+
+          <div class="swatch-card" data-hex="#F5F5F7">
+            <div class="swatch-top" style="background:#f5f5f7;color:#111318;"><span>Col 1 · Titanium</span><span>#F5F5F7</span></div>
+            <div class="swatch-info">
+              <div class="swatch-name">第一柱 · 钛白光</div>
+              <div class="swatch-token">--ym-col-1</div>
+              <div class="swatch-role">暗色模式一级标题、核心数值与首要可读正文。</div>
+            </div>
+          </div>
+
+          <div class="swatch-card" data-hex="#94A3B8">
+            <div class="swatch-top" style="background:#94a3b8;color:#0b0d11;"><span>Col 2 · Mist</span><span>#94A3B8</span></div>
+            <div class="swatch-info">
+              <div class="swatch-name">第二柱 · 银雾灰</div>
+              <div class="swatch-token">--ym-col-2</div>
+              <div class="swatch-role">辅助信息、路径摘要、时间戳与次级元数据标签。</div>
+            </div>
+          </div>
+
+          <div class="swatch-card" data-hex="#34D399">
+            <div class="swatch-top" style="background:#34d399;color:#06231a;"><span>Col 3 · Emerald</span><span>#34D399</span></div>
+            <div class="swatch-info">
+              <div class="swatch-name">第三柱 · 翡翠直链</div>
+              <div class="swatch-token">--ym-success</div>
+              <div class="swatch-role">网盘连接健康、STRM 生成完成、任务通过状态。</div>
+            </div>
+          </div>
+
+          <div class="swatch-card" data-hex="#38BDF8">
+            <div class="swatch-top" style="background:#38bdf8;color:#061a24;"><span>Col 4 · Signal</span><span>#38BDF8</span></div>
+            <div class="swatch-info">
+              <div class="swatch-name">第四柱 · 信号青蓝</div>
+              <div class="swatch-token">--ym-primary</div>
+              <div class="swatch-role">主操作按钮、激活导航、302 播放信号与点睛核心。</div>
+            </div>
+          </div>
+
+          <div class="swatch-card" data-hex="#F59E0B">
+            <div class="swatch-top" style="background:linear-gradient(135deg,#f59e0b 0%,#ef4444 100%);color:#ffffff;"><span>Amber / Alert</span><span>#F59E0B</span></div>
+            <div class="swatch-info">
+              <div class="swatch-name">警戒琥珀 / 熔断红</div>
+              <div class="swatch-token">--ym-warning / --ym-danger</div>
+              <div class="swatch-role">Cookie 临期、限流降级、联动删除确认与熔断阻断。</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 04 Typography & Motion -->
+      <section class="sec" id="type">
+        <div class="sec-head">
+          <div class="sec-title-group">
+            <span class="sec-num">04</span>
+            <h2 class="sec-title">字阶排版与专属品牌动效</h2>
+          </div>
+          <span class="sec-sub">所有数字指标强制开启 tabular-nums 等宽对齐</span>
+        </div>
+
+        <div class="grid-2">
+          <div class="panel">
+            <div class="type-row">
+              <span class="type-label">Display / Page H1</span>
+              <span style="font-size:28px;font-weight:760;letter-spacing:-0.03em;line-height:1.15;">私人云端影音殿堂</span>
+              <span class="type-meta">28px · 760 · -0.03em</span>
+            </div>
+            <div class="type-row">
+              <span class="type-label">Section Title H2</span>
+              <span style="font-size:20px;font-weight:720;letter-spacing:-0.02em;">最近自动入库与追更</span>
+              <span class="type-meta">20px · 720 · -0.02em</span>
+            </div>
+            <div class="type-row">
+              <span class="type-label">Card / Metric</span>
+              <span style="font-size:22px;font-weight:750;font-variant-numeric:tabular-nums;">12,840 <span style="font-size:13px;font-weight:500;color:var(--ym-ink-muted)">部影视</span></span>
+              <span class="type-meta">22px · tabular-nums</span>
+            </div>
+            <div class="type-row">
+              <span class="type-label">Body Copy</span>
+              <span style="font-size:14px;color:var(--ym-ink-secondary);">订阅发现后自动整理命名、入云归档并生成稳定 302 播放入口。</span>
+              <span class="type-meta">14px · 400 · 1.6</span>
+            </div>
+            <div class="type-row">
+              <span class="type-label">Tech Mono / Path</span>
+              <span style="font-family:var(--font-mono);font-size:12.5px;color:var(--ym-primary);">/strm/movies/Dune.Part.Two.2024.2160p.strm</span>
+              <span class="type-meta">12.5px · Mono</span>
+            </div>
+          </div>
+
+          <div class="panel" style="display:flex;flex-direction:column;justify-content:space-between;gap:18px;">
+            <div>
+              <h3 style="font-size:16px;font-weight:720;">品牌专属动态语言：Swiss Columns Pulse</h3>
+              <p style="font-size:13px;color:var(--ym-ink-muted);margin-top:6px;">
+                直接复用标志的 4 根音柱与信号圆点作为全站加载动画、任务扫描指示器与 302 取流心跳动画——**彻底告别千篇一律的转圈 Spinner**，把品牌记忆渗透到每一次交互等待中。
+              </p>
+            </div>
+
+            <div style="display:flex;align-items:center;justify-content:space-around;gap:16px;padding:24px 16px;border-radius:16px;background:var(--ym-bg-subtle);border:1px solid var(--ym-border);flex-wrap:wrap;">
+              <div style="display:flex;flex-direction:column;align-items:center;gap:10px;">
+                <svg width="64" height="64" viewBox="0 0 64 64" fill="none" aria-label="YoMuse 音柱加载动画">
+                  <rect x="4" y="4" width="56" height="56" rx="15" fill="#111318" stroke="#ffffff" stroke-opacity="0.14" stroke-width="1.5"/>
+                  <rect class="loader-bar b1" x="13.75" y="18" width="6.5" height="28" rx="3.25" fill="#f5f5f7"/>
+                  <rect class="loader-bar b2" x="23.75" y="24" width="6.5" height="22" rx="3.25" fill="#94a3b8"/>
+                  <rect class="loader-bar b3" x="33.75" y="24" width="6.5" height="22" rx="3.25" fill="#34d399"/>
+                  <rect class="loader-bar b4" x="43.75" y="28" width="6.5" height="18" rx="3.25" fill="#38bdf8"/>
+                  <circle class="loader-dot" cx="47" cy="20.5" r="3.4" fill="#38bdf8"/>
+                </svg>
+                <span style="font-size:11.5px;color:var(--ym-ink-muted);font-family:var(--font-mono);">Full-Page Loader</span>
+              </div>
+
+              <div style="display:flex;flex-direction:column;align-items:center;gap:10px;">
+                <div style="display:inline-flex;align-items:center;gap:10px;padding:9px 15px;border-radius:999px;background:var(--ym-surface);border:1px solid var(--ym-border);font-size:12.5px;font-weight:600;">
+                  <svg width="20" height="20" viewBox="0 0 64 64" fill="none">
+                    <rect class="loader-bar b1" x="12" y="16" width="8" height="32" rx="4" fill="currentColor"/>
+                    <rect class="loader-bar b2" x="24" y="22" width="8" height="26" rx="4" fill="#94a3b8"/>
+                    <rect class="loader-bar b3" x="36" y="22" width="8" height="26" rx="4" fill="#34d399"/>
+                    <rect class="loader-bar b4" x="48" y="28" width="8" height="20" rx="4" fill="#38bdf8"/>
+                  </svg>
+                  正在扫描云端增量目录…
+                </div>
+                <span style="font-size:11.5px;color:var(--ym-ink-muted);font-family:var(--font-mono);">Inline Status Pill</span>
+              </div>
+            </div>
+
+            <div style="font-size:12px;color:var(--ym-ink-muted);">
+              动效规范：微交互时长 <code>150ms–220ms</code>，缓动曲线 <code>cubic-bezier(0.22, 1, 0.36, 1)</code>；支持 <code>prefers-reduced-motion</code> 自动静止降级。
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 05 Web UI Component Kit -->
+      <section class="sec" id="components">
+        <div class="sec-head">
+          <div class="sec-title-group">
+            <span class="sec-num">05</span>
+            <h2 class="sec-title">网站 UI 基础组件规范（可交互）</h2>
+          </div>
+          <span class="sec-sub">统一圆角阶梯：按钮/输入 10px · 卡片 16px · 状态胶囊 999px</span>
+        </div>
+
+        <div class="grid-2">
+          <div class="panel" style="display:flex;flex-direction:column;gap:16px;">
+            <div style="font-size:13px;font-weight:700;color:var(--ym-ink-muted);">按钮层级与操作组</div>
+            <div class="comp-row">
+              <button class="btn btn-primary" type="button" onclick="showToast('已触发：立即扫描全库规则')">立即扫描入库</button>
+              <button class="btn" type="button" onclick="showToast('已打开目录规则预览')">试生成预览</button>
+              <button class="btn btn-ghost" type="button">查看日志</button>
+              <button class="btn btn-danger" type="button">熔断停止</button>
+            </div>
+
+            <div style="font-size:13px;font-weight:700;color:var(--ym-ink-muted);margin-top:4px;">全局搜索与开关控件</div>
+            <div class="comp-row">
+              <div class="ym-input-wrap" style="flex:1;">
+                <span style="opacity:0.55;font-size:13px;">⌕</span>
+                <input class="ym-input" type="text" placeholder="搜索片名、TMDB ID 或云端目录…" />
+                <span class="kbd">⌘K</span>
+              </div>
+              <label style="display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;cursor:pointer;">
+                <button class="switch" type="button" role="switch" aria-checked="true" onclick="toggleSwitch(this)"></button>
+                自动 302 直链
+              </label>
+            </div>
+          </div>
+
+          <div class="panel" style="display:flex;flex-direction:column;gap:16px;">
+            <div style="font-size:13px;font-weight:700;color:var(--ym-ink-muted);">业务状态胶囊</div>
+            <div class="comp-row">
+              <span class="badge badge-green"><span class="pillar-dot" style="background:currentColor"></span>302 直链健康</span>
+              <span class="badge badge-cyan"><span class="pillar-dot" style="background:currentColor"></span>追更订阅中 · S02</span>
+              <span class="badge badge-amber">凭据剩余 3 天</span>
+              <span class="badge badge-red">触发防误删熔断</span>
+            </div>
+
+            <div style="font-size:13px;font-weight:700;color:var(--ym-ink-muted);margin-top:4px;">影音规格与网盘通道标（用于海报角标与详情页）</div>
+            <div class="comp-row" style="padding:12px 14px;border-radius:12px;background:#0e1118;">
+              <span class="spec-tag" style="color:#38bdf8;border-color:rgba(56,189,248,0.4)">4K REMUX</span>
+              <span class="spec-tag" style="color:#f5f5f7;">DoVi · HDR10+</span>
+              <span class="spec-tag" style="color:#c4ccd9;">Atmos 7.1</span>
+              <span class="spec-tag" style="color:#34d399;border-color:rgba(52,211,153,0.4)">115 · 302</span>
+              <span class="spec-tag" style="color:#94a3b8;">STRM</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 06 Full Web App UI Mockup -->
+      <section class="sec" id="webui">
+        <div class="sec-head">
+          <div class="sec-title-group">
+            <span class="sec-num">06</span>
+            <h2 class="sec-title">YoMuse 网站控制台 · 实景 UI 样机</h2>
+          </div>
+          <span class="sec-sub">可点击左侧切换「暗房黑 / 瑞士白」体验真实落地效果 · 所有数据为脱敏演示</span>
+        </div>
+
+        <div class="browser-frame">
+          <div class="browser-chrome">
+            <div class="chrome-dots">
+              <span class="chrome-dot" style="background:#ef4444"></span>
+              <span class="chrome-dot" style="background:#f59e0b"></span>
+              <span class="chrome-dot" style="background:#22c55e"></span>
+            </div>
+            <div class="chrome-tab">
+              <svg viewBox="0 0 64 64" fill="none">
+                <rect x="4" y="4" width="56" height="56" rx="15" fill="#111318"/>
+                <rect x="13.75" y="18" width="6.5" height="28" rx="3.25" fill="#f5f5f7"/>
+                <rect x="23.75" y="24" width="6.5" height="22" rx="3.25" fill="#94a3b8"/>
+                <rect x="33.75" y="24" width="6.5" height="22" rx="3.25" fill="#34d399"/>
+                <rect x="43.75" y="28" width="6.5" height="18" rx="3.25" fill="#38bdf8"/>
+                <circle cx="47" cy="20.5" r="3.4" fill="#38bdf8"/>
+              </svg>
+              YoMuse — 运行总览
+            </div>
+            <div class="chrome-url">https://yomuse.demo.local/dashboard</div>
+          </div>
+
+          <div class="webapp">
+            <!-- Web App Sidebar -->
+            <aside class="app-sidebar">
+              <div class="app-logo">
+                <svg viewBox="0 0 64 64" fill="none">
+                  <rect x="4" y="4" width="56" height="56" rx="15" fill="#111318" stroke="#ffffff" stroke-opacity="0.16" stroke-width="1.5"/>
+                  <rect x="13.75" y="18" width="6.5" height="28" rx="3.25" fill="#f5f5f7"/>
+                  <rect x="23.75" y="24" width="6.5" height="22" rx="3.25" fill="#94a3b8"/>
+                  <rect x="33.75" y="24" width="6.5" height="22" rx="3.25" fill="#34d399"/>
+                  <rect x="43.75" y="28" width="6.5" height="18" rx="3.25" fill="#38bdf8"/>
+                  <circle cx="47" cy="20.5" r="3.4" fill="#38bdf8"/>
+                </svg>
+                <span class="app-logo-name">YoMuse</span>
+              </div>
+
+              <div class="app-nav-group" id="mockNav">
+                <div class="app-nav-label">探索与整理</div>
+                <button class="app-nav-item active" type="button"><span>运行总览</span></button>
+                <button class="app-nav-item" type="button"><span>发现与订阅</span><span class="nav-pill-count">28</span></button>
+                <button class="app-nav-item" type="button"><span>媒体片库</span><span class="nav-pill-count">12.8k</span></button>
+                <div class="app-nav-label" style="margin-top:8px;">云端与直链</div>
+                <button class="app-nav-item" type="button"><span>多网盘通道</span><span class="nav-pill-count">4</span></button>
+                <button class="app-nav-item" type="button"><span>STRM 规则</span><span class="nav-pill-count">9</span></button>
+                <button class="app-nav-item" type="button"><span>302 播放链路</span></button>
+                <button class="app-nav-item" type="button"><span>运行记录与诊断</span></button>
+              </div>
+
+              <div style="margin-top:auto;padding:11px;border-radius:12px;background:var(--ym-surface-2);border:1px solid var(--ym-border);font-size:11.5px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;font-weight:650;">
+                  <span>单容器引擎</span>
+                  <span style="color:var(--ym-success);font-family:var(--font-mono);">ONLINE</span>
+                </div>
+                <div style="color:var(--ym-ink-muted);margin-top:4px;font-family:var(--font-mono);">RAM 64MB · 4 通道就绪</div>
+              </div>
+            </aside>
+
+            <!-- Web App Workspace -->
+            <div class="app-main">
+              <div class="app-topbar">
+                <div>
+                  <div style="font-size:19px;font-weight:750;letter-spacing:-0.025em;">运行总览</div>
+                  <div style="font-size:12px;color:var(--ym-ink-muted);">订阅追更、多网盘入库与 302 播放链路实时状态</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <div class="ym-input-wrap" style="min-width:210px;padding:6px 11px;">
+                    <span style="opacity:0.55;font-size:12px;">⌕</span>
+                    <input class="ym-input" type="text" placeholder="搜索片库或添加订阅…" style="font-size:12.5px;" />
+                    <span class="kbd">⌘K</span>
+                  </div>
+                  <button class="btn btn-primary btn-sm" type="button" onclick="showToast('演示：已触发全规则增量入库扫描')">+ 新建订阅 / 扫描</button>
+                </div>
+              </div>
+
+              <!-- 4 Swiss KPI Cards -->
+              <div class="kpi-grid">
+                <div class="kpi-card">
+                  <div class="kpi-label"><span>片库总藏量</span><span class="pillar-dot" style="background:var(--ym-col-1)"></span></div>
+                  <div class="kpi-val">12,840</div>
+                  <div class="kpi-delta">+46 今日自动入库</div>
+                </div>
+                <div class="kpi-card">
+                  <div class="kpi-label"><span>活跃追更订阅</span><span class="pillar-dot" style="background:var(--ym-col-2)"></span></div>
+                  <div class="kpi-val">28</div>
+                  <div class="kpi-delta" style="color:var(--ym-ink-muted)">3 部今晚更新</div>
+                </div>
+                <div class="kpi-card">
+                  <div class="kpi-label"><span>有效 STRM 索引</span><span class="pillar-dot" style="background:var(--ym-col-3)"></span></div>
+                  <div class="kpi-val">11,902</div>
+                  <div class="kpi-delta">0 缺失 · 增量已对齐</div>
+                </div>
+                <div class="kpi-card">
+                  <div class="kpi-label"><span>302 直链命中率</span><span class="pillar-dot" style="background:var(--ym-col-4)"></span></div>
+                  <div class="kpi-val">99.4%</div>
+                  <div class="kpi-delta" style="color:var(--ym-primary)">平均解析 142ms</div>
+                </div>
+              </div>
+
+              <!-- Poster Wall Section -->
+              <div>
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+                  <span style="font-size:13.5px;font-weight:720;">最近自动整理并生成 STRM</span>
+                  <span style="font-size:12px;color:var(--ym-primary);font-weight:600;cursor:pointer;">查看全部片库 →</span>
+                </div>
+                <div class="poster-row">
+                  <div class="poster-card">
+                    <div class="poster-art p1">
+                      <div class="poster-top-tags"><span class="spec-tag">4K DV</span><span class="spec-tag" style="color:#34d399">115</span></div>
+                      <div class="poster-art-title">沙丘：第二部</div>
+                    </div>
+                    <div class="poster-meta">
+                      <div style="font-size:12.5px;font-weight:650;">Dune: Part Two</div>
+                      <div class="poster-sub"><span>2024 · 电影</span><span style="color:var(--ym-success)">STRM 已就绪</span></div>
+                    </div>
+                  </div>
+
+                  <div class="poster-card">
+                    <div class="poster-art p2">
+                      <div class="poster-top-tags"><span class="spec-tag">4K HDR</span><span class="spec-tag" style="color:#38bdf8">移动云</span></div>
+                      <div class="poster-art-title">星际穿越</div>
+                    </div>
+                    <div class="poster-meta">
+                      <div style="font-size:12.5px;font-weight:650;">Interstellar</div>
+                      <div class="poster-sub"><span>IMAX · 68GB</span><span style="color:var(--ym-primary)">302 秒播</span></div>
+                    </div>
+                  </div>
+
+                  <div class="poster-card">
+                    <div class="poster-art p3">
+                      <div class="poster-top-tags"><span class="spec-tag">S02E08</span><span class="spec-tag" style="color:#34d399">阿里云</span></div>
+                      <div class="poster-art-title">人生切割术</div>
+                    </div>
+                    <div class="poster-meta">
+                      <div style="font-size:12.5px;font-weight:650;">Severance</div>
+                      <div class="poster-sub"><span>自动追更</span><span style="color:var(--ym-success)">已刷新 Emby</span></div>
+                    </div>
+                  </div>
+
+                  <div class="poster-card">
+                    <div class="poster-art p4">
+                      <div class="poster-top-tags"><span class="spec-tag">REMUX</span><span class="spec-tag" style="color:#38bdf8">夸克 TV</span></div>
+                      <div class="poster-art-title">银翼杀手 2049</div>
+                    </div>
+                    <div class="poster-meta">
+                      <div style="font-size:12.5px;font-weight:650;">Blade Runner 2049</div>
+                      <div class="poster-sub"><span>Atmos 7.1</span><span style="color:var(--ym-primary)">302 秒播</span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Bottom Dual Operational Widgets -->
+              <div class="split-widgets">
+                <div class="widget-box">
+                  <div class="widget-head">
+                    <span>端到端自动化流水线</span>
+                    <span style="font-size:11px;font-family:var(--font-mono);color:var(--ym-ink-muted);">订阅 → 刮削 → 入云 → STRM</span>
+                  </div>
+                  <div class="pipe-item">
+                    <div class="pipe-top"><span>人生切割术 S02E08 · 2160p</span><span style="color:var(--ym-success);font-family:var(--font-mono);">已完成 · 18s</span></div>
+                    <div class="pipe-steps"><span class="pipe-seg done"></span><span class="pipe-seg done"></span><span class="pipe-seg done"></span><span class="pipe-seg done"></span></div>
+                  </div>
+                  <div class="pipe-item">
+                    <div class="pipe-top"><span>幕府将军 S01 合集 · DoVi</span><span style="color:var(--ym-primary);font-family:var(--font-mono);">生成 STRM 中 (7/10)</span></div>
+                    <div class="pipe-steps"><span class="pipe-seg done"></span><span class="pipe-seg done"></span><span class="pipe-seg done"></span><span class="pipe-seg active"></span></div>
+                  </div>
+                  <div class="pipe-item">
+                    <div class="pipe-top"><span>奥本海默 · IMAX Remux</span><span style="color:var(--ym-ink-muted);font-family:var(--font-mono);">正在云端转存整理</span></div>
+                    <div class="pipe-steps"><span class="pipe-seg done"></span><span class="pipe-seg done"></span><span class="pipe-seg active"></span><span class="pipe-seg"></span></div>
+                  </div>
+                </div>
+
+                <div class="widget-box">
+                  <div class="widget-head">
+                    <span>多网盘直连与 302 通道</span>
+                    <span class="badge badge-green" style="padding:2px 8px;font-size:11px;">全部健康</span>
+                  </div>
+                  <div class="cloud-row">
+                    <span class="cloud-name"><span class="status-dot"></span>115 网盘</span>
+                    <span style="font-family:var(--font-mono);color:var(--ym-ink-muted);">原文件 302 · 118ms</span>
+                  </div>
+                  <div class="cloud-row">
+                    <span class="cloud-name"><span class="status-dot"></span>移动云盘</span>
+                    <span style="font-family:var(--font-mono);color:var(--ym-ink-muted);">原文件 302 · 94ms</span>
+                  </div>
+                  <div class="cloud-row">
+                    <span class="cloud-name"><span class="status-dot cyan"></span>阿里云盘 OpenAPI</span>
+                    <span style="font-family:var(--font-mono);color:var(--ym-ink-muted);">原文件 302 · 165ms</span>
+                  </div>
+                  <div class="cloud-row">
+                    <span class="cloud-name"><span class="status-dot cyan"></span>夸克 TV 通道</span>
+                    <span style="font-family:var(--font-mono);color:var(--ym-ink-muted);">原文件 302 · 188ms</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 07 Exportable CSS Tokens -->
+      <section class="sec" id="tokens">
+        <div class="sec-head">
+          <div class="sec-title-group">
+            <span class="sec-num">07</span>
+            <h2 class="sec-title">工程落地：设计 Token 与资产导出</h2>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-sm" id="copyTokensBtn" type="button">复制 tokens.css</button>
+            <button class="btn btn-primary btn-sm" id="downloadTokensBtn" type="button">下载 tokens.css</button>
+          </div>
+        </div>
+
+        <pre class="code-box" id="tokensCode">:root, [data-theme="dark"] {
+  /* Brand Swiss Columns DNA */
+  --ym-col-1: #f5f5f7;        /* Titanium Light */
+  --ym-col-2: #94a3b8;        /* Mist Silver */
+  --ym-col-3: #34d399;        /* Emerald Link */
+  --ym-col-4: #38bdf8;        /* Signal Cyan */
+
+  /* Cinema Darkroom Surfaces */
+  --ym-bg: #0b0d11;
+  --ym-surface: #141821;
+  --ym-surface-2: #1b202c;
+  --ym-ink: #f5f5f7;
+  --ym-ink-muted: #8892a4;
+  --ym-border: rgba(255, 255, 255, 0.09);
+
+  /* Semantic Actions */
+  --ym-primary: #38bdf8;
+  --ym-success: #34d399;
+  --ym-warning: #f59e0b;
+  --ym-danger: #ef4444;
+
+  /* Geometry & Motion */
+  --ym-radius-control: 10px;
+  --ym-radius-card: 16px;
+  --ym-radius-modal: 22px;
+  --ym-radius-pill: 999px;
+  --ym-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-theme="light"] {
+  --ym-bg: #f5f6f8;
+  --ym-surface: #ffffff;
+  --ym-surface-2: #f2f4f7;
+  --ym-ink: #111318;
+  --ym-ink-muted: #64748b;
+  --ym-border: rgba(15, 23, 42, 0.09);
+  --ym-primary: #0284c7;
+  --ym-success: #059669;
+}</pre>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const SVGS = {
+      main: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <title>YoMuse - Swiss Columns</title>
+  <rect x="4" y="4" width="56" height="56" rx="15" fill="#111318" stroke="#ffffff" stroke-opacity="0.16" stroke-width="1.5"/>
+  <rect x="13.75" y="18" width="6.5" height="28" rx="3.25" fill="#f5f5f7"/>
+  <rect x="23.75" y="24" width="6.5" height="22" rx="3.25" fill="#94a3b8"/>
+  <rect x="33.75" y="24" width="6.5" height="22" rx="3.25" fill="#34d399"/>
+  <rect x="43.75" y="28" width="6.5" height="18" rx="3.25" fill="#38bdf8"/>
+  <circle cx="47" cy="20.5" r="3.4" fill="#38bdf8"/>
+</svg>`,
+      symbol: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <title>YoMuse Symbol</title>
+  <rect x="13.75" y="18" width="6.5" height="28" rx="3.25" fill="#111318"/>
+  <rect x="23.75" y="24" width="6.5" height="22" rx="3.25" fill="#64748b"/>
+  <rect x="33.75" y="24" width="6.5" height="22" rx="3.25" fill="#10b981"/>
+  <rect x="43.75" y="28" width="6.5" height="18" rx="3.25" fill="#0284c7"/>
+  <circle cx="47" cy="20.5" r="3.4" fill="#0284c7"/>
+</svg>`,
+      mono: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <title>YoMuse Monochrome</title>
+  <rect x="13.75" y="18" width="6.5" height="28" rx="3.25" fill="currentColor"/>
+  <rect x="23.75" y="24" width="6.5" height="22" rx="3.25" fill="currentColor" fill-opacity="0.72"/>
+  <rect x="33.75" y="24" width="6.5" height="22" rx="3.25" fill="currentColor" fill-opacity="0.86"/>
+  <rect x="43.75" y="28" width="6.5" height="18" rx="3.25" fill="currentColor"/>
+  <circle cx="47" cy="20.5" r="3.4" fill="currentColor"/>
+</svg>`
+    };
+
+    const toastEl = document.getElementById('toast');
+    let toastTimer = null;
+
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+    }
+
+    async function copyText(text, label) {
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      showToast(label);
+    }
+
+    function downloadFile(filename, content, mime) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function toggleSwitch(el) {
+      const on = el.getAttribute('aria-checked') === 'true';
+      el.setAttribute('aria-checked', String(!on));
+      showToast(!on ? '已开启：自动 302 直链' : '已切换：仅解析不自动跳转');
+    }
+
+    // Theme switching
+    document.getElementById('themeSwitch').addEventListener('click', (e) => {
+      const btn = e.target.closest('.theme-btn');
+      if (!btn) return;
+      const theme = btn.dataset.theme;
+      document.documentElement.setAttribute('data-theme', theme);
+      document.querySelectorAll('#themeSwitch .theme-btn').forEach(b => b.classList.toggle('active', b === btn));
+      showToast(theme === 'dark' ? '已切换：暗房黑模式' : '已切换：瑞士白模式');
+    });
+
+    // Color swatch click to copy
+    document.querySelectorAll('.swatch-card').forEach(card => {
+      card.addEventListener('click', () => {
+        const hex = card.dataset.hex;
+        copyText(hex, `已复制色值 ${hex}`);
+      });
+    });
+
+    // Logo variant export
+    document.querySelectorAll('button[data-export]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.export;
+        copyText(SVGS[key], `已复制 YoMuse (${key}) 纯 SVG 代码`);
+      });
+    });
+
+    document.getElementById('downloadMainSvgBtn').addEventListener('click', () => {
+      downloadFile('yomuse-mark.svg', SVGS.main, 'image/svg+xml;charset=utf-8');
+      showToast('已下载 yomuse-mark.svg');
+    });
+
+    // Tokens copy & download
+    const tokensText = document.getElementById('tokensCode').textContent;
+    document.getElementById('copyTokensBtn').addEventListener('click', () => {
+      copyText(tokensText, '已复制 tokens.css');
+    });
+    document.getElementById('downloadTokensBtn').addEventListener('click', () => {
+      downloadFile('yomuse-tokens.css', tokensText, 'text/css;charset=utf-8');
+      showToast('已下载 yomuse-tokens.css');
+    });
+
+    // Mock sidebar nav highlight
+    document.getElementById('mockNav').addEventListener('click', (e) => {
+      const item = e.target.closest('.app-nav-item');
+      if (!item) return;
+      document.querySelectorAll('#mockNav .app-nav-item').forEach(i => i.classList.remove('active'));
+      item.classList.add('active');
+      showToast(`样机视图：${item.firstElementChild.textContent}`);
+    });
+
+    // Active section highlight on scroll
+    const railLinks = Array.from(document.querySelectorAll('.rail-link'));
+    const sections = railLinks.map(l => document.querySelector(l.getAttribute('href'))).filter(Boolean);
+    window.addEventListener('scroll', () => {
+      const y = window.scrollY + 140;
+      let current = sections[0];
+      for (const s of sections) {
+        if (s.offsetTop <= y) current = s;
+      }
+      if (!current) return;
+      railLinks.forEach(l => l.classList.toggle('active', l.getAttribute('href') === '#' + current.id));
+    }, { passive: true });
+  </script>
+</body>
+</html>

@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yyhoworks/YoMovie/internal/httpx"
-	"github.com/yyhoworks/YoMovie/internal/mpcore"
-	"github.com/yyhoworks/YoMovie/internal/store"
+	"github.com/yyhoworks/YoMuse/internal/httpx"
+	"github.com/yyhoworks/YoMuse/internal/mpcore"
+	"github.com/yyhoworks/YoMuse/internal/store"
 )
 
 // JobSpec registers a built-in scheduled task.
@@ -348,11 +348,12 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/system/scheduler", s.handleScheduler)
 	mux.HandleFunc("POST /api/v1/system/runscheduler", s.handleRunScheduler)
 	mux.HandleFunc("GET /api/v1/system/logging", s.handleLogging)
+	s.registerCompatRoutes(mux)
 }
 
 func (s *Service) handleGlobal(w http.ResponseWriter, _ *http.Request) {
 	httpx.OK(w, map[string]any{
-		"APP_NAME":         "YoMovie",
+		"APP_NAME":         "YoMuse",
 		"FRONTEND_VERSION": s.version,
 		"BACKEND_DEV":      true,
 		"RECOGNIZE_SOURCE": "themoviedb",
@@ -382,6 +383,7 @@ var allowedEnvKeys = map[string]bool{
 	"RECOGNIZE_SOURCE": true, "SEARCH_SOURCE": true, "TMDB_API_DOMAIN": true, "TMDB_API_KEY": true,
 	"STRM_BASE_URL": true, "QB_HOST": true, "QB_USER": true, "QB_PASSWORD": true,
 	"EMBY_HOST": true, "EMBY_API_KEY": true, "PROWLARR_HOST": true, "PROWLARR_API_KEY": true,
+	"WEBHOOK_SECRET": true, "LINKED_DELETE_DELAY_SECONDS": true,
 	"TELEGRAM_TOKEN": true, "TELEGRAM_CHAT_ID": true, "WECHAT_WEBHOOK_URL": true, "WEBHOOK_URL": true,
 	"LLM_BASE_URL": true, "LLM_API_KEY": true, "LLM_MODEL": true,
 }

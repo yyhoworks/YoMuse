@@ -1307,7 +1307,7 @@ html[data-theme='plain'][data-glass-color-scheme='light'] :is(.workflow-task-car
   );
 }
 
-// 文本样式：融合明度自适应前景与当前主色，兼顾浅色琥珀等高亮主色与深色主题下的标题辨识度
+// 文本样式：融合明度自适应前景与当前主色，兼顾暗房黑与瑞士白下的标题辨识度
 .text-moviepilot {
   background-clip: text;
   background-image: linear-gradient(
@@ -1318,7 +1318,18 @@ html[data-theme='plain'][data-glass-color-scheme='light'] :is(.workflow-task-car
   color: transparent;
 }
 
-// 登录页与主框架共用的品牌文字效果。
+.text-yomuse {
+  background-clip: text;
+  background-image: linear-gradient(
+    to bottom right,
+    color-mix(in oklab, var(--mp-primary-fg) 84%, var(--mp-semantic-fg-anchor)),
+    color-mix(in oklab, rgb(var(--v-theme-primary)) var(--mp-semantic-fg-mix), var(--mp-semantic-fg-anchor))
+  );
+  color: transparent;
+}
+
+// 品牌字标基础排版样式
+.yomuse-wordmark,
 .moviepilot-wordmark {
   background: linear-gradient(135deg, rgb(var(--v-theme-on-surface)) 30%, rgba(var(--v-theme-primary), 1) 100%);
   background-clip: text;
@@ -1707,27 +1718,27 @@ html .app-table-flush-top > .v-card > .v-table {
 
 // 弹出层样式
 .v-overlay__content .v-list {
-  border: var(--app-overlay-border);
-  border-radius: var(--app-surface-radius);
-  backdrop-filter: blur(6px);
-  background-color: rgb(var(--v-theme-surface), 0.9);
-  box-shadow: none;
+  border: 1px solid var(--ym-border-strong);
+  border-radius: var(--ym-radius-card, 14px);
+  backdrop-filter: none;
+  background-color: var(--ym-surface) !important;
+  box-shadow: var(--ym-shadow);
   padding: 0.375rem !important;
 }
 
 .v-overlay__content .v-card:not(.bg-primary) {
-  border: var(--app-overlay-border);
-  border-radius: var(--app-surface-radius);
-  backdrop-filter: blur(8px);
-  background-color: rgb(var(--v-theme-surface), 0.95);
-  box-shadow: none;
+  border: 1px solid var(--ym-border-strong) !important;
+  border-radius: var(--ym-radius-card, 14px);
+  backdrop-filter: none !important;
+  background-color: var(--ym-surface) !important;
+  box-shadow: var(--ym-shadow);
 
   .v-list:not([class*='border']),
   .v-table:not([class*='border']) {
     border: 0;
     border-radius: 0 !important;
     backdrop-filter: none;
-    background-color: transparent;
+    background-color: transparent !important;
     box-shadow: none;
   }
 }
@@ -2009,27 +2020,6 @@ html .app-table-flush-top > .v-card > .v-table {
   opacity: 1;
 }
 
-// 浅色玻璃下分组标签采用无阴影 6px 轻量小标牌，既在深色/高反差壁纸上清晰可读，又与右侧 32px 可点圆胶囊拉开形状层级。
-html[data-theme='glass'][data-glass-color-scheme='light'] .app-filter-label {
-  justify-content: center;
-  block-size: 1.5rem;
-  margin-block-start: 0.375rem;
-  padding-inline: 0.4375rem;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.56);
-  box-shadow: none;
-  color: rgba(24, 24, 27, 0.78);
-  font-size: 0.75rem;
-  text-shadow: none;
-}
-
-html[data-theme='glass']:not([data-glass-color-scheme='light']) .app-filter-label {
-  color: rgba(244, 244, 246, 0.92);
-  text-shadow:
-    0 1px 3px rgba(7, 8, 10, 0.92),
-    0 0 10px rgba(7, 8, 10, 0.72);
-}
-
 .app-filter-chips {
   flex: 1 1 0%;
   min-inline-size: 0;
@@ -2076,7 +2066,7 @@ html[data-theme] .app-filter-bar .app-filter-chips .v-chip:focus-visible {
   outline-offset: 2px;
 }
 
-// 选中筛选胶囊克制降饱和：平面与浅色玻璃用饱满柔染衬底配语义前景，深色玻璃用暗底叠半透主色配中性亮字，避免荧光色块抢海报主角。
+// 选中筛选胶囊克制降饱和：平面底与主色柔染，避免荧光色块抢海报主角。
 html[data-theme] .app-filter-bar .app-filter-chips .v-chip.v-chip--selected {
   border-color: rgba(var(--v-theme-primary), 0.42) !important;
   background-color: color-mix(in oklab, rgb(var(--v-theme-primary)) 16%, var(--mp-surface)) !important;
@@ -2084,32 +2074,6 @@ html[data-theme] .app-filter-bar .app-filter-chips .v-chip.v-chip--selected {
   box-shadow: 0 1px 3px rgba(var(--v-theme-primary), 0.14) !important;
   color: var(--mp-primary-fg) !important;
   font-weight: 600;
-}
-
-html[data-theme='glass'][data-glass-color-scheme='light'] .app-filter-bar .app-filter-chips .v-chip.v-chip--selected {
-  border-color: rgba(var(--v-theme-primary), 0.56) !important;
-  background-color: color-mix(in oklab, rgb(var(--v-theme-primary)) 26%, rgba(255, 255, 255, 0.92)) !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.76),
-    0 1px 4px rgba(var(--v-theme-primary), 0.18) !important;
-  color: var(--mp-primary-fg) !important;
-}
-
-html[data-theme='glass']:not([data-glass-color-scheme='light'])
-  .app-filter-bar
-  .app-filter-chips
-  .v-chip.v-chip--selected {
-  border-color: rgba(var(--v-theme-primary), 0.62) !important;
-  background-color: rgba(var(--glass-material-rgb), 0.6) !important;
-  background-image: linear-gradient(
-    180deg,
-    rgba(var(--v-theme-primary), 0.46),
-    rgba(var(--v-theme-primary), 0.34)
-  ) !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    0 1px 4px rgba(0, 0, 0, 0.24) !important;
-  color: rgb(var(--v-theme-on-surface)) !important;
 }
 
 html[data-theme] .app-filter-bar .app-filter-chips .v-chip.v-chip--selected .v-chip__overlay {
@@ -2223,12 +2187,6 @@ html[data-theme-radius='none'] .app-filter-toggle-pill {
   white-space: nowrap;
 }
 
-html[data-theme='glass'][data-glass-color-scheme='light'] .mp-canvas-pill {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.85),
-    0 1px 2px rgba(15, 23, 42, 0.05);
-}
-
 // 桌面宽屏自动换行呈现全部筛选项，零箭头遮挡；窄屏保持贴边横滑与右缘柔和渐隐。
 @media (width >= 960px) {
   .app-filter-chips .v-slide-group__container {
@@ -2301,13 +2259,8 @@ html[data-theme='glass'][data-glass-color-scheme='light'] .mp-canvas-pill {
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  html[data-theme='glass'],
-  html[data-theme='glass'][data-glass-color-scheme='light'] {
+  html[data-theme] {
     --mp-filter-pill-bg: rgb(var(--mp-surface-rgb));
-  }
-
-  html[data-theme='glass'][data-glass-color-scheme='light'] .app-filter-label {
-    background: rgb(var(--mp-surface-rgb));
   }
 }
 

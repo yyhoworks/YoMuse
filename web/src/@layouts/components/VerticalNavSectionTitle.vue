@@ -9,9 +9,7 @@ defineProps<{
 <template>
   <li class="nav-section-title">
     <div class="title-wrapper">
-      <!-- eslint-disable vue/no-v-text-v-html-on-component -->
-      <span class="title-text" v-text="item.heading" />
-      <!-- eslint-enable vue/no-v-text-v-html-on-component -->
+      <span class="title-text">{{ item.heading }}</span>
     </div>
   </li>
 </template>
@@ -19,8 +17,18 @@ defineProps<{
 <style lang="scss">
 .layout-vertical-nav {
   .nav-section-title {
-    padding-left: 1.375rem;
-    padding-right: 1rem;
+    list-style: none;
+    margin-block-start: 14px;
+    margin-block-end: 4px;
+    padding-inline: 18px 12px;
+
+    .title-text {
+      color: var(--ym-ink-muted);
+      font-size: 10.5px;
+      font-weight: 650;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
   }
 }
 </style>

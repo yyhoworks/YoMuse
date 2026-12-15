@@ -1,10 +1,13 @@
-import { getGlassThemePalette } from '@/utils/themePalette'
+import { getYoMuseThemePalette } from '@/utils/themePalette'
 import type { VuetifyOptions } from 'vuetify'
 
-/** 普通与玻璃材质共用语义色；网页默认使用普通材质，明暗切换不重建页面。 */
+/** YoMuse Swiss Columns VI v1.0 双主题：暗房黑（默认）与瑞士白。 */
 const theme: VuetifyOptions['theme'] = {
-  defaultTheme: 'plain',
-  themes: { glass: getGlassThemePalette(), plain: getGlassThemePalette() },
+  defaultTheme: 'dark',
+  themes: {
+    dark: getYoMuseThemePalette('dark'),
+    light: getYoMuseThemePalette('light'),
+  },
 }
 
 export default theme

@@ -68,9 +68,9 @@ export default defineConfig(({ command, mode, isPreview }) => ({
           type: 'module',
         },
         manifest: {
-          'name': 'YoMovie',
-          'short_name': 'YoMovie',
-          'description': 'YoMovie - 轻量一体化影视自动化与网盘 STRM 中枢',
+          'name': 'YoMuse',
+          'short_name': 'YoMuse',
+          'description': 'YoMuse - 私人云端影视自动化与网盘 STRM 中枢',
           'start_url': './',
           'scope': './',
           'display': 'standalone',
@@ -116,8 +116,8 @@ export default defineConfig(({ command, mode, isPreview }) => ({
               'purpose': 'maskable',
             },
           ],
-          'theme_color': '#0E1116',
-          'background_color': '#0E1116',
+          'theme_color': '#0B0D11',
+          'background_color': '#0B0D11',
           'edge_side_panel': {
             'preferred_width': 320,
           },
@@ -125,7 +125,7 @@ export default defineConfig(({ command, mode, isPreview }) => ({
             'client_mode': 'navigate-existing',
           },
           'handle_links': 'preferred',
-          'id': 'yomovie-app',
+          'id': 'yomuse-app',
           'shortcuts': [
             {
               'name': '推荐',
@@ -173,19 +173,19 @@ export default defineConfig(({ command, mode, isPreview }) => ({
               'sizes': '512x512',
               'type': 'image/png',
               'form_factor': 'wide',
-              'label': 'YoMovie 主界面',
+              'label': 'YoMuse 主界面',
             },
             {
               'src': './android-chrome-192x192.png',
               'sizes': '192x192',
               'type': 'image/png',
               'form_factor': 'narrow',
-              'label': 'YoMovie 移动端',
+              'label': 'YoMuse 移动端',
             },
           ],
           'protocol_handlers': [
             {
-              'protocol': 'web+yomovie',
+              'protocol': 'web+yomuse',
               'url': './?handler=%s',
             },
           ],

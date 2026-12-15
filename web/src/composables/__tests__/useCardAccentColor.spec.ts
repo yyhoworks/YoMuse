@@ -25,13 +25,13 @@ describe('useCardAccentColor compatibility', () => {
   })
 
   it('keeps the composable fallback scoped to its caller', async () => {
-    mocks.getDominantColor.mockResolvedValue('#8D51F9')
-    const accent = useCardAccentColor('#8D51F9')
+    mocks.getDominantColor.mockResolvedValue('#38BDF8')
+    const accent = useCardAccentColor('#38BDF8')
     accent.imageRef.value = { $el: document.createElement('div') }
 
     await accent.updateAccentColor()
 
-    expect(accent.accentRgb.value).toBe('141, 81, 249')
-    expect(mocks.getDominantColor).toHaveBeenCalledWith(null, { fallback: '#8D51F9' })
+    expect(accent.accentRgb.value).toBe('56, 189, 248')
+    expect(mocks.getDominantColor).toHaveBeenCalledWith(null, { fallback: '#38BDF8' })
   })
 })

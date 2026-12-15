@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import ThemeLogoMark from '@/components/misc/ThemeLogoMark.vue'
+import BrandLogo from '@/components/brand/BrandLogo.vue'
 import NoDataFound from '@/components/states/NoDataFound.vue'
 
 const { t } = useI18n()
@@ -34,10 +34,7 @@ function goBack() {
 
     <section class="mp-error-page__shell">
       <RouterLink to="/" class="mp-error-page__brand" :aria-label="t('notFound.homeButton')">
-        <span class="mp-error-page__brand-badge">
-          <ThemeLogoMark class="mp-error-page__logo" decorative />
-        </span>
-        <span class="mp-error-page__brand-name">MoviePilot</span>
+        <BrandLogo :icon-size="26" :wordmark-height="13.5" :gap="9" decorative />
       </RouterLink>
 
       <div class="mp-error-page__card">
@@ -72,7 +69,7 @@ function goBack() {
         </NoDataFound>
       </div>
 
-      <p class="mp-error-page__footer">MoviePilot · {{ currentYear }}</p>
+      <p class="mp-error-page__footer">YoMuse · {{ currentYear }}</p>
     </section>
   </main>
 </template>

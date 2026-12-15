@@ -1,4 +1,5 @@
 import api from '@/api'
+import { getActivePinia } from 'pinia'
 
 /**
  * 主题与玻璃设置的服务端持久化通道。
@@ -40,6 +41,9 @@ export async function readRemoteUserConfig<T>(key: string): Promise<T | null> {
 /** 写入一个服务端用户配置值，失败时返回 false 而不是抛出。 */
 export async function writeRemoteUserConfig(key: string, value: unknown): Promise<boolean> {
   if (!isBrowser()) return false
+  const pinia = getActivePinia()
+  const authState = pinia?.state.value?.auth as { token?: string | null } | undefined
+  if (pinia && !authState?.token) return false
 
   try {
     await api.post<null>(`${USER_CONFIG_ENDPOINT}/${key}`, value)

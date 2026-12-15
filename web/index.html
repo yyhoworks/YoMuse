@@ -1,23 +1,24 @@
 <!doctype html>
 <html
   lang="zh-CN"
+  data-theme="dark"
   data-launch-loading="true"
   style="
     overflow: hidden;
     --safe-area-inset-bottom: env(safe-area-inset-bottom);
     --safe-area-inset-top: env(safe-area-inset-top);
-    --initial-loader-bg: #0d0e11;
-    --initial-loader-color: #8d51f9;
+    --initial-loader-bg: #0b0d11;
+    --initial-loader-color: #38bdf8;
     --initial-loader-height: 100svh;
     --initial-loader-width: 100vw;
     --initial-color-scheme: dark;
-    background: var(--initial-loader-bg, #0d0e11);
-    background-color: var(--initial-loader-bg, #0d0e11);
+    background: var(--initial-loader-bg, #0b0d11);
+    background-color: var(--initial-loader-bg, #0b0d11);
     color-scheme: dark;
   "
 >
   <head>
-    <title>YoMovie</title>
+    <title>YoMuse</title>
     <meta charset="UTF-8" />
     <!-- 核心viewport设置 - 针对PWA优化 -->
     <meta
@@ -29,9 +30,9 @@
     <meta name="format-detection" content="telephone=no, date=no, email=no, address=no" />
 
     <!-- 基础信息 -->
-    <meta name="description" content="YoMovie - 轻量一体化影视自动化与网盘 STRM 中枢" />
-    <meta name="author" content="YoMovie" />
-    <meta name="keywords" content="YoMovie,影视,媒体库,STRM,管理" />
+    <meta name="description" content="YoMuse - 私人云端影视自动化与网盘 STRM 中枢" />
+    <meta name="author" content="YoMuse" />
+    <meta name="keywords" content="YoMuse,影视,媒体库,STRM,302,管理" />
 
     <!-- 安全和隐私 -->
     <meta name="Robots" content="noindex,nofollow,noarchive" />
@@ -43,14 +44,14 @@
     <link rel="icon" type="image/png" href="/favicon-16x16.png" sizes="16x16" />
     <link rel="icon" type="image/png" href="/logo.png" sizes="512x512" />
     <link id="theme-favicon" rel="icon" type="image/svg+xml" href="/logo.svg" sizes="any" />
-    <link rel="mask-icon" href="/logo.svg" color="#8D51F9" />
+    <link rel="mask-icon" href="/logo.svg" color="#38BDF8" />
 
     <!-- Apple Touch 与 Windows 磁贴图标 -->
     <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" sizes="180x180" />
     <link rel="apple-touch-icon" href="/apple-touch-icon-167x167.png" sizes="167x167" />
     <link rel="apple-touch-icon" href="/apple-touch-icon-152x152.png" sizes="152x152" />
     <link rel="apple-touch-icon-precomposed" href="/apple-touch-icon-precomposed.png" />
-    <meta name="msapplication-TileColor" content="#07091F" />
+    <meta name="msapplication-TileColor" content="#0B0D11" />
     <meta name="msapplication-TileImage" content="/mstile-150x150.png" />
     <meta name="msapplication-config" content="/browserconfig.xml" />
     <!--
@@ -263,23 +264,23 @@
     <!-- iOS Safari 全屏模式 -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="MoviePilot" />
+    <meta name="apple-mobile-web-app-title" content="YoMuse" />
 
     <!-- Android Chrome PWA 优化 -->
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="mobile-web-app-title" content="MoviePilot" />
+    <meta name="mobile-web-app-title" content="YoMuse" />
 
     <!-- Microsoft Windows PWA -->
-    <meta name="msapplication-TileColor" content="#0E1116" />
+    <meta name="msapplication-TileColor" content="#0B0D11" />
     <meta name="msapplication-TileImage" content="/android-chrome-192x192.png" />
     <meta name="msapplication-config" content="none" />
     <meta name="msapplication-tap-highlight" content="no" />
-    <meta name="msapplication-navbutton-color" content="#0E1116" />
+    <meta name="msapplication-navbutton-color" content="#0B0D11" />
 
-    <!-- 主题色彩 - 适配深色和浅色模式 -->
-    <meta name="theme-color" content="#0E1116" media="(prefers-color-scheme: dark)" />
-    <meta name="theme-color" content="#F4F5FA" media="(prefers-color-scheme: light)" />
+    <!-- 主题色彩 - 适配暗房黑和瑞士白模式 -->
+    <meta name="theme-color" content="#0B0D11" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#F5F6F8" media="(prefers-color-scheme: light)" />
     <meta name="color-scheme" content="dark light" />
 
     <!-- 不锁定屏幕方向，平板和桌面 PWA 需要支持横屏布局。 -->
@@ -302,26 +303,19 @@
     <meta http-equiv="Pragma" content="no-cache" />
     <meta http-equiv="Expires" content="0" />
 
-    <!-- DNS预解析和预连接 -->
-    <link rel="dns-prefetch" href="//fonts.googleapis.com" />
-    <link rel="dns-prefetch" href="//cdn.jsdelivr.net" />
     <link rel="dns-prefetch" href="//image.tmdb.org" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin />
-    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
 
     <style>
       html,
       body {
-        background: var(--initial-loader-bg, #0e1116);
-        background-color: var(--initial-loader-bg, #0e1116);
+        background: var(--initial-loader-bg, #0b0d11);
+        background-color: var(--initial-loader-bg, #0b0d11);
         color-scheme: var(--initial-color-scheme, dark);
       }
 
-      /* Keep a theme-colored surface behind Vuetify while its CSS variables
-         are being restored after iOS suspends and resumes the WebView. */
       #app {
-        background: var(--initial-loader-bg, #0e1116);
-        background-color: var(--initial-loader-bg, #0e1116);
+        background: var(--initial-loader-bg, #0b0d11);
+        background-color: var(--initial-loader-bg, #0b0d11);
       }
 
       html[data-launch-loading='true'],
@@ -335,8 +329,8 @@
 
       html[data-launch-loading='true'] #app {
         min-block-size: var(--initial-loader-height, 100svh);
-        background: var(--initial-loader-bg, #0e1116);
-        background-color: var(--initial-loader-bg, #0e1116);
+        background: var(--initial-loader-bg, #0b0d11);
+        background-color: var(--initial-loader-bg, #0b0d11);
         -webkit-overflow-scrolling: touch;
         overscroll-behavior: contain;
       }
@@ -351,65 +345,23 @@
         position: fixed;
         inset: 0;
         z-index: 99999;
-        display: block;
+        display: flex;
+        align-items: center;
+        justify-content: center;
         overflow: hidden;
-        background: var(--initial-loader-bg, #0e1116);
-        background-color: var(--initial-loader-bg, #0e1116);
+        background: var(--initial-loader-bg, #0b0d11);
+        color: var(--initial-loader-ink, #f5f5f7);
       }
 
       .loading-shell {
-        box-sizing: border-box;
-        position: relative;
-        block-size: var(--initial-loader-height, 100svh);
-        inline-size: 100%;
-        min-block-size: var(--initial-loader-height, 100svh);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
         transition:
           opacity 0.18s ease-out,
           transform 0.18s ease-out;
-      }
-
-      .loading-main {
-        position: absolute;
-        /* Keep the brand mark in the physical screen center. The native
-           iOS launch image cannot distinguish devices that share a media
-           query but expose different safe-area insets at runtime. */
-        inset: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        min-block-size: 0;
-      }
-
-      .loading-logo {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        inline-size: min(160px, 36vw);
-        transform: translate3d(0, 0, 0);
-        will-change: transform;
-      }
-
-      .loading-logo img {
-        display: block;
-        block-size: auto;
-        inline-size: 100%;
-        /* The unthemed SVG is the critical first-frame fallback. */
-        opacity: 1;
-        transition: opacity 0.12s ease-out;
-      }
-
-      .loading-logo img[data-theme-ready='true'] {
-        opacity: 1;
-      }
-
-      .loading-footer {
-        position: absolute;
-        inset-inline: 24px;
-        inset-block-end: calc(env(safe-area-inset-bottom, 0px) + 48px);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        min-block-size: clamp(72px, 14vh, 120px);
       }
 
       .loading-complete .loading-shell,
@@ -418,82 +370,69 @@
         transform: translate3d(0, 6px, 0);
       }
 
-      .loading {
-        position: relative;
-        box-sizing: border-box;
-        border: 3px solid transparent;
-        border-radius: 50%;
-        block-size: 46px;
-        inline-size: 46px;
-        transition: opacity 0.6s ease;
-      }
-
-      .loading-complete .loading {
-        opacity: 0;
-      }
-
-      .loading .effect-1,
-      .loading .effect-2,
-      .loading .effect-3 {
-        position: absolute;
-        box-sizing: border-box;
-        border: 3px solid transparent;
-        border-radius: 50%;
-        block-size: 100%;
-        border-inline-start: 3px solid var(--initial-loader-color, #eee);
-        inline-size: 100%;
-      }
-
-      .loading .effect-1 {
-        animation: rotate 1s ease infinite;
-      }
-
-      .loading .effect-2 {
-        animation: rotate-opacity 1s ease infinite 0.1s;
-      }
-
-      .loading .effect-3 {
-        animation: rotate-opacity 1s ease infinite 0.2s;
-      }
-
-      .loading .effects {
-        transition: all 0.3s ease;
-      }
-
-      @keyframes rotate {
-        0% {
-          transform: rotate(0deg);
-        }
-
+      @keyframes ymSplashColWave {
+        0%,
         100% {
-          transform: rotate(1turn);
-        }
-      }
-
-      @keyframes rotate-opacity {
-        0% {
-          opacity: 0.1;
-          transform: rotate(0deg);
+          transform: scaleY(0.55);
+          opacity: 0.7;
         }
 
-        100% {
+        50% {
+          transform: scaleY(1);
           opacity: 1;
-          transform: rotate(1turn);
         }
+      }
+
+      @keyframes ymSplashDotPulse {
+        0%,
+        100% {
+          opacity: 0.45;
+          transform: scale(0.86);
+        }
+
+        50% {
+          opacity: 1;
+          transform: scale(1.12);
+        }
+      }
+
+      .ym-splash-bar {
+        transform-box: fill-box;
+        transform-origin: center bottom;
+        animation: ymSplashColWave 1.3s ease-in-out infinite;
+      }
+
+      .ym-splash-bar.b2 {
+        animation-delay: 0.16s;
+      }
+
+      .ym-splash-bar.b3 {
+        animation-delay: 0.32s;
+      }
+
+      .ym-splash-bar.b4 {
+        animation-delay: 0.48s;
+      }
+
+      .ym-splash-dot {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: ymSplashDotPulse 1.3s ease-in-out infinite;
       }
 
       @media (prefers-reduced-motion: reduce) {
-        .loading-shell,
-        .loading-logo img {
+        .loading-shell {
           transition-duration: 0.01ms;
         }
 
-        .loading .effects {
+        .ym-splash-bar,
+        .ym-splash-dot {
           animation: none;
+          opacity: 1;
+          transform: none;
         }
       }
 
-      /* 超时通知样式 */
       #loading-timeout {
         position: absolute;
         z-index: 2500;
@@ -501,40 +440,36 @@
         inset-block-end: calc(env(safe-area-inset-bottom, 0px) + 24px);
         inset-inline-start: 50%;
         transform: translateX(-50%);
-        background: rgba(0, 0, 0, 0.8);
-        color: #fff;
+        background: rgba(20, 24, 33, 0.92);
+        color: #f5f5f7;
         padding: 12px 24px;
-        border-radius: 12px;
-        font-size: 14px;
+        border-radius: 10px;
+        font-size: 13px;
         font-family: sans-serif;
         text-align: center;
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
         max-inline-size: calc(100% - 32px);
         white-space: normal;
-        backdrop-filter: blur(4px);
-        border: 1px solid rgba(255, 255, 255, 0.1);
+        border: 1px solid rgba(255, 255, 255, 0.12);
       }
 
       #timeout-btn {
-        color: var(--initial-loader-color, #8d51f9);
+        color: var(--initial-loader-color, #38bdf8);
         text-decoration: none;
-        font-weight: bold;
+        font-weight: 600;
         margin-inline-start: 8px;
-        border-bottom: 1px solid var(--initial-loader-color, #8d51f9);
+        border-bottom: 1px solid var(--initial-loader-color, #38bdf8);
       }
     </style>
 
     <script>
-      // 检测系统主题是否为深色模式
       function checkPrefersColorSchemeIsDark() {
         try {
           return window.matchMedia('(prefers-color-scheme: dark)').matches
         } catch (e) {
-          return false
+          return true
         }
       }
 
-      // 安全读取本地存储，隐私模式或存储不可用时返回空值。
       function getLocalStorageValue(key) {
         try {
           return localStorage.getItem(key)
@@ -543,7 +478,6 @@
         }
       }
 
-      // 安装态由系统提供原生启动屏，网页不再创建额外加载层；普通浏览器继续使用动态加载层。
       function hasActiveNativeLaunchScreen() {
         try {
           return (
@@ -562,280 +496,63 @@
       const hasNativeLaunchScreen = hasActiveNativeLaunchScreen()
       document.documentElement.dataset.nativeLaunchScreen = String(hasNativeLaunchScreen)
 
-      // 根据当前主题提前确定启动屏色彩，避免 iOS PWA 从原生启动图切到网页时露出默认白底。
-      // 首帧沿用与运行时相同的旧值迁移，玻璃主题默认跟随系统。
       function getSavedThemePreference() {
-        const stored = getLocalStorageValue('theme')
+        const stored = getLocalStorageValue('yomuse-theme') ?? getLocalStorageValue('theme')
         if (stored === 'light' || stored === 'default') return 'light'
-        if (stored === 'dark' || stored === 'purple' || stored === 'transparent') return 'dark'
-        return 'auto'
+        if (stored === 'auto') return 'auto'
+        return 'dark'
       }
 
-      // 明确选择优先于系统；跟随系统不使用可能过期的背景颜色缓存。
       function getLaunchColorScheme(preference) {
         return preference === 'auto' ? (checkPrefersColorSchemeIsDark() ? 'dark' : 'light') : preference
       }
 
-      // 批量同步匹配选择器的 meta 内容。
       function setMetaContent(selector, content) {
         document.querySelectorAll(selector).forEach(meta => {
           meta.setAttribute('content', content)
         })
       }
 
-      // 更新或创建浏览器主题色 meta 标签。
       function syncThemeColorMeta(themeColor) {
         const metas = document.querySelectorAll('meta[name="theme-color"]')
-
         if (metas.length) {
-          metas.forEach(meta => {
-            meta.setAttribute('content', themeColor)
-          })
-
+          metas.forEach(meta => meta.setAttribute('content', themeColor))
           return
         }
-
         const meta = document.createElement('meta')
         meta.name = 'theme-color'
         meta.content = themeColor
         document.head.appendChild(meta)
       }
 
-      let logoSvgSourcePromise
-      let pendingFaviconColor = '#8D51F9'
-      const themeLogoCacheKey = 'moviepilot-themed-logo-cache-v2'
-
-      const sourceLogoPalette = {
-        'rgb(141,81,249)': 'primary',
-        'rgb(165,118,255)': 'light',
-        'rgb(211,187,255)': 'highlight',
-        'rgb(116,50,223)': 'dark',
-        'rgb(110,38,217)': 'darker',
-        'rgb(104,0,197)': 'deep',
-        'rgb(91,0,197)': 'deepest',
-      }
-
-      const sourceLogoRgb = {
-        primary: [141, 81, 249],
-        light: [165, 118, 255],
-        highlight: [211, 187, 255],
-        dark: [116, 50, 223],
-        darker: [110, 38, 217],
-        deep: [104, 0, 197],
-        deepest: [91, 0, 197],
-      }
-
-      function clampLogoChannel(value, min = 0, max = 1) {
-        return Math.min(max, Math.max(min, value))
-      }
-
-      function logoRgbToHsl([red, green, blue]) {
-        const r = red / 255
-        const g = green / 255
-        const b = blue / 255
-        const max = Math.max(r, g, b)
-        const min = Math.min(r, g, b)
-        const delta = max - min
-        const l = (max + min) / 2
-
-        if (delta === 0) return { h: 0, l, s: 0 }
-
-        const s = delta / (1 - Math.abs(2 * l - 1))
-        let h = 0
-
-        if (max === r) h = ((g - b) / delta) % 6
-        else if (max === g) h = (b - r) / delta + 2
-        else h = (r - g) / delta + 4
-
-        return { h: (h * 60 + 360) % 360, l, s }
-      }
-
-      function logoHslToRgb({ h, l, s }) {
-        const chroma = (1 - Math.abs(2 * l - 1)) * s
-        const segment = h / 60
-        const secondary = chroma * (1 - Math.abs((segment % 2) - 1))
-        let channels
-
-        if (segment < 1) channels = [chroma, secondary, 0]
-        else if (segment < 2) channels = [secondary, chroma, 0]
-        else if (segment < 3) channels = [0, chroma, secondary]
-        else if (segment < 4) channels = [0, secondary, chroma]
-        else if (segment < 5) channels = [secondary, 0, chroma]
-        else channels = [chroma, 0, secondary]
-
-        const offset = l - chroma / 2
-        const rgb = channels.map(channel => Math.round((channel + offset) * 255))
-
-        return `rgb(${rgb.join(',')})`
-      }
-
-      function shiftLogoTone(color, hueOffset, lightnessOffset, saturationScale = 1) {
-        return logoHslToRgb({
-          h: (color.h + hueOffset + 360) % 360,
-          l: clampLogoChannel(color.l + lightnessOffset, 0.08, 0.92),
-          s: clampLogoChannel(color.s * saturationScale),
-        })
-      }
-
-      function createLaunchLogoPalette(primaryColor) {
-        const normalized = primaryColor.slice(1)
-        const rgb = [0, 2, 4].map(offset => Number.parseInt(normalized.slice(offset, offset + 2), 16))
-        const hsl = logoRgbToHsl(rgb)
-        const sourcePrimaryHsl = logoRgbToHsl(sourceLogoRgb.primary)
-        const lightDirection = hsl.l >= 0.78 ? -1 : 1
-        const darkDirection = hsl.l <= 0.22 ? 1 : -1
-
-        return Object.fromEntries(
-          Object.entries(sourceLogoRgb).map(([key, sourceRgb]) => {
-            if (key === 'primary') return [key, `rgb(${rgb.join(',')})`]
-
-            const sourceHsl = logoRgbToHsl(sourceRgb)
-            const hueOffset = sourceHsl.h - sourcePrimaryHsl.h
-            const sourceLightnessDelta = sourceHsl.l - sourcePrimaryHsl.l
-            const lightnessDelta =
-              Math.abs(sourceLightnessDelta) * (sourceLightnessDelta >= 0 ? lightDirection : darkDirection)
-            const saturationScale = sourcePrimaryHsl.s ? sourceHsl.s / sourcePrimaryHsl.s : 1
-
-            return [key, shiftLogoTone(hsl, hueOffset, lightnessDelta, saturationScale)]
-          }),
-        )
-      }
-
-      function createThemedLogoDataUrl(svgSource, primaryColor) {
-        const palette = createLaunchLogoPalette(primaryColor)
-        const themedSvg = Object.entries(sourceLogoPalette).reduce(
-          (svg, [sourceColor, paletteKey]) => svg.replaceAll(sourceColor, palette[paletteKey]),
-          svgSource,
-        )
-
-        return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(themedSvg)}`
-      }
-
-      function withLoadingLogo(callback) {
-        // 原生启动屏场景不创建网页 Logo 监听，避免动态层已移除后留下观察器。
-        if (document.documentElement.dataset.nativeLaunchScreen === 'true') return
-
-        const loadingLogo = document.querySelector('.loading-logo img')
-        if (loadingLogo) {
-          callback(loadingLogo)
-          return
-        }
-
-        if (document.readyState !== 'loading') return
-
-        const observer = new MutationObserver(() => {
-          const nextLoadingLogo = document.querySelector('.loading-logo img')
-          if (!nextLoadingLogo) return
-
-          observer.disconnect()
-          callback(nextLoadingLogo)
-        })
-        observer.observe(document.documentElement, { childList: true, subtree: true })
-      }
-
-      function applyThemedLogoUrl(themedLogoUrl) {
-        const faviconLink = document.querySelector('#theme-favicon')
-
-        faviconLink?.setAttribute('type', 'image/svg+xml')
-        faviconLink?.setAttribute('href', themedLogoUrl)
-
-        withLoadingLogo(loadingLogo => {
-          const revealLogo = () => loadingLogo.setAttribute('data-theme-ready', 'true')
-          loadingLogo.addEventListener('load', revealLogo, { once: true })
-          loadingLogo.setAttribute('src', themedLogoUrl)
-          if (loadingLogo.complete) revealLogo()
-        })
-      }
-
-      function revealOriginalLoadingLogo() {
-        withLoadingLogo(loadingLogo => loadingLogo.setAttribute('data-theme-ready', 'true'))
-      }
-
-      // 启动层和 Tab 图标共享原始矢量结构，主题切换只替换色阶，不破坏分面和透明高光。
-      function syncThemeFavicon(primaryColor) {
-        if (!/^#[0-9a-f]{6}$/i.test(primaryColor)) return
-
-        pendingFaviconColor = primaryColor
-
-        try {
-          const cachedLogo = JSON.parse(localStorage.getItem(themeLogoCacheKey) || 'null')
-          if (cachedLogo?.color === primaryColor && typeof cachedLogo.url === 'string')
-            applyThemedLogoUrl(cachedLogo.url)
-        } catch {
-          // 缓存异常不影响根据品牌源文件重新生成主题标识。
-        }
-
-        logoSvgSourcePromise ||= fetch(new URL('./logo.svg', document.baseURI).href).then(response => {
-          if (!response.ok) throw new Error(`Logo SVG request failed: ${response.status}`)
-          return response.text()
-        })
-
-        logoSvgSourcePromise
-          .then(svgSource => {
-            if (primaryColor !== pendingFaviconColor) return
-
-            const themedLogoUrl = createThemedLogoDataUrl(svgSource, primaryColor)
-            applyThemedLogoUrl(themedLogoUrl)
-
-            try {
-              localStorage.setItem(themeLogoCacheKey, JSON.stringify({ color: primaryColor, url: themedLogoUrl }))
-            } catch {
-              // 存储空间不可用时仍保留当前页面内的主题标识。
-            }
-          })
-          .catch(() => {
-            // 原始 SVG 始终保留为无网络或解析异常时的可见回退。
-            revealOriginalLoadingLogo()
-          })
-      }
-
-      window.addEventListener('moviepilot-theme-primary-color-change', event => {
-        syncThemeFavicon(event.detail?.color)
-      })
-
       function applyLaunchThemeChrome() {
         const themePreference = getSavedThemePreference()
-        let glassEnabled = false
-        try {
-          glassEnabled = JSON.parse(getLocalStorageValue('moviepilot-theme-customizer') || '{}').glassEnabled === true
-        } catch {
-          // 无效设置与应用默认值一致，保留普通材质。
-        }
-        const resolvedLaunchTheme = window.MoviePilotNative?.transportVersion === 1 || glassEnabled ? 'glass' : 'plain'
         const colorScheme = getLaunchColorScheme(themePreference)
-        const loaderColor = colorScheme === 'dark' ? '#0D0E11' : '#F2F2F7'
-        const primaryColor = getLocalStorageValue('materio-initial-loader-color') || '#8D51F9'
+        const loaderBg = colorScheme === 'dark' ? '#0B0D11' : '#F5F6F8'
+        const loaderInk = colorScheme === 'dark' ? '#F5F5F7' : '#111318'
+        const primaryColor = colorScheme === 'dark' ? '#38BDF8' : '#0284C7'
 
-        document.documentElement.setAttribute('data-glass-color-scheme', colorScheme)
-        document.documentElement.setAttribute('data-launch-theme', resolvedLaunchTheme)
-        document.documentElement.setAttribute('data-theme', resolvedLaunchTheme)
+        document.documentElement.setAttribute('data-theme', colorScheme)
+        document.documentElement.setAttribute('data-color-scheme', colorScheme)
         document.documentElement.setAttribute('data-theme-preference', themePreference)
-        document.documentElement.style.setProperty('--initial-loader-bg', loaderColor)
+        document.documentElement.style.setProperty('--initial-loader-bg', loaderBg)
+        document.documentElement.style.setProperty('--initial-loader-ink', loaderInk)
         document.documentElement.style.setProperty('--initial-loader-color', primaryColor)
         document.documentElement.style.setProperty('--initial-color-scheme', colorScheme)
-        document.documentElement.style.backgroundColor = loaderColor
+        document.documentElement.style.backgroundColor = loaderBg
         document.documentElement.style.colorScheme = colorScheme
 
         if (document.body) {
-          document.body.setAttribute('data-theme', resolvedLaunchTheme)
+          document.body.setAttribute('data-theme', colorScheme)
           document.body.setAttribute('data-theme-preference', themePreference)
-          document.body.style.backgroundColor = loaderColor
+          document.body.style.backgroundColor = loaderBg
           document.body.style.colorScheme = colorScheme
         }
 
         setMetaContent('meta[name="color-scheme"]', colorScheme === 'dark' ? 'dark light' : 'light dark')
-        syncThemeColorMeta(loaderColor)
-        syncThemeFavicon(primaryColor)
-
-        return {
-          background: loaderColor,
-          colorScheme,
-          resolvedLaunchTheme,
-          themePreference,
-        }
+        syncThemeColorMeta(loaderBg)
       }
 
-      // 在应用脚本接管前锁定一次启动层内容高度，避免 iOS 独立模式首次重算 viewport 时造成首帧跳动。
       function syncInitialViewport(force) {
         const viewport = window.visualViewport
         const nextHeight = Math.round(
@@ -846,20 +563,12 @@
           document.documentElement.style.getPropertyValue('--initial-loader-height') || '0',
           10,
         )
-
-        if (!nextHeight || !nextWidth) {
-          return
-        }
-
-        if (!force && currentHeight && Math.abs(nextHeight - currentHeight) < 120) {
-          return
-        }
-
+        if (!nextHeight || !nextWidth) return
+        if (!force && currentHeight && Math.abs(nextHeight - currentHeight) < 120) return
         document.documentElement.style.setProperty('--initial-loader-height', `${nextHeight}px`)
         document.documentElement.style.setProperty('--initial-loader-width', `${nextWidth}px`)
       }
 
-      // 应用主题色彩
       applyLaunchThemeChrome()
       syncInitialViewport(true)
       document.documentElement.dataset.launchStartedAt = String(performance.now())
@@ -984,23 +693,26 @@
   </head>
 
   <body style="margin: 0; overscroll-behavior: none; -webkit-overflow-scrolling: touch">
-    <div id="loading-bg" role="status" aria-label="正在加载 MoviePilot" aria-live="polite">
+    <div id="loading-bg" role="status" aria-label="正在加载 YoMuse" aria-live="polite">
       <div class="loading-shell">
-        <div class="loading-main">
-          <div class="loading-logo">
-            <!-- Logo -->
-            <img src="/logo.svg" alt="MoviePilot" width="160" height="160" />
-          </div>
-        </div>
-        <div class="loading-footer">
-          <div class="loading">
-            <div class="effect-1 effects"></div>
-            <div class="effect-2 effects"></div>
-            <div class="effect-3 effects"></div>
-          </div>
-        </div>
+        <svg viewBox="0 0 64 64" width="60" height="60" fill="none" aria-hidden="true">
+          <rect x="4" y="4" width="56" height="56" rx="15" fill="#111318" stroke="#ffffff" stroke-opacity="0.14" stroke-width="1.5" />
+          <rect class="ym-splash-bar b1" x="13.75" y="18" width="6.5" height="28" rx="3.25" fill="#f5f5f7" />
+          <rect class="ym-splash-bar b2" x="23.75" y="24" width="6.5" height="22" rx="3.25" fill="#94a3b8" />
+          <rect class="ym-splash-bar b3" x="33.75" y="24" width="6.5" height="22" rx="3.25" fill="#34d399" />
+          <rect class="ym-splash-bar b4" x="43.75" y="28" width="6.5" height="18" rx="3.25" fill="#38bdf8" />
+          <circle class="ym-splash-dot" cx="47" cy="20.5" r="3.4" fill="#38bdf8" />
+        </svg>
+        <svg viewBox="0 0 224 32" height="15" fill="none" aria-hidden="true" style="color: var(--initial-loader-ink, #f5f5f7)">
+          <path d="M2 2 H7.2 L14.2 14.4 L21.2 2 H26.4 L16.5 18.4 V30 H11.9 V18.4 Z" fill="currentColor" />
+          <circle cx="45.0" cy="16.0" r="12.15" stroke="currentColor" stroke-width="4.2" />
+          <path d="M73.5 30 V2 H78.0 L88.0 19.2 L98.0 2 H102.5 V30 H98.9 V8.6 L89.5 24.4 H86.5 L77.1 8.6 V30 Z" fill="currentColor" opacity="0.90" />
+          <path d="M117.2 2 V18.2 C117.2 24.3 121.0 28.35 127.0 28.35 C133.0 28.35 136.8 24.3 136.8 18.2 V2" stroke="currentColor" stroke-width="3.7" stroke-linecap="butt" opacity="0.90" />
+          <path d="M170.6 7.5 C169.0 4.7 166.2 3.65 162.4 3.65 C157.4 3.65 154.2 6.0 154.2 9.6 C154.2 13.2 157.8 14.5 162.8 15.6 C168.0 16.7 171.8 18.3 171.8 22.4 C171.8 26.4 168.0 28.4 162.6 28.4 C158.4 28.4 155.2 27.0 153.4 24.2" stroke="currentColor" stroke-width="3.7" stroke-linecap="butt" opacity="0.90" />
+          <path d="M206.8 3.85 H189.6 V28.15 H207.2 M189.6 15.7 H204.2" stroke="currentColor" stroke-width="3.7" stroke-linecap="butt" stroke-linejoin="miter" opacity="0.90" />
+          <rect x="215.6" y="24.6" width="5.4" height="5.4" rx="1.6" fill="#38bdf8" />
+        </svg>
       </div>
-      <!-- 超时提示 - 默认隐藏 -->
       <div id="loading-timeout"></div>
     </div>
     <div id="app"></div>

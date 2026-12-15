@@ -9,8 +9,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/yyhoworks/YoMovie/internal/httpx"
-	"github.com/yyhoworks/YoMovie/internal/store"
+	"github.com/yyhoworks/YoMuse/internal/httpx"
+	"github.com/yyhoworks/YoMuse/internal/store"
 )
 
 // MP3Snapshot represents a read-only exported JSON snapshot from MoviePilot V3 PostgreSQL.

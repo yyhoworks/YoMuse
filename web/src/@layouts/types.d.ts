@@ -120,8 +120,11 @@ export interface NavLink extends NavLinkProps, Partial<AclProperties> {
   full_title?: string
   icon?: unknown
   iconColor?: NavMenuIconColor
+  badge?: number
+  badgeTone?: 'primary' | 'danger' | 'warning' | 'muted'
   badgeContent?: string
   badgeClass?: string
+  matchPrefixes?: string[]
   disable?: boolean
   permission?: UserPermissionKey
   feature?: UserPermissionFeatureKey

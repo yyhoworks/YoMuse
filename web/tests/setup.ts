@@ -13,6 +13,35 @@ declare global {
 
 globalThis.createDataApiMock = buildDataApiMock
 
+function createMemoryStorage(): Storage {
+  const store = new Map<string, string>()
+  return {
+    get length() {
+      return store.size
+    },
+    clear: () => store.clear(),
+    getItem: key => (store.has(key) ? store.get(key)! : null),
+    key: index => Array.from(store.keys())[index] ?? null,
+    removeItem: key => {
+      store.delete(key)
+    },
+    setItem: (key, value) => {
+      store.set(String(key), String(value))
+    },
+  }
+}
+
+for (const name of ['localStorage', 'sessionStorage'] as const) {
+  const existing = (globalThis as Record<string, unknown>)[name] as Partial<Storage> | undefined
+  if (!existing || typeof existing.clear !== 'function') {
+    const polyfill = createMemoryStorage()
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value: polyfill })
+    if (typeof window !== 'undefined') {
+      Object.defineProperty(window, name, { configurable: true, writable: true, value: polyfill })
+    }
+  }
+}
+
 class ResizeObserverStub implements ResizeObserver {
   disconnect() {}
   observe() {}
@@ -68,8 +97,8 @@ afterEach(() => {
   abortAllRequests()
   invalidateSharedData()
   server.resetHandlers()
-  localStorage.clear()
-  sessionStorage.clear()
+  localStorage?.clear()
+  sessionStorage?.clear()
   vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()

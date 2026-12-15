@@ -1,0 +1,148 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release:
+    if: github.repository_visibility == 'public'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Resolve release version
+        id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Rust toolchain (wasm32-wasip1)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip1
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/mp-core-wasm
+
+      - name: Build mp_core_wasm.wasm
+        run: |
+          cargo build --manifest-path rust/mp-core-wasm/Cargo.toml --release --target wasm32-wasip1
+          mkdir -p dist
+          cp rust/mp-core-wasm/target/wasm32-wasip1/release/mp_core_wasm.wasm dist/mp_core_wasm.wasm
+
+      - name: Setup Node.js and build frontend
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build web SPA
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Run Go verification before packaging
+        run: |
+          go vet ./...
+          go test ./... -count=1
+
+      - name: Cross-compile Go binaries and package release archives
+        env:
+          TAG: ${{ steps.ver.outputs.tag }}
+          VER: ${{ steps.ver.outputs.version }}
+        run: |
+          mkdir -p release
+          build_target() {
+            local goos="$1"
+            local goarch="$2"
+            local ext="$3"
+            local bin="dist/yomuse-${goos}-${goarch}${ext}"
+            CGO_ENABLED=0 GOOS="${goos}" GOARCH="${goarch}" \
+              go build -trimpath -ldflags="-s -w -X main.Version=${VER}" \
+              -o "${bin}" ./cmd/yomuse
+
+            local stage="release/stage-${goos}-${goarch}"
+            rm -rf "${stage}"
+            mkdir -p "${stage}/dist" "${stage}/web"
+            cp "${bin}" "${stage}/yomuse${ext}"
+            cp dist/mp_core_wasm.wasm "${stage}/dist/mp_core_wasm.wasm"
+            cp -r web/dist "${stage}/web/dist"
+            cp LICENSE README.md docker-compose.example.yml "${stage}/"
+
+            if [ "${goos}" = "windows" ]; then
+              (cd "${stage}" && zip -rq "../yomuse-${TAG}-${goos}-${goarch}.zip" .)
+            else
+              tar -C "${stage}" -czf "release/yomuse-${TAG}-${goos}-${goarch}.tar.gz" .
+            fi
+            rm -rf "${stage}"
+          }
+
+          build_target linux amd64 ""
+          build_target linux arm64 ""
+          build_target darwin arm64 ""
+          build_target windows amd64 ".exe"
+
+          (cd release && sha256sum yomuse-* > SHA256SUMS.txt)
+          ls -lh release/
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: YoMuse ${{ steps.ver.outputs.tag }}
+          generate_release_notes: true
+          files: |
+            release/yomuse-*
+            release/SHA256SUMS.txt
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push multi-arch Docker image to GHCR
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/yomuse:${{ steps.ver.outputs.tag }}
+            ghcr.io/${{ github.repository_owner }}/yomuse:latest

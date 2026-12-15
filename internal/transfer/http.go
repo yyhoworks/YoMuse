@@ -1,0 +1,147 @@
+package transfer
+
+import (
+	"encoding/json"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/yyhoworks/YoMuse/internal/httpx"
+)
+
+// RegisterRoutes mounts /api/v1/history/transfer and /api/v1/transfer/* routes.
+func (s *Service) RegisterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/history/transfer", s.handleListHistory)
+	mux.HandleFunc("DELETE /api/v1/history/transfer", s.handleDeleteHistory)
+	mux.HandleFunc("POST /api/v1/transfer/manual", s.handleManual)
+	mux.HandleFunc("GET /api/v1/transfer/queue/page", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, map[string]any{"list": []any{}, "total": 0})
+	})
+}
+
+func (s *Service) handleListHistory(w http.ResponseWriter, r *http.Request) {
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	if page <= 0 {
+		page = 1
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("count"))
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	title := strings.TrimSpace(r.URL.Query().Get("title"))
+	statusParam := strings.TrimSpace(r.URL.Query().Get("status"))
+
+	where := []string{"1=1"}
+	args := []any{}
+	if title != "" {
+		where = append(where, "(title LIKE ? OR src_path LIKE ? OR dest_path LIKE ?)")
+		pat := "%" + title + "%"
+		args = append(args, pat, pat, pat)
+	}
+	if statusParam == "true" || statusParam == "1" {
+		where = append(where, "status = 1")
+	} else if statusParam == "false" || statusParam == "0" {
+		where = append(where, "status = 0")
+	}
+	whereSQL := strings.Join(where, " AND ")
+
+	var total int
+	_ = s.store.DB().QueryRowContext(r.Context(), "SELECT COUNT(*) FROM transfer_history WHERE "+whereSQL, args...).Scan(&total)
+
+	queryArgs := append(append([]any{}, args...), limit, (page-1)*limit)
+	rows, err := s.store.DB().QueryContext(r.Context(), `
+		SELECT id, src_path, dest_path, mode, media_type, title, year, tmdb_id, season, episode, status, errmsg, created_at
+		FROM transfer_history WHERE `+whereSQL+` ORDER BY id DESC LIMIT ? OFFSET ?
+	`, queryArgs...)
+	if err != nil {
+		httpx.OK(w, map[string]any{"list": []any{}, "total": 0})
+		return
+	}
+	defer rows.Close()
+	list := []map[string]any{}
+	for rows.Next() {
+		var id, tmdb, season, ep, status int
+		var src, dest, mode, mt, t, year, errmsg, created string
+		if rows.Scan(&id, &src, &dest, &mode, &mt, &t, &year, &tmdb, &season, &ep, &status, &errmsg, &created) == nil {
+			list = append(list, map[string]any{
+				"id": id, "src": src, "dest": dest, "mode": mode, "type": mt,
+				"title": t, "year": year, "tmdbid": tmdb, "seasons": season,
+				"episodes": ep, "status": status == 1, "errmsg": errmsg, "date": created,
+			})
+		}
+	}
+	httpx.OK(w, map[string]any{"list": list, "total": total})
+}
+
+func (s *Service) handleDeleteHistory(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ID         int  `json:"id"`
+		DeleteSrc  bool `json:"deletesrc"`
+		DeleteDest bool `json:"deletedest"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.ID <= 0 {
+		body.ID, _ = strconv.Atoi(r.URL.Query().Get("id"))
+	}
+	if strings.EqualFold(r.URL.Query().Get("deletesrc"), "true") {
+		body.DeleteSrc = true
+	}
+	if strings.EqualFold(r.URL.Query().Get("deletedest"), "true") {
+		body.DeleteDest = true
+	}
+	if body.ID <= 0 {
+		httpx.Fail(w, http.StatusBadRequest, "缺少历史记录 ID")
+		return
+	}
+	var src, dest string
+	_ = s.store.DB().QueryRowContext(r.Context(), `SELECT src_path, dest_path FROM transfer_history WHERE id = ?`, body.ID).Scan(&src, &dest)
+	if body.DeleteDest && dest != "" {
+		if err := os.Remove(dest); err != nil && !os.IsNotExist(err) {
+			httpx.Fail(w, http.StatusInternalServerError, "删除目标文件失败: "+err.Error())
+			return
+		}
+	}
+	if body.DeleteSrc && src != "" {
+		if err := os.Remove(src); err != nil && !os.IsNotExist(err) {
+			httpx.Fail(w, http.StatusInternalServerError, "删除源文件失败: "+err.Error())
+			return
+		}
+	}
+	if _, err := s.store.DB().ExecContext(r.Context(), `DELETE FROM transfer_history WHERE id = ?`, body.ID); err != nil {
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httpx.OK(w, map[string]any{"deleted": true, "id": body.ID})
+}
+
+func (s *Service) handleManual(w http.ResponseWriter, r *http.Request) {
+	var raw struct {
+		ManualRequest
+		TargetPath   string `json:"target_path"`
+		TransferType string `json:"transfer_type"`
+		FileItem     *struct {
+			Path string `json:"path"`
+		} `json:"fileitem"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, "无效的手动整理参数")
+		return
+	}
+	req := raw.ManualRequest
+	if req.SrcPath == "" && raw.FileItem != nil {
+		req.SrcPath = raw.FileItem.Path
+	}
+	if req.DestRoot == "" && raw.TargetPath != "" {
+		req.DestRoot = raw.TargetPath
+	}
+	if req.Mode == "" && raw.TransferType != "" {
+		req.Mode = raw.TransferType
+	}
+	res, err := s.Organize(r.Context(), req)
+	if err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httpx.OKMessage(w, "整理完成", res)
+}

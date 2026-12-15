@@ -109,13 +109,17 @@ describe('auth store', () => {
     expect(fetch).not.toHaveBeenCalled()
     authStore.logout()
 
-    expect(fetch).toHaveBeenCalledOnce()
-    expect(fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer after-restart')
-    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
+    const revokeCall = fetch.mock.calls.find(call => String(call[0]) !== '/api/v1/login/logout')
+    const logoutCall = fetch.mock.calls.find(call => String(call[0]) === '/api/v1/login/logout')
+    expect(revokeCall).toBeDefined()
+    expect(revokeCall?.[1].headers.Authorization).toBe('Bearer after-restart')
+    expect(JSON.parse(revokeCall?.[1].body)).toEqual({
       action: 'unregister',
       installation: 'installation-0001',
       origin: location.origin,
     })
+    expect(logoutCall).toBeDefined()
+    expect(logoutCall?.[1]).toMatchObject({ method: 'POST', credentials: 'same-origin' })
     expect(authStore.token).toBeNull()
   })
 
@@ -169,7 +173,12 @@ describe('auth store', () => {
       await flushPromises()
       expect(unsubscribe).toHaveBeenCalledOnce()
       expect(warning).toHaveBeenCalledOnce()
-      expect(fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer old-token')
+      const pushRevokeCall = fetch.mock.calls.find(call => String(call[0]) !== '/api/v1/login/logout')
+      expect(pushRevokeCall?.[1].headers.Authorization).toBe('Bearer old-token')
+      expect(fetch).toHaveBeenCalledWith(
+        '/api/v1/login/logout',
+        expect.objectContaining({ method: 'POST', credentials: 'same-origin' }),
+      )
     } finally {
       window.removeEventListener(BROWSER_PUSH_REVOKE_WARNING_EVENT, warning)
     }

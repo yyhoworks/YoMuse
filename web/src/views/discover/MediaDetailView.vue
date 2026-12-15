@@ -335,10 +335,7 @@ let seasonNotExistsRequestId = 0
 let episodeExistsRequestId = 0
 let seasonEpisodesRequestGeneration = 0
 
-// 计算主题是否为玻璃
-const isGlassTheme = computed(() => {
-  return theme.name.value === 'glass'
-})
+const isGlassTheme = computed(() => false)
 
 // 打开站点选择弹窗，并把站点选择结果交回详情页执行搜索。
 function openSearchSiteDialog() {

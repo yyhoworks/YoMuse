@@ -6,9 +6,9 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/yyhoworks/YoMovie/internal/httpx"
-	"github.com/yyhoworks/YoMovie/internal/store"
-	"github.com/yyhoworks/YoMovie/internal/system"
+	"github.com/yyhoworks/YoMuse/internal/httpx"
+	"github.com/yyhoworks/YoMuse/internal/store"
+	"github.com/yyhoworks/YoMuse/internal/system"
 )
 
 // DownloaderStats captures live download client throughput for the Speed dashboard card.
@@ -53,17 +53,21 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 
 func (s *Service) handleStatistic(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	var movieCnt, tvCnt, epCnt int
+	var movieCnt, tvCnt, epCnt, activeSubCnt, failedTransferCnt int
 	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM transfer_history WHERE status = 1 AND media_type = '电影'`).Scan(&movieCnt)
 	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(DISTINCT tmdb_id) FROM transfer_history WHERE status = 1 AND media_type = '电视剧'`).Scan(&tvCnt)
 	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM transfer_history WHERE status = 1 AND media_type = '电视剧'`).Scan(&epCnt)
+	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM subscriptions WHERE state = 'R'`).Scan(&activeSubCnt)
+	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM transfer_history WHERE status = 0`).Scan(&failedTransferCnt)
 	strmCnt, _ := s.store.CountCloudMedia(ctx)
 	httpx.OK(w, map[string]any{
-		"movie_count":   movieCnt,
-		"tv_count":      tvCnt,
-		"episode_count": epCnt,
-		"user_count":    1,
-		"strm_count":    strmCnt,
+		"movie_count":           movieCnt,
+		"tv_count":              tvCnt,
+		"episode_count":         epCnt,
+		"user_count":            1,
+		"strm_count":            strmCnt,
+		"active_subscribe_count": activeSubCnt,
+		"failed_transfer_count": failedTransferCnt,
 	})
 }
 
@@ -126,7 +130,7 @@ func (s *Service) handleProcesses(w http.ResponseWriter, _ *http.Request) {
 	httpx.OK(w, []map[string]any{
 		{
 			"pid":         1,
-			"name":        "yomovie",
+			"name":        "yomuse",
 			"create_time": s.startedAt.Unix(),
 			"run_time":    int64(time.Since(s.startedAt).Seconds()),
 			"memory":      float64(m.Alloc) / (1024 * 1024),

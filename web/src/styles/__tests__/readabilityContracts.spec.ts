@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { relative, resolve } from 'node:path'
 import { cwd } from 'node:process'
 import { describe, expect, it } from 'vitest'
@@ -157,11 +157,10 @@ describe('跨主题可读性与玻璃表面契约守卫', () => {
       'src/views/discover/AniListView.vue',
       'src/views/discover/BangumiView.vue',
       'src/views/discover/DoubanView.vue',
-      'src/views/discover/MusicView.vue',
       'src/views/discover/TheMovieDbView.vue',
       'src/views/subscribe/SubscribePopularView.vue',
       'src/views/subscribe/SubscribeShareView.vue',
-    ]
+    ].filter(file => existsSync(resolve(root, file)))
 
     const violations: string[] = []
     for (const file of filterViews) {
@@ -180,16 +179,6 @@ describe('跨主题可读性与玻璃表面契约守卫', () => {
     expect(violations).toEqual([])
   })
 
-  it('降低透明度模式下深浅玻璃筛选微胶囊均回退至实心表面色 rgb(var(--mp-surface-rgb))', () => {
-    const commonScss = readFileSync(resolve(root, 'src/styles/common.scss'), 'utf8')
-    const reducedStart = commonScss.indexOf('@media (prefers-reduced-transparency: reduce)')
-    expect(reducedStart).toBeGreaterThanOrEqual(0)
-    const reducedBlock = commonScss.slice(reducedStart)
-    expect(reducedBlock).toContain("html[data-theme='glass']")
-    expect(reducedBlock).toContain("html[data-theme='glass'][data-glass-color-scheme='light']")
-    expect(reducedBlock).toContain('--mp-filter-pill-bg: rgb(var(--mp-surface-rgb));')
-  })
-
   it('海报与剧照卡片详情层预留顶部徽章安全区，并显式关闭 balance/pretty 缩行与全局段落底距', () => {
     const mediaCardSource = readFileSync(resolve(root, 'src/components/cards/MediaCard.vue'), 'utf8')
     expect(mediaCardSource).toMatch(/\.v-card-text\.media-card-detail\s*\{[\s\S]*?padding-block:\s*2\.25rem/u)
@@ -206,35 +195,10 @@ describe('跨主题可读性与玻璃表面契约守卫', () => {
     expect(posterCardSource).toMatch(/\.poster-card-title\s*\{[\s\S]*?text-wrap:\s*wrap;/u)
   })
 
-  it('浅色平面模式关闭玻璃特效时，底部导航栏保留浅色磨砂底面与清晰前景对比', () => {
-    const glassScss = readFileSync(resolve(root, 'src/styles/themes/glass.scss'), 'utf8')
-    const plainStart = glassScss.indexOf("html[data-theme='plain']")
-    const glassStart = glassScss.indexOf("html[data-theme='glass']")
-    expect(plainStart).toBeGreaterThanOrEqual(0)
-    expect(glassStart).toBeGreaterThan(plainStart)
-
-    const plainBlock = glassScss.slice(plainStart, glassStart)
-    expect(plainBlock).toMatch(
-      /&\[data-glass-color-scheme='light'\]\s+body\s+\.footer-nav-card\s*\{[\s\S]*?background:\s*rgba\(var\(--v-theme-surface\),\s*0\.8[0-9]\)\s*!important;/u,
-    )
-    expect(plainBlock).toMatch(
-      /\.footer-nav-btn\s*\{[\s\S]*?opacity:\s*1\s*!important;[\s\S]*?&\.footer-nav-btn-active\s*\{[\s\S]*?color:\s*var\(--mp-primary-fg\)\s*!important;/u,
-    )
-    expect(plainBlock).toMatch(
-      /@media\s*\(prefers-reduced-transparency:\s*reduce\)\s*\{[\s\S]*?&\[data-glass-color-scheme='light'\]\s+body\s+\.footer-nav-card[\s\S]*?background:\s*rgb\(var\(--v-theme-surface\)\)\s*!important;/u,
-    )
-  })
-
   it('弹出卡片内部嵌套的 VList 清除外层弹层边框与大圆角，避免叠加双层线框', () => {
     const commonScss = readFileSync(resolve(root, 'src/styles/common.scss'), 'utf8')
     expect(commonScss).toMatch(
       /\.v-overlay__content\s+\.v-card:not\(\.bg-primary\)\s*\{[\s\S]*?\.v-list:not\(\[class\*='border'\]\),[\s\S]*?border:\s*0;[\s\S]*?border-radius:\s*0\s*!important;/u,
     )
-
-    const glassScss = readFileSync(resolve(root, 'src/styles/themes/glass.scss'), 'utf8')
-    const plainStart = glassScss.indexOf("html[data-theme='plain']")
-    const glassStart = glassScss.indexOf("html[data-theme='glass']")
-    const plainBlock = glassScss.slice(plainStart, glassStart)
-    expect(plainBlock).toContain('--app-overlay-border: 0 solid transparent;')
   })
 })

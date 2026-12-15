@@ -11,14 +11,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yyhoworks/YoMovie/internal/store"
+	"github.com/yyhoworks/YoMuse/internal/store"
 )
 
 func TestAuthLoginMiddlewareAndUserConfig(t *testing.T) {
-	t.Setenv("YOMOVIE_ADMIN_USER", "demo_user")
-	t.Setenv("YOMOVIE_ADMIN_PASSWORD", "demo-pass-123")
+	t.Setenv("YOMUSE_ADMIN_USER", "demo_user")
+	t.Setenv("YOMUSE_ADMIN_PASSWORD", "demo-pass-123")
 	ctx := context.Background()
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "yomovie.db"))
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "yomuse.db"))
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -71,5 +71,21 @@ func TestAuthLoginMiddlewareAndUserConfig(t *testing.T) {
 	handler.ServeHTTP(rec, getReq)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"storage"`) {
 		t.Fatalf("get user config failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Logout clears yomuse_token HttpOnly cookie (MaxAge < 0) even without Authorization header.
+	logoutRec := httptest.NewRecorder()
+	handler.ServeHTTP(logoutRec, httptest.NewRequest(http.MethodPost, "/api/v1/login/logout", nil))
+	if logoutRec.Code != http.StatusOK {
+		t.Fatalf("logout failed: %d %s", logoutRec.Code, logoutRec.Body.String())
+	}
+	cleared := false
+	for _, c := range logoutRec.Result().Cookies() {
+		if c.Name == "yomuse_token" && c.MaxAge < 0 && c.Value == "" && c.HttpOnly {
+			cleared = true
+		}
+	}
+	if !cleared {
+		t.Fatalf("expected expired HttpOnly yomuse_token cookie on logout, got %+v", logoutRec.Result().Cookies())
 	}
 }

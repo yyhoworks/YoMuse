@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yyhoworks/YoMovie/internal/store"
+	"github.com/yyhoworks/YoMuse/internal/store"
 )
 
 // LLMResult is the structured JSON payload returned by single-shot OpenAI-compatible fallback.

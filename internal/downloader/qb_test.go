@@ -9,15 +9,15 @@ import (
 
 func TestEvaluateAutoCleanSafetyGuards(t *testing.T) {
 	torrents := []Torrent{
-		{Hash: "h-downloading", Progress: 0.5, State: "downloading", Tags: "YoMovie", SeedingTime: 999999, Ratio: 5},
-		{Hash: "h-paused-v4", Progress: 1.0, State: "pausedUP", Tags: "YoMovie", SeedingTime: 999999, Ratio: 5},
-		{Hash: "h-stopped-v5", Progress: 1.0, State: "stoppedUP", Tags: "YoMovie", SeedingTime: 999999, Ratio: 5},
+		{Hash: "h-downloading", Progress: 0.5, State: "downloading", Tags: "YoMuse", SeedingTime: 999999, Ratio: 5},
+		{Hash: "h-paused-v4", Progress: 1.0, State: "pausedUP", Tags: "YoMuse", SeedingTime: 999999, Ratio: 5},
+		{Hash: "h-stopped-v5", Progress: 1.0, State: "stoppedUP", Tags: "YoMuse", SeedingTime: 999999, Ratio: 5},
 		{Hash: "h-non-mp", Progress: 1.0, State: "stalledUP", Tags: "manual", SeedingTime: 999999, Ratio: 5},
-		{Hash: "h-excluded", Progress: 1.0, State: "stalledUP", Tags: "YoMovie,keep", SeedingTime: 999999, Ratio: 5},
-		{Hash: "h-hr-hours", Progress: 1.0, State: "stalledUP", Tags: "YoMovie,DemoPT-A", SeedingTime: 24 * 3600, Ratio: 5},
-		{Hash: "h-hr-ratio", Progress: 1.0, State: "stalledUP", Tags: "YoMovie,DemoPT-B", SeedingTime: 100 * 3600, Ratio: 0.5},
-		{Hash: "h-ok-1", Progress: 1.0, State: "stalledUP", Tags: "YoMovie,DemoPT-A", SeedingTime: 100 * 3600, Ratio: 2.0},
-		{Hash: "h-ok-2", Progress: 1.0, State: "stalledUP", Tags: "MoviePilot", SeedingTime: 100 * 3600, Ratio: 2.0},
+		{Hash: "h-excluded", Progress: 1.0, State: "stalledUP", Tags: "YoMuse,keep", SeedingTime: 999999, Ratio: 5},
+		{Hash: "h-hr-hours", Progress: 1.0, State: "stalledUP", Tags: "YoMuse,DemoPT-A", SeedingTime: 24 * 3600, Ratio: 5},
+		{Hash: "h-hr-ratio", Progress: 1.0, State: "stalledUP", Tags: "YoMuse,DemoPT-B", SeedingTime: 100 * 3600, Ratio: 0.5},
+		{Hash: "h-ok-1", Progress: 1.0, State: "stalledUP", Tags: "YoMuse,DemoPT-A", SeedingTime: 100 * 3600, Ratio: 2.0},
+		{Hash: "h-ok-2", Progress: 1.0, State: "stalledUP", Tags: "YoMovie", SeedingTime: 100 * 3600, Ratio: 2.0},
 	}
 	siteRules := map[string]SiteHRRule{
 		"DemoPT-A": {HRHours: 72},

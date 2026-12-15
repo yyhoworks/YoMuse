@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yyhoworks/YoMovie/internal/httpx"
-	"github.com/yyhoworks/YoMovie/internal/store"
+	"github.com/yyhoworks/YoMuse/internal/httpx"
+	"github.com/yyhoworks/YoMuse/internal/store"
 )
 
 // FlexID unmarshals both JSON numbers (e.g. MP3 frontend id: 0) and strings into a canonical string ID.

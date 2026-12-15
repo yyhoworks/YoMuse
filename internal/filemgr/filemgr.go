@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/yyhoworks/YoMovie/internal/cloudstrm"
-	"github.com/yyhoworks/YoMovie/internal/httpx"
-	"github.com/yyhoworks/YoMovie/internal/store"
+	"github.com/yyhoworks/YoMuse/internal/cloudstrm"
+	"github.com/yyhoworks/YoMuse/internal/httpx"
+	"github.com/yyhoworks/YoMuse/internal/store"
 )
 
 // FileItem matches MoviePilot-Frontend's FileManager item contract for both local and cloud storage.
@@ -38,6 +38,10 @@ func New(st *store.Store, cloud *cloudstrm.Service) *Service {
 
 func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/storage/options", s.handleOptions)
+	mux.HandleFunc("GET /api/v1/storage/catalog", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, []any{})
+	})
+	mux.HandleFunc("GET /api/v1/storage/directories", s.handleListDirectories)
 	mux.HandleFunc("GET /api/v1/download/paths", s.handleDownloadPaths)
 	mux.HandleFunc("POST /api/v1/storage/list", s.handleList)
 	mux.HandleFunc("POST /api/v1/storage/mkdir", s.handleMkdir)
@@ -75,6 +79,44 @@ func (s *Service) handleOptions(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	httpx.OK(w, opts)
+}
+
+func (s *Service) handleListDirectories(w http.ResponseWriter, r *http.Request) {
+	out := []map[string]any{}
+	if s.store != nil {
+		if raw, ok, _ := s.store.GetSetting(r.Context(), "Directories"); ok && strings.TrimSpace(raw) != "" {
+			var parsed []map[string]any
+			if json.Unmarshal([]byte(raw), &parsed) == nil {
+				out = parsed
+			}
+		}
+		if len(out) == 0 {
+			if rows, err := s.store.DB().QueryContext(r.Context(), `
+				SELECT name, media_type, src_path, dest_path, transfer_mode, write_nfo, notify
+				FROM directories WHERE enabled = 1 ORDER BY name ASC
+			`); err == nil {
+				defer rows.Close()
+				for i := 1; rows.Next(); i++ {
+					var name, mt, src, dst, mode string
+					var nfo, not int
+					if rows.Scan(&name, &mt, &src, &dst, &mode, &nfo, &not) == nil {
+						out = append(out, map[string]any{
+							"name":          name,
+							"priority":      i,
+							"storage":       "local",
+							"download_path": src,
+							"library_path":  dst,
+							"media_type":    mt,
+							"transfer_type": mode,
+							"scraping":      nfo == 1,
+							"notify":        not == 1,
+						})
+					}
+				}
+			}
+		}
+	}
+	httpx.OK(w, out)
 }
 
 func (s *Service) handleDownloadPaths(w http.ResponseWriter, r *http.Request) {

@@ -65,13 +65,20 @@ export const useAuthStore = defineStore('auth', {
       clearCachedMediaSubscribeStatuses()
       usePluginSidebarNavStore().reset()
     },
-    /** 用户主动退出时先撤销本机及配对网页通知，再清理当前登录会话。 */
+    /** 用户主动退出时先撤销本机及配对网页通知、清除服务端认证 Cookie，再清理当前登录会话。 */
     logout() {
       // 撤销需要当前认证；重启和认证失效只调用 resetSession，不能借此解绑设备。
       revokeNativeNotificationBinding(this.token)
       void revokeBrowserPushBinding(this.token, String(useUserStore().userID)).then(confirmed => {
         if (!confirmed) window.dispatchEvent(new Event(BROWSER_PUSH_REVOKE_WARNING_EVENT))
       })
+      if (typeof fetch === 'function') {
+        void fetch('/api/v1/login/logout', {
+          method: 'POST',
+          credentials: 'same-origin',
+          keepalive: true,
+        }).catch(() => {})
+      }
       this.resetSession()
     },
   },

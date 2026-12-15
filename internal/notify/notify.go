@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yyhoworks/YoMovie/internal/store"
+	"github.com/yyhoworks/YoMuse/internal/store"
 )
 
-// Event represents one YoMovie domain notification or external webhook event (e.g. MediaCoverGenerator).
+// Event represents one YoMuse domain notification or external webhook event (e.g. MediaCoverGenerator).
 type Event struct {
 	Type    string         `json:"type"`
 	Title   string         `json:"title"`

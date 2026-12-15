@@ -15,7 +15,7 @@
 // 合并两个文件中的@forward配置
 @forward "@layouts/styles/variables" with (
   // 来自_variables.scss的配置
-  $layout-vertical-nav-collapsed-width: 68px !default,
+  $layout-vertical-nav-collapsed-width: 4.5rem !default,
   
   // 来自template/_variables.scss的配置
   $layout-vertical-nav-z-index: 1004,

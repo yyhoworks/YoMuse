@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import ThemeLogoMark from '@/components/misc/ThemeLogoMark.vue'
+import BrandLogo from '@/components/brand/BrandLogo.vue'
+import SwissPulseLoader from '@/components/brand/SwissPulseLoader.vue'
 import router from '@/router'
 import { getInitializationState } from '@/utils/initialization'
 import { useTheme } from 'vuetify'
@@ -45,7 +46,7 @@ onBeforeUnmount(() => {
       <VCard class="service-status-card" elevation="0">
         <div class="service-status-card__topline" aria-hidden="true" />
         <div class="service-status-brand-mark">
-          <ThemeLogoMark class="service-status-brand-logo" decorative />
+          <BrandLogo layout="vertical" :icon-size="44" :wordmark-height="16" :gap="10" decorative />
         </div>
 
         <div class="service-status-kicker">{{ t('serviceStatus.kicker') }}</div>
@@ -53,7 +54,7 @@ onBeforeUnmount(() => {
         <p class="service-status-subtitle">{{ t('serviceStatus.subtitle') }}</p>
 
         <div class="service-status-progress" role="status" aria-live="polite">
-          <VProgressCircular indeterminate color="primary" :size="22" :width="2" />
+          <SwissPulseLoader :size="22" inline />
           <span>{{ t('serviceStatus.checking') }}</span>
         </div>
 
@@ -62,7 +63,7 @@ onBeforeUnmount(() => {
           <span>{{ t('serviceStatus.automatic') }}</span>
         </div>
       </VCard>
-      <p class="service-status-copyright">MoviePilot · {{ new Date().getFullYear() }}</p>
+      <p class="service-status-copyright">YoMuse · {{ new Date().getFullYear() }}</p>
     </section>
   </main>
 </template>

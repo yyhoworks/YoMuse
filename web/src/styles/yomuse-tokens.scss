@@ -1,0 +1,221 @@
+/* stylelint-disable no-descending-specificity */
+
+// ============================================================================
+// YoMuse Design System — Swiss Columns VI v1.0 (Single Source of Truth)
+// Mirrors DESIGN.md & docs/vi-manual.html
+// ============================================================================
+:root,
+html[data-theme='dark'],
+html[data-color-scheme='dark'] {
+  // Typography
+  --font-sans:
+    'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Noto Sans SC',
+    'Microsoft YaHei UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', 'Cascadia Code', Consolas, monospace;
+
+  // Swiss Columns Radii & Motion
+  --ym-radius-ctrl: 10px;
+  --ym-radius-card: 14px;
+  --ym-radius-modal: 22px;
+  --ym-radius-pill: 999px;
+  --ym-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ym-duration: 180ms;
+
+  // Darkroom Black (Default)
+  --ym-bg: #0b0d11;
+  --ym-bg-subtle: #101319;
+  --ym-surface: #141821;
+  --ym-surface-2: #1b202c;
+  --ym-surface-hover: #212836;
+  --ym-ink: #f5f5f7;
+  --ym-ink-secondary: #c4ccd9;
+  --ym-ink-muted: #8892a4;
+  --ym-border: rgba(255, 255, 255, 0.09);
+  --ym-border-strong: rgba(255, 255, 255, 0.18);
+
+  // 4-Column DNA
+  --ym-col-1: #f5f5f7;
+  --ym-col-2: #94a3b8;
+  --ym-col-3: #34d399;
+  --ym-col-4: #38bdf8;
+
+  // Semantics
+  --ym-primary: #38bdf8;
+  --ym-primary-ink: #07131a;
+  --ym-primary-soft: rgba(56, 189, 248, 0.14);
+  --ym-success: #34d399;
+  --ym-success-soft: rgba(52, 211, 153, 0.14);
+  --ym-warning: #f59e0b;
+  --ym-warning-soft: rgba(245, 158, 11, 0.15);
+  --ym-danger: #ef4444;
+  --ym-danger-soft: rgba(239, 68, 68, 0.15);
+  --ym-glass: rgba(20, 24, 33, 0.84);
+  --ym-poster-ink: #f5f5f7;
+  --ym-poster-scrim-top: rgba(11, 13, 17, 0.55);
+  --ym-poster-scrim-bottom: rgba(11, 13, 17, 0.72);
+  --ym-poster-badge-bg: rgba(11, 13, 17, 0.72);
+  --ym-poster-badge-border: rgba(255, 255, 255, 0.16);
+  --ym-shadow: 0 20px 50px rgba(0, 0, 0, 0.42);
+  --ym-shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.28);
+
+  // Compatibility bridge for retained MP3 components (--mp-*)
+  --mp-bg-rgb: 11, 13, 17;
+  --mp-surface-rgb: 20, 24, 33;
+  --mp-popover-rgb: 27, 32, 44;
+  --mp-fg-rgb: 245, 245, 247;
+  --mp-primary-rgb: 56, 189, 248;
+  --mp-success-rgb: 52, 211, 153;
+  --mp-warning-rgb: 245, 158, 11;
+  --mp-info-rgb: 56, 189, 248;
+  --mp-destructive-rgb: 239, 68, 68;
+  --mp-bg: var(--ym-bg);
+  --mp-surface: var(--ym-surface);
+  --mp-card: var(--ym-surface);
+  --mp-muted: var(--ym-surface-2);
+  --mp-reading-surface: var(--ym-surface-2);
+  --mp-reading-border: var(--ym-border);
+  --mp-popover: var(--ym-surface-2);
+  --mp-fg: var(--ym-ink);
+  --mp-muted-fg: var(--ym-ink-muted);
+  --mp-border: var(--ym-border);
+  --mp-border-subtle: rgba(255, 255, 255, 0.06);
+  --mp-input: var(--ym-border-strong);
+  --mp-primary-soft: var(--ym-primary-soft);
+  --mp-primary-border: rgba(56, 189, 248, 0.34);
+  --mp-primary-fg: var(--ym-primary);
+  --mp-success-soft: var(--ym-success-soft);
+  --mp-success-border: rgba(52, 211, 153, 0.34);
+  --mp-success-fg: var(--ym-success);
+  --mp-warning-soft: var(--ym-warning-soft);
+  --mp-warning-border: rgba(245, 158, 11, 0.34);
+  --mp-warning-fg: var(--ym-warning);
+  --mp-info-soft: var(--ym-primary-soft);
+  --mp-info-border: rgba(56, 189, 248, 0.34);
+  --mp-info-fg: var(--ym-primary);
+  --mp-destructive-soft: var(--ym-danger-soft);
+  --mp-destructive-border: rgba(239, 68, 68, 0.34);
+  --mp-destructive-fg: var(--ym-danger);
+  --app-theme-surface-radius: var(--ym-radius-card);
+  --app-surface-radius: var(--ym-radius-card);
+  --app-field-radius: var(--ym-radius-ctrl);
+  --app-control-radius: var(--ym-radius-ctrl);
+  --app-overlay-radius: var(--ym-radius-modal);
+  --app-surface-border: 1px solid var(--ym-border);
+}
+
+html[data-theme='light'],
+html[data-color-scheme='light'] {
+  --ym-bg: #f5f6f8;
+  --ym-bg-subtle: #eceff3;
+  --ym-surface: #ffffff;
+  --ym-surface-2: #f2f4f7;
+  --ym-surface-hover: #e8ecf2;
+  --ym-ink: #111318;
+  --ym-ink-secondary: #374151;
+  --ym-ink-muted: #64748b;
+  --ym-border: rgba(15, 23, 42, 0.09);
+  --ym-border-strong: rgba(15, 23, 42, 0.18);
+
+  --ym-col-1: #111318;
+  --ym-col-2: #64748b;
+  --ym-col-3: #10b981;
+  --ym-col-4: #0284c7;
+
+  --ym-primary: #0284c7;
+  --ym-primary-ink: #ffffff;
+  --ym-primary-soft: rgba(2, 132, 199, 0.12);
+  --ym-success: #059669;
+  --ym-success-soft: rgba(5, 150, 105, 0.1);
+  --ym-warning: #d97706;
+  --ym-warning-soft: rgba(217, 119, 6, 0.11);
+  --ym-danger: #dc2626;
+  --ym-danger-soft: rgba(220, 38, 38, 0.1);
+  --ym-glass: rgba(255, 255, 255, 0.86);
+  --ym-shadow: 0 18px 44px rgba(15, 23, 42, 0.08);
+  --ym-shadow-sm: 0 3px 10px rgba(15, 23, 42, 0.05);
+
+  --mp-bg-rgb: 245, 246, 248;
+  --mp-surface-rgb: 255, 255, 255;
+  --mp-popover-rgb: 255, 255, 255;
+  --mp-fg-rgb: 17, 19, 24;
+  --mp-primary-rgb: 2, 132, 199;
+  --mp-success-rgb: 5, 150, 105;
+  --mp-warning-rgb: 217, 119, 6;
+  --mp-info-rgb: 2, 132, 199;
+  --mp-destructive-rgb: 220, 38, 38;
+  --mp-filter-pill-bg: #ffffff;
+  --mp-filter-pill-border: rgba(15, 23, 42, 0.09);
+  --mp-filter-pill-fg: #111318;
+  --mp-border-subtle: rgba(15, 23, 42, 0.06);
+  --mp-input: var(--ym-border-strong);
+  --mp-primary-border: rgba(2, 132, 199, 0.28);
+  --mp-success-border: rgba(5, 150, 105, 0.28);
+  --mp-warning-border: rgba(217, 119, 6, 0.3);
+  --mp-info-border: rgba(2, 132, 199, 0.28);
+  --mp-destructive-border: rgba(220, 38, 38, 0.28);
+}
+
+// Enforce font stack & tabular numbers globally across Vuetify & SPA
+html,
+body,
+.v-application {
+  background-color: var(--ym-bg);
+  color: var(--ym-ink);
+  font-family: var(--font-sans) !important;
+  -webkit-font-smoothing: antialiased;
+}
+
+code,
+pre,
+kbd,
+.font-mono,
+.ym-mono {
+  font-family: var(--font-mono) !important;
+}
+
+.tabular-nums,
+.num,
+.ym-metric {
+  font-variant-numeric: tabular-nums;
+}
+
+// Swiss hairline cards & clean dialogs
+.v-application .v-card {
+  border: 1px solid var(--ym-border);
+  border-radius: var(--ym-radius-card);
+  background-color: var(--ym-surface);
+  box-shadow: none;
+}
+
+.v-btn {
+  border-radius: var(--ym-radius-ctrl);
+  transition: all var(--ym-duration) var(--ym-ease);
+}
+
+.v-dialog > .v-overlay__content > .v-card {
+  border-radius: var(--ym-radius-modal);
+  box-shadow: var(--ym-shadow);
+}
+
+.ym-kbd {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px solid var(--ym-border-strong);
+  border-radius: 6px;
+  background: var(--ym-bg);
+  color: var(--ym-ink-muted);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

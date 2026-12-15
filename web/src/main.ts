@@ -1,6 +1,13 @@
-// 1. 配置与兼容性
+// 1. 配置、兼容性与本地字体（无外部 CDN）
 import '@/@core/utils/compatibility'
-import '@/plugins/webfontloader'
+import '@fontsource/inter/400.css'
+import '@fontsource/inter/500.css'
+import '@fontsource/inter/600.css'
+import '@fontsource/inter/700.css'
+import '@fontsource/jetbrains-mono/400.css'
+import '@fontsource/jetbrains-mono/500.css'
+import '@fontsource/jetbrains-mono/600.css'
+import '@fontsource/jetbrains-mono/700.css'
 
 // 2. 核心插件和 UI 框架
 import { createApp, defineAsyncComponent } from 'vue'
@@ -31,6 +38,7 @@ import PageContentTitle from './@core/components/PageContentTitle.vue'
 
 // 6. 样式文件 - 合并为单一导入
 import '@/styles/main.scss'
+import '@/styles/yomuse-overrides.css'
 import { installPluginStyleGuard } from '@/utils/pluginStyleGuard'
 
 installPluginStyleGuard()

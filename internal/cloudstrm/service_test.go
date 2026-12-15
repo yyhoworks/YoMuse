@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yyhoworks/YoLink/pkg/cloud"
-	"github.com/yyhoworks/YoLink/pkg/playback"
-	"github.com/yyhoworks/YoMovie/internal/store"
+	"github.com/yyhoworks/YoMuse/pkg/cloud"
+	"github.com/yyhoworks/YoMuse/pkg/playback"
+	"github.com/yyhoworks/YoMuse/internal/store"
 )
 
 type mockClouds struct {
@@ -35,7 +35,7 @@ func (m *mockClouds) Trash(_ context.Context, med cloud.Media) error {
 func TestCloudStrmEndToEndGeneratePlayRepairAndLinkedDelete(t *testing.T) {
 	ctx := context.Background()
 	tmp := t.TempDir()
-	st, err := store.Open(ctx, filepath.Join(tmp, "yomovie.db"))
+	st, err := store.Open(ctx, filepath.Join(tmp, "yomuse.db"))
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -131,6 +131,9 @@ func TestCloudStrmEndToEndGeneratePlayRepairAndLinkedDelete(t *testing.T) {
 		Name:      "Inception.2010.mkv",
 		DestPath:  filepath.Join(outDir, "Inception.2010.strm"),
 		Status:    "pending",
+	}
+	if err := st.EnqueueLinkedDelete(ctx, item); err != nil {
+		t.Fatalf("enqueue linked delete failed: %v", err)
 	}
 	if err := svc.ExecuteLinkedDelete(ctx, item); err != nil {
 		t.Fatalf("linked delete failed: %v", err)

@@ -6,12 +6,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/yyhoworks/YoLink/pkg/cloud"
+	"github.com/yyhoworks/YoMuse/pkg/cloud"
 )
 
 func TestStoreOpenAndSettings(t *testing.T) {
 	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "yomovie.db")
+	dbPath := filepath.Join(t.TempDir(), "yomuse.db")
 	st, err := Open(ctx, dbPath)
 	if err != nil {
 		t.Fatalf("Open: %v", err)

@@ -2,7 +2,6 @@ package transfer
 
 import (
 	"context"
-	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -10,15 +9,15 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
+	"sync"
 	"time"
 
-	"github.com/yyhoworks/YoLink/pkg/strm"
-	"github.com/yyhoworks/YoMovie/internal/httpx"
-	"github.com/yyhoworks/YoMovie/internal/mpcore"
-	"github.com/yyhoworks/YoMovie/internal/notify"
-	"github.com/yyhoworks/YoMovie/internal/store"
+	"github.com/yyhoworks/YoMuse/pkg/strm"
+	"github.com/yyhoworks/YoMuse/internal/downloader"
+	"github.com/yyhoworks/YoMuse/internal/mpcore"
+	"github.com/yyhoworks/YoMuse/internal/notify"
+	"github.com/yyhoworks/YoMuse/internal/store"
 )
 
 // ManualRequest configures a local file organization action (link/copy/move/softlink).
@@ -46,13 +45,25 @@ type Result struct {
 	NFOWrote  bool   `json:"nfo_wrote"`
 }
 
+// TorrentLister abstracts qBittorrent finished torrent queries for unattended auto-transfer.
+type TorrentLister interface {
+	ListTorrents(ctx context.Context) ([]downloader.Torrent, error)
+}
+
 // Service handles local media transfer, subtitle follow, optional lightweight NFO, Emby refresh, and history.
 type Service struct {
 	store      *store.Store
 	pool       *mpcore.Pool
 	notifier   *notify.Service
 	cacheKeyFn func() string
+	torrents   TorrentLister
 	client     *http.Client
+	autoMu     sync.Mutex
+}
+
+// SetTorrentLister attaches a downloader client used by periodic completion auto-transfer.
+func (s *Service) SetTorrentLister(tl TorrentLister) {
+	s.torrents = tl
 }
 
 func New(st *store.Store, pool *mpcore.Pool, notifier *notify.Service, cacheKeyFn func() string) *Service {
@@ -254,7 +265,7 @@ func (s *Service) Organize(ctx context.Context, req ManualRequest) (Result, erro
 	}
 
 	s.recordHistory(context.Background(), req, dest, 1, "")
-	s.RefreshEmby(ctx)
+	s.RefreshEmbyPath(ctx, dest)
 	if s.notifier != nil {
 		_ = s.notifier.Send(ctx, notify.Event{
 			Type:  "transfer.completed",
@@ -283,7 +294,7 @@ func transferFileSafe(ctx context.Context, src string, srcInfo os.FileInfo, dest
 	if err := os.MkdirAll(destDir, 0o755); err != nil {
 		return err
 	}
-	tmpPath := filepath.Join(destDir, fmt.Sprintf(".yomovie-tmp-%d-%s", time.Now().UnixNano(), filepath.Base(dest)))
+	tmpPath := filepath.Join(destDir, fmt.Sprintf(".yomuse-tmp-%d-%s", time.Now().UnixNano(), filepath.Base(dest)))
 	cleanupTmp := true
 	defer func() {
 		if cleanupTmp {
@@ -409,189 +420,9 @@ func followSubtitles(ctx context.Context, src, dest, mode string) int {
 	return count
 }
 
-// RefreshEmby triggers Emby /Library/Refresh (reads flat EMBY_HOST or MP3 MediaServers config).
-func (s *Service) RefreshEmby(ctx context.Context) {
-	host, key := s.embyConfig(ctx)
-	if host == "" || key == "" {
-		return
-	}
-	u := strings.TrimRight(host, "/") + "/emby/Library/Refresh?api_key=" + key
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, nil)
-	if err != nil {
-		return
-	}
-	if resp, err := s.client.Do(req); err == nil {
-		_ = resp.Body.Close()
-	}
-}
-
-func (s *Service) embyConfig(ctx context.Context) (string, string) {
-	host, _, _ := s.store.GetSetting(ctx, "EMBY_HOST")
-	key, _, _ := s.store.GetSetting(ctx, "EMBY_API_KEY")
-	if strings.TrimSpace(host) != "" && strings.TrimSpace(key) != "" {
-		return strings.TrimSpace(host), strings.TrimSpace(key)
-	}
-	// Compatibility fallback: read MP3 frontend MediaServers JSON setting.
-	if raw, ok, _ := s.store.GetSetting(ctx, "MediaServers"); ok && raw != "" {
-		var servers []struct {
-			Type    string         `json:"type"`
-			Enabled bool           `json:"enabled"`
-			Config  map[string]any `json:"config"`
-		}
-		if json.Unmarshal([]byte(raw), &servers) == nil {
-			for _, srv := range servers {
-				if srv.Enabled && strings.EqualFold(srv.Type, "emby") {
-					h, _ := srv.Config["host"].(string)
-					k, _ := srv.Config["apikey"].(string)
-					if h != "" && k != "" {
-						return strings.TrimSpace(h), strings.TrimSpace(k)
-					}
-				}
-			}
-		}
-	}
-	return "", ""
-}
-
 func (s *Service) recordHistory(ctx context.Context, req ManualRequest, dest string, status int, errmsg string) {
 	_, _ = s.store.DB().ExecContext(ctx, `
 		INSERT INTO transfer_history(src_path, dest_path, mode, media_type, title, year, tmdb_id, season, episode, status, errmsg)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, req.SrcPath, dest, req.Mode, req.MediaType, req.Title, req.Year, req.TmdbID, req.Season, req.Episode, status, errmsg)
-}
-
-// RegisterRoutes mounts /api/v1/history/transfer and /api/v1/transfer/* routes.
-func (s *Service) RegisterRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/history/transfer", s.handleListHistory)
-	mux.HandleFunc("DELETE /api/v1/history/transfer", s.handleDeleteHistory)
-	mux.HandleFunc("POST /api/v1/transfer/manual", s.handleManual)
-	mux.HandleFunc("GET /api/v1/transfer/queue/page", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, map[string]any{"list": []any{}, "total": 0})
-	})
-}
-
-func (s *Service) handleListHistory(w http.ResponseWriter, r *http.Request) {
-	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-	if page <= 0 {
-		page = 1
-	}
-	limit, _ := strconv.Atoi(r.URL.Query().Get("count"))
-	if limit <= 0 || limit > 200 {
-		limit = 50
-	}
-	title := strings.TrimSpace(r.URL.Query().Get("title"))
-	statusParam := strings.TrimSpace(r.URL.Query().Get("status"))
-
-	where := []string{"1=1"}
-	args := []any{}
-	if title != "" {
-		where = append(where, "(title LIKE ? OR src_path LIKE ? OR dest_path LIKE ?)")
-		pat := "%" + title + "%"
-		args = append(args, pat, pat, pat)
-	}
-	if statusParam == "true" || statusParam == "1" {
-		where = append(where, "status = 1")
-	} else if statusParam == "false" || statusParam == "0" {
-		where = append(where, "status = 0")
-	}
-	whereSQL := strings.Join(where, " AND ")
-
-	var total int
-	_ = s.store.DB().QueryRowContext(r.Context(), "SELECT COUNT(*) FROM transfer_history WHERE "+whereSQL, args...).Scan(&total)
-
-	queryArgs := append(append([]any{}, args...), limit, (page-1)*limit)
-	rows, err := s.store.DB().QueryContext(r.Context(), `
-		SELECT id, src_path, dest_path, mode, media_type, title, year, tmdb_id, season, episode, status, errmsg, created_at
-		FROM transfer_history WHERE `+whereSQL+` ORDER BY id DESC LIMIT ? OFFSET ?
-	`, queryArgs...)
-	if err != nil {
-		httpx.OK(w, map[string]any{"list": []any{}, "total": 0})
-		return
-	}
-	defer rows.Close()
-	list := []map[string]any{}
-	for rows.Next() {
-		var id, tmdb, season, ep, status int
-		var src, dest, mode, mt, t, year, errmsg, created string
-		if rows.Scan(&id, &src, &dest, &mode, &mt, &t, &year, &tmdb, &season, &ep, &status, &errmsg, &created) == nil {
-			list = append(list, map[string]any{
-				"id": id, "src": src, "dest": dest, "mode": mode, "type": mt,
-				"title": t, "year": year, "tmdbid": tmdb, "seasons": season,
-				"episodes": ep, "status": status == 1, "errmsg": errmsg, "date": created,
-			})
-		}
-	}
-	httpx.OK(w, map[string]any{"list": list, "total": total})
-}
-
-func (s *Service) handleDeleteHistory(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		ID         int  `json:"id"`
-		DeleteSrc  bool `json:"deletesrc"`
-		DeleteDest bool `json:"deletedest"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
-	if body.ID <= 0 {
-		body.ID, _ = strconv.Atoi(r.URL.Query().Get("id"))
-	}
-	if strings.EqualFold(r.URL.Query().Get("deletesrc"), "true") {
-		body.DeleteSrc = true
-	}
-	if strings.EqualFold(r.URL.Query().Get("deletedest"), "true") {
-		body.DeleteDest = true
-	}
-	if body.ID <= 0 {
-		httpx.Fail(w, http.StatusBadRequest, "缺少历史记录 ID")
-		return
-	}
-	var src, dest string
-	_ = s.store.DB().QueryRowContext(r.Context(), `SELECT src_path, dest_path FROM transfer_history WHERE id = ?`, body.ID).Scan(&src, &dest)
-	if body.DeleteDest && dest != "" {
-		if err := os.Remove(dest); err != nil && !os.IsNotExist(err) {
-			httpx.Fail(w, http.StatusInternalServerError, "删除目标文件失败: "+err.Error())
-			return
-		}
-	}
-	if body.DeleteSrc && src != "" {
-		if err := os.Remove(src); err != nil && !os.IsNotExist(err) {
-			httpx.Fail(w, http.StatusInternalServerError, "删除源文件失败: "+err.Error())
-			return
-		}
-	}
-	if _, err := s.store.DB().ExecContext(r.Context(), `DELETE FROM transfer_history WHERE id = ?`, body.ID); err != nil {
-		httpx.Fail(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	httpx.OK(w, map[string]any{"deleted": true, "id": body.ID})
-}
-
-func (s *Service) handleManual(w http.ResponseWriter, r *http.Request) {
-	var raw struct {
-		ManualRequest
-		TargetPath   string `json:"target_path"`
-		TransferType string `json:"transfer_type"`
-		FileItem     *struct {
-			Path string `json:"path"`
-		} `json:"fileitem"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
-		httpx.Fail(w, http.StatusBadRequest, "无效的手动整理参数")
-		return
-	}
-	req := raw.ManualRequest
-	if req.SrcPath == "" && raw.FileItem != nil {
-		req.SrcPath = raw.FileItem.Path
-	}
-	if req.DestRoot == "" && raw.TargetPath != "" {
-		req.DestRoot = raw.TargetPath
-	}
-	if req.Mode == "" && raw.TransferType != "" {
-		req.Mode = raw.TransferType
-	}
-	res, err := s.Organize(r.Context(), req)
-	if err != nil {
-		httpx.Fail(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	httpx.OKMessage(w, "整理完成", res)
 }
