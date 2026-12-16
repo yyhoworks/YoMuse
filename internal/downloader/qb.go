@@ -170,11 +170,22 @@ func (s *Service) ListTorrents(ctx context.Context) ([]Torrent, error) {
 	return out, nil
 }
 
-// Stats returns live speeds for the dashboard Speed card.
+// Stats returns live speeds and free disk space for the dashboard Speed card.
 func (s *Service) Stats(ctx context.Context) dashboard.DownloaderStats {
 	host, err := s.ensureAuth(ctx)
 	if err != nil {
 		return dashboard.DownloaderStats{}
+	}
+	// Stream-scan /api/v2/sync/maindata?rid=0 to decode only server_state without buffering huge torrent lists.
+	if req, rerr := http.NewRequestWithContext(ctx, http.MethodGet, host+"/api/v2/sync/maindata?rid=0", nil); rerr == nil {
+		if resp, derr := s.client.Do(req); derr == nil {
+			defer resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				if stats, ok := decodeQBMaindataServerState(io.LimitReader(resp.Body, 64<<20)); ok {
+					return stats
+				}
+			}
+		}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, host+"/api/v2/transfer/info", nil)
 	if err != nil {
@@ -198,6 +209,55 @@ func (s *Service) Stats(ctx context.Context) dashboard.DownloaderStats {
 		DownloadSize:  info.DlData,
 		UploadSize:    info.UpData,
 	}
+}
+
+func decodeQBMaindataServerState(r io.Reader) (dashboard.DownloaderStats, bool) {
+	dec := json.NewDecoder(r)
+	tok, err := dec.Token()
+	if err != nil || tok != json.Delim('{') {
+		return dashboard.DownloaderStats{}, false
+	}
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return dashboard.DownloaderStats{}, false
+		}
+		key, _ := keyTok.(string)
+		if key == "server_state" {
+			var ss struct {
+				DlSpeed   int64 `json:"dl_info_speed"`
+				UpSpeed   int64 `json:"up_info_speed"`
+				DlData    int64 `json:"dl_info_data"`
+				UpData    int64 `json:"up_info_data"`
+				AlltimeDl int64 `json:"alltime_dl"`
+				AlltimeUl int64 `json:"alltime_ul"`
+				FreeSpace int64 `json:"free_space_on_disk"`
+			}
+			if err := dec.Decode(&ss); err != nil {
+				return dashboard.DownloaderStats{}, false
+			}
+			dlTotal := ss.AlltimeDl
+			if dlTotal <= 0 {
+				dlTotal = ss.DlData
+			}
+			ulTotal := ss.AlltimeUl
+			if ulTotal <= 0 {
+				ulTotal = ss.UpData
+			}
+			return dashboard.DownloaderStats{
+				DownloadSpeed: ss.DlSpeed,
+				UploadSpeed:   ss.UpSpeed,
+				DownloadSize:  dlTotal,
+				UploadSize:    ulTotal,
+				FreeSpace:     ss.FreeSpace,
+			}, true
+		}
+		var skip json.RawMessage
+		if err := dec.Decode(&skip); err != nil {
+			return dashboard.DownloaderStats{}, false
+		}
+	}
+	return dashboard.DownloaderStats{}, false
 }
 
 // AddWithTags adds a torrent URL/magnet with built-in DownloadSiteTag (site + media tags + QB category).

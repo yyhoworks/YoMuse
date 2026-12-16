@@ -1,0 +1,1357 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>YoMuse 首页仪表盘排版优化方案 · Swiss Columns VI v1.0</title>
+<style>
+  :root, [data-theme="dark"] {
+    --ym-bg: #0b0d11;
+    --ym-bg-subtle: #101319;
+    --ym-surface: #141821;
+    --ym-surface-2: #1b202c;
+    --ym-surface-hover: #212836;
+    --ym-ink: #f5f5f7;
+    --ym-ink-secondary: #c4ccd9;
+    --ym-ink-muted: #8892a4;
+    --ym-border: rgba(255, 255, 255, 0.09);
+    --ym-border-strong: rgba(255, 255, 255, 0.18);
+    --ym-primary: #38bdf8;
+    --ym-primary-ink: #07131a;
+    --ym-primary-soft: rgba(56, 189, 248, 0.14);
+    --ym-success: #34d399;
+    --ym-success-soft: rgba(52, 211, 153, 0.14);
+    --ym-warning: #f59e0b;
+    --ym-warning-soft: rgba(245, 158, 11, 0.14);
+    --ym-danger: #ef4444;
+    --ym-danger-soft: rgba(239, 68, 68, 0.14);
+    --ym-col-1: #f5f5f7;
+    --ym-col-2: #94a3b8;
+    --ym-col-3: #34d399;
+    --ym-col-4: #38bdf8;
+    --ym-glass: rgba(16, 19, 25, 0.86);
+    --ym-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    --ym-hero-bg: linear-gradient(135deg, #102033 0%, #0d1624 45%, #16263a 100%);
+  }
+
+  [data-theme="light"] {
+    --ym-bg: #f5f6f8;
+    --ym-bg-subtle: #eceff3;
+    --ym-surface: #ffffff;
+    --ym-surface-2: #f2f4f7;
+    --ym-surface-hover: #e8ecf2;
+    --ym-ink: #111318;
+    --ym-ink-secondary: #374151;
+    --ym-ink-muted: #64748b;
+    --ym-border: rgba(15, 23, 42, 0.09);
+    --ym-border-strong: rgba(15, 23, 42, 0.18);
+    --ym-primary: #0284c7;
+    --ym-primary-ink: #ffffff;
+    --ym-primary-soft: rgba(2, 132, 199, 0.12);
+    --ym-success: #059669;
+    --ym-success-soft: rgba(5, 150, 105, 0.12);
+    --ym-warning: #d97706;
+    --ym-warning-soft: rgba(217, 119, 6, 0.12);
+    --ym-danger: #dc2626;
+    --ym-danger-soft: rgba(220, 38, 38, 0.12);
+    --ym-col-1: #111318;
+    --ym-col-2: #64748b;
+    --ym-col-3: #10b981;
+    --ym-col-4: #0284c7;
+    --ym-glass: rgba(255, 255, 255, 0.88);
+    --ym-shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+    --ym-hero-bg: linear-gradient(135deg, #10243a 0%, #172b42 52%, #1d3550 100%);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--ym-bg);
+    color: var(--ym-ink);
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Noto Sans SC", "Microsoft YaHei UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    line-height: 1.5;
+  }
+
+  .mono {
+    font-family: "JetBrains Mono", ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* Proposal Control Bar */
+  .proposal-bar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: var(--ym-glass);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--ym-border);
+    padding: 14px 24px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+  }
+  .brand-group {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .brand-wordmark {
+    height: 15px;
+    color: var(--ym-ink);
+    display: block;
+  }
+  .proposal-badge {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ym-primary);
+    background: var(--ym-primary-soft);
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    padding: 3px 10px;
+    border-radius: 999px;
+  }
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    background: var(--ym-surface);
+    padding: 4px;
+    border-radius: 12px;
+    border: 1px solid var(--ym-border);
+  }
+  .tab-btn {
+    border: 0;
+    background: transparent;
+    color: var(--ym-ink-muted);
+    padding: 7px 14px;
+    border-radius: 9px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .tab-btn:hover { color: var(--ym-ink); background: var(--ym-surface-2); }
+  .tab-btn.active {
+    background: var(--ym-primary);
+    color: var(--ym-primary-ink);
+  }
+  .tab-rec {
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(7, 19, 26, 0.2);
+  }
+  .tab-btn:not(.active) .tab-rec {
+    background: var(--ym-primary-soft);
+    color: var(--ym-primary);
+  }
+  .bar-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .ctrl-btn {
+    height: 34px;
+    padding: 0 12px;
+    border-radius: 10px;
+    border: 1px solid var(--ym-border);
+    background: var(--ym-surface);
+    color: var(--ym-ink-secondary);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 150ms ease;
+  }
+  .ctrl-btn:hover { border-color: var(--ym-border-strong); color: var(--ym-ink); background: var(--ym-surface-2); }
+
+  /* Diagnosis Strip */
+  .container {
+    max-width: 1460px;
+    margin: 0 auto;
+    padding: 20px 24px 48px;
+  }
+  .diag-banner {
+    background: var(--ym-surface);
+    border: 1px solid var(--ym-border);
+    border-radius: 14px;
+    padding: 14px 18px;
+    margin-bottom: 18px;
+    display: grid;
+    grid-template-columns: 1.3fr 1fr;
+    gap: 18px;
+    align-items: center;
+  }
+  .diag-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    margin: 0 0 4px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .diag-desc {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--ym-ink-muted);
+  }
+  .diag-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: flex-end;
+  }
+  .diag-pill {
+    font-size: 11.5px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--ym-border);
+    background: var(--ym-surface-2);
+    color: var(--ym-ink-secondary);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+
+  /* Simulated App Frame */
+  .app-frame {
+    border: 1px solid var(--ym-border-strong);
+    border-radius: 18px;
+    overflow: hidden;
+    background: var(--ym-bg);
+    box-shadow: var(--ym-shadow);
+    display: grid;
+    grid-template-columns: 208px minmax(0, 1fr);
+    min-height: 760px;
+  }
+
+  /* Sidebar */
+  .sidebar {
+    background: var(--ym-bg-subtle);
+    border-right: 1px solid var(--ym-border);
+    padding: 16px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .sb-head {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 4px 8px 8px;
+  }
+  .sb-group-title {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ym-ink-muted);
+    padding: 6px 10px 4px;
+    letter-spacing: 0.04em;
+  }
+  .sb-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ym-ink-secondary);
+  }
+  .sb-item.active {
+    background: var(--ym-primary-soft);
+    color: var(--ym-primary);
+    font-weight: 650;
+  }
+  .sb-icon { width: 16px; height: 16px; opacity: 0.85; flex-shrink: 0; }
+  .sb-engine {
+    margin-top: auto;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: var(--ym-surface);
+    border: 1px solid var(--ym-border);
+    font-size: 11px;
+  }
+  .sb-engine-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-weight: 650;
+    margin-bottom: 4px;
+  }
+  .status-online {
+    color: var(--ym-success);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+  }
+
+  /* Main Area */
+  .app-main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .app-topbar {
+    height: 60px;
+    padding: 0 22px;
+    border-bottom: 1px solid var(--ym-border);
+    background: var(--ym-glass);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+  .tb-title { font-size: 16px; font-weight: 720; margin: 0; letter-spacing: -0.02em; }
+  .tb-sub { font-size: 11px; color: var(--ym-ink-muted); margin: 1px 0 0; }
+  .tb-right { display: flex; align-items: center; gap: 8px; }
+  .tb-search {
+    height: 34px;
+    width: 210px;
+    border-radius: 10px;
+    border: 1px solid var(--ym-border);
+    background: var(--ym-surface-2);
+    color: var(--ym-ink-muted);
+    font-size: 12px;
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .kbd {
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 5px;
+    border: 1px solid var(--ym-border-strong);
+    background: var(--ym-bg);
+  }
+  .tb-cta {
+    height: 34px;
+    padding: 0 12px;
+    border-radius: 10px;
+    background: var(--ym-primary);
+    color: var(--ym-primary-ink);
+    font-size: 12px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  /* Dashboard Canvas — strict 12-col CSS Grid representing exact GridStack coordinates */
+  .canvas {
+    padding: 18px 22px 24px;
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 14px;
+    align-items: stretch;
+  }
+  .plan-view { display: none; }
+  .plan-view.active { display: contents; }
+
+  /* Cards */
+  .card {
+    background: var(--ym-surface);
+    border: 1px solid var(--ym-border);
+    border-radius: 14px;
+    padding: 15px 16px;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    position: relative;
+  }
+  .card-hd {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 11px;
+  }
+  .card-title {
+    font-size: 13.5px;
+    font-weight: 680;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .card-meta {
+    font-size: 11px;
+    color: var(--ym-ink-muted);
+  }
+  .chip {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--ym-border);
+    background: var(--ym-surface-2);
+    color: var(--ym-ink-secondary);
+  }
+  .chip.ok { background: var(--ym-success-soft); color: var(--ym-success); border-color: transparent; }
+  .chip.primary { background: var(--ym-primary-soft); color: var(--ym-primary); border-color: transparent; }
+
+  /* Grid Spans */
+  .c-3 { grid-column: span 3; }
+  .c-4 { grid-column: span 4; }
+  .c-5 { grid-column: span 5; }
+  .c-6 { grid-column: span 6; }
+  .c-7 { grid-column: span 7; }
+  .c-8 { grid-column: span 8; }
+  .c-12 { grid-column: span 12; }
+  .stack-col {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+  }
+  .flex-1 { flex: 1 1 auto; }
+
+  /* KPI Strip Card */
+  .kpi-accent {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    display: inline-block;
+  }
+  .kpi-big {
+    font-size: 24px;
+    font-weight: 760;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+    margin: 2px 0 4px;
+  }
+  .kpi-sub {
+    font-size: 11.5px;
+    color: var(--ym-ink-muted);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .kpi-delta { color: var(--ym-success); font-weight: 600; }
+
+  /* Progress bar */
+  .prog-track {
+    height: 6px;
+    border-radius: 999px;
+    background: var(--ym-surface-2);
+    overflow: hidden;
+    margin: 8px 0 6px;
+  }
+  .prog-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--ym-primary);
+  }
+
+  /* 3-col Media Stat inside 1 card */
+  .stat-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: auto;
+  }
+  .stat-box {
+    background: var(--ym-surface-2);
+    border: 1px solid var(--ym-border);
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+  .stat-box-label { font-size: 11px; color: var(--ym-ink-muted); }
+  .stat-box-val { font-size: 20px; font-weight: 740; margin: 2px 0; }
+  .stat-box-add { font-size: 11px; color: var(--ym-success); }
+
+  /* Cloud 302 nodes */
+  .cloud-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: auto;
+  }
+  .cloud-node {
+    padding: 9px 11px;
+    border-radius: 10px;
+    background: var(--ym-surface-2);
+    border: 1px solid var(--ym-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .cloud-name { font-size: 12.5px; font-weight: 650; }
+  .cloud-sub { font-size: 10.5px; color: var(--ym-ink-muted); }
+
+  /* Hero Recommend Banner */
+  .hero-card {
+    padding: 0;
+    overflow: hidden;
+    background: var(--ym-hero-bg);
+    color: #f5f5f7;
+    min-height: 228px;
+    position: relative;
+  }
+  .hero-art {
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(circle at 78% 28%, rgba(56, 189, 248, 0.24), transparent 44%),
+      radial-gradient(circle at 22% 84%, rgba(52, 211, 153, 0.16), transparent 42%),
+      linear-gradient(125deg, rgba(11, 13, 17, 0.25) 0%, rgba(11, 13, 17, 0.88) 78%);
+  }
+  .hero-poster-mock {
+    position: absolute;
+    right: 22px;
+    top: 20px;
+    bottom: 20px;
+    width: 126px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: linear-gradient(160deg, #274464 0%, #152336 55%, #0f1722 100%);
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    padding: 10px;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  }
+  .hero-body {
+    position: relative;
+    z-index: 2;
+    padding: 18px 20px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    height: 100%;
+    max-width: calc(100% - 155px);
+  }
+  .hero-top { display: flex; align-items: center; gap: 8px; }
+  .hero-pill {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: #e2e8f0;
+  }
+  .hero-h { font-size: 23px; font-weight: 720; margin: 12px 0 4px; letter-spacing: -0.02em; }
+  .hero-meta { font-size: 12px; color: #cbd5e1; margin-bottom: 6px; }
+  .hero-overview { font-size: 12px; color: #94a3b8; margin: 0 0 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .hero-dots { display: flex; gap: 6px; align-items: center; }
+  .hero-dot { width: 24px; height: 3.5px; border-radius: 999px; background: rgba(255, 255, 255, 0.25); }
+  .hero-dot.active { width: 42px; background: var(--ym-primary); }
+
+  /* Recent Imports */
+  .import-list { display: flex; flex-direction: column; gap: 8px; }
+  .import-row {
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 9px;
+    border-radius: 10px;
+    background: var(--ym-surface-2);
+    border: 1px solid var(--ym-border);
+  }
+  .import-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .poster-thumb {
+    width: 32px;
+    height: 44px;
+    border-radius: 6px;
+    background: linear-gradient(155deg, #27374d, #161f2c);
+    border: 1px solid var(--ym-border-strong);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 9px;
+    font-weight: 700;
+    color: #94a3b8;
+  }
+  .imp-title { font-size: 12.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .imp-sub { font-size: 11px; color: var(--ym-ink-muted); }
+  .imp-time { font-size: 11px; color: var(--ym-ink-muted); display: flex; align-items: center; gap: 5px; }
+
+  /* Speed & Telemetry */
+  .speed-pair {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .speed-box {
+    padding: 9px 11px;
+    border-radius: 10px;
+    background: var(--ym-surface-2);
+    border: 1px solid var(--ym-border);
+  }
+  .speed-val { font-size: 16px; font-weight: 720; margin-top: 2px; }
+  .kv-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    padding: 4px 0;
+    border-top: 1px solid var(--ym-border);
+    color: var(--ym-ink-secondary);
+  }
+
+  /* Quick Actions */
+  .qa-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .qa-item {
+    padding: 9px 6px;
+    border-radius: 10px;
+    background: var(--ym-surface-2);
+    border: 1px solid var(--ym-border);
+    text-align: center;
+    font-size: 11px;
+    color: var(--ym-ink-secondary);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+  }
+  .qa-ico {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    background: var(--ym-primary-soft);
+    color: var(--ym-primary);
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  /* System Info */
+  .sys-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--ym-border);
+  }
+  .sys-k { font-size: 10.5px; color: var(--ym-ink-muted); }
+  .sys-v { font-size: 12px; font-weight: 650; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sys-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 9px;
+    font-size: 12px;
+  }
+
+  /* Mini Sparkline SVG */
+  .spark-svg { width: 100%; height: 74px; display: block; margin-top: 6px; }
+  .spark-foot {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--ym-ink-muted);
+    margin-top: 6px;
+  }
+
+  /* Scheduler list */
+  .sched-list { display: flex; flex-direction: column; gap: 6px; }
+  .sched-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11.5px;
+    padding: 6px 9px;
+    border-radius: 8px;
+    background: var(--ym-surface-2);
+    border: 1px solid var(--ym-border);
+  }
+  .sched-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sched-next { font-size: 10.5px; color: var(--ym-ink-muted); white-space: nowrap; }
+
+  /* GridStack Coordinate Table Drawer */
+  .spec-panel {
+    margin-top: 18px;
+    background: var(--ym-surface);
+    border: 1px solid var(--ym-border);
+    border-radius: 14px;
+    padding: 16px 18px;
+    display: none;
+  }
+  .spec-panel.open { display: block; }
+  .spec-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    margin-top: 10px;
+  }
+  .spec-table th, .spec-table td {
+    text-align: left;
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--ym-border);
+  }
+  .spec-table th { color: var(--ym-ink-muted); font-weight: 600; }
+
+  @media (max-width: 1100px) {
+    .app-frame { grid-template-columns: 1fr; }
+    .sidebar { display: none; }
+    .diag-banner { grid-template-columns: 1fr; }
+    .diag-pills { justify-content: flex-start; }
+  }
+  @media (max-width: 780px) {
+    .c-3, .c-4, .c-5, .c-6, .c-7, .c-8 { grid-column: span 12; }
+    .import-grid-2 { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<div class="proposal-bar">
+  <div class="brand-group">
+    <svg width="26" height="26" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+      <rect x="4" y="4" width="56" height="56" rx="15" fill="#111318" stroke="rgba(255,255,255,0.16)" stroke-width="1.5"/>
+      <rect x="13.75" y="18" width="6.5" height="28" rx="3.25" fill="#f5f5f7"/>
+      <rect x="23.75" y="24" width="6.5" height="22" rx="3.25" fill="#94a3b8"/>
+      <rect x="33.75" y="24" width="6.5" height="22" rx="3.25" fill="#34d399"/>
+      <rect x="43.75" y="28" width="6.5" height="18" rx="3.25" fill="#38bdf8"/>
+      <circle cx="47" cy="20.5" r="3.4" fill="#38bdf8"/>
+    </svg>
+    <svg class="brand-wordmark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 224 32" fill="none" role="img" aria-label="YOMUSE">
+      <path d="M2 2 H7.2 L14.2 14.4 L21.2 2 H26.4 L16.5 18.4 V30 H11.9 V18.4 Z" fill="currentColor"/>
+      <circle cx="45.0" cy="16.0" r="12.15" stroke="currentColor" stroke-width="4.2"/>
+      <path d="M73.5 30 V2 H78.0 L88.0 19.2 L98.0 2 H102.5 V30 H98.9 V8.6 L89.5 24.4 H86.5 L77.1 8.6 V30 Z" fill="currentColor" opacity="0.90"/>
+      <path d="M117.2 2 V18.2 C117.2 24.3 121.0 28.35 127.0 28.35 C133.0 28.35 136.8 24.3 136.8 18.2 V2" stroke="currentColor" stroke-width="3.7" stroke-linecap="butt" opacity="0.90"/>
+      <path d="M170.6 7.5 C169.0 4.7 166.2 3.65 162.4 3.65 C157.4 3.65 154.2 6.0 154.2 9.6 C154.2 13.2 157.8 14.5 162.8 15.6 C168.0 16.7 171.8 18.3 171.8 22.4 C171.8 26.4 168.0 28.4 162.6 28.4 C158.4 28.4 155.2 27.0 153.4 24.2" stroke="currentColor" stroke-width="3.7" stroke-linecap="butt" opacity="0.90"/>
+      <path d="M206.8 3.85 H189.6 V28.15 H207.2 M189.6 15.7 H204.2" stroke="currentColor" stroke-width="3.7" stroke-linecap="butt" stroke-linejoin="miter" opacity="0.90"/>
+      <rect x="215.6" y="24.6" width="5.4" height="5.4" rx="1.6" fill="var(--ym-primary, #38bdf8)"/>
+    </svg>
+    <span class="proposal-badge">仪表盘布局优化方案 · 3 套对比</span>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab-btn active" data-plan="A" role="tab" aria-selected="true">
+      方案 A · 瑞士三层总控台 <span class="tab-rec">推荐</span>
+    </button>
+    <button class="tab-btn" data-plan="B" role="tab" aria-selected="false">
+      方案 B · 影院沉浸 Hero 首屏
+    </button>
+    <button class="tab-btn" data-plan="C" role="tab" aria-selected="false">
+      方案 C · 极简 NAS 一屏运维
+    </button>
+  </div>
+
+  <div class="bar-actions">
+    <button class="ctrl-btn" id="toggleSpecBtn" type="button">GridStack 坐标明细</button>
+    <button class="ctrl-btn" id="toggleThemeBtn" type="button">切换瑞士白</button>
+  </div>
+</div>
+
+<div class="container">
+  <div class="diag-banner">
+    <div>
+      <h2 class="diag-title" id="planTitle">方案 A · 瑞士三层精密总控台（所有行列严格齐平、零黑洞）</h2>
+      <p class="diag-desc" id="planDesc">
+        彻底根治原版 4 大排版问题：① 修正首行高度与顶栏留白，不再遮挡卡片顶部；② 第 1 层三张核心概览卡严格等高齐平；③ 第 2 层采用左 8 列（推荐轮播 + 双列近期整理）与右 4 列（实时速率 + 快捷操作 + 系统信息）底部对齐，消除右下巨大空洞；④ 第 3 层 4+4+4 齐平展示 CPU / 内存 / 后台定时任务。
+      </p>
+    </div>
+    <div class="diag-pills">
+      <span class="diag-pill"><span class="dot" style="background:var(--ym-success)"></span>0 顶栏截断</span>
+      <span class="diag-pill"><span class="dot" style="background:var(--ym-primary)"></span>12 列严丝合缝</span>
+      <span class="diag-pill"><span class="dot" style="background:var(--ym-warning)"></span>侧边栏零角标</span>
+      <span class="diag-pill"><span class="dot" style="background:var(--ym-col-2)"></span>仍支持拖拽微调</span>
+    </div>
+  </div>
+
+  <div class="app-frame">
+    <!-- Sidebar (No Badges!) -->
+    <aside class="sidebar">
+      <div class="sb-head">
+        <svg width="24" height="24" viewBox="0 0 64 64" fill="none">
+          <rect x="4" y="4" width="56" height="56" rx="15" fill="#111318" stroke="rgba(255,255,255,0.16)" stroke-width="1.5"/>
+          <rect x="13.75" y="18" width="6.5" height="28" rx="3.25" fill="#f5f5f7"/>
+          <rect x="23.75" y="24" width="6.5" height="22" rx="3.25" fill="#94a3b8"/>
+          <rect x="33.75" y="24" width="6.5" height="22" rx="3.25" fill="#34d399"/>
+          <rect x="43.75" y="28" width="6.5" height="18" rx="3.25" fill="#38bdf8"/>
+          <circle cx="47" cy="20.5" r="3.4" fill="#38bdf8"/>
+        </svg>
+        <svg height="12.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 224 32" fill="none" style="color:var(--ym-ink)">
+          <path d="M2 2 H7.2 L14.2 14.4 L21.2 2 H26.4 L16.5 18.4 V30 H11.9 V18.4 Z" fill="currentColor"/>
+          <circle cx="45.0" cy="16.0" r="12.15" stroke="currentColor" stroke-width="4.2"/>
+          <path d="M73.5 30 V2 H78.0 L88.0 19.2 L98.0 2 H102.5 V30 H98.9 V8.6 L89.5 24.4 H86.5 L77.1 8.6 V30 Z" fill="currentColor" opacity="0.90"/>
+          <path d="M117.2 2 V18.2 C117.2 24.3 121.0 28.35 127.0 28.35 C133.0 28.35 136.8 24.3 136.8 18.2 V2" stroke="currentColor" stroke-width="3.7" opacity="0.90"/>
+          <path d="M170.6 7.5 C169.0 4.7 166.2 3.65 162.4 3.65 C157.4 3.65 154.2 6.0 154.2 9.6 C154.2 13.2 157.8 14.5 162.8 15.6 C168.0 16.7 171.8 18.3 171.8 22.4 C171.8 26.4 168.0 28.4 162.6 28.4 C158.4 28.4 155.2 27.0 153.4 24.2" stroke="currentColor" stroke-width="3.7" opacity="0.90"/>
+          <path d="M206.8 3.85 H189.6 V28.15 H207.2 M189.6 15.7 H204.2" stroke="currentColor" stroke-width="3.7" opacity="0.90"/>
+          <rect x="215.6" y="24.6" width="5.4" height="5.4" rx="1.6" fill="var(--ym-primary, #38bdf8)"/>
+        </svg>
+      </div>
+
+      <div>
+        <div class="sb-item active">仪表盘</div>
+        <div class="sb-group-title">影视与订阅</div>
+        <div class="sb-item">探索发现</div>
+        <div class="sb-item">订阅管理</div>
+        <div class="sb-group-title">整理与网盘</div>
+        <div class="sb-item">下载管理</div>
+        <div class="sb-item">媒体整理</div>
+        <div class="sb-item">文件管理</div>
+        <div class="sb-item">STRM 与播放</div>
+        <div class="sb-group-title">系统</div>
+        <div class="sb-item">站点管理</div>
+        <div class="sb-item">设定</div>
+      </div>
+
+      <div class="sb-engine">
+        <div class="sb-engine-top">
+          <span>单容器引擎</span>
+          <span class="status-online">ONLINE</span>
+        </div>
+        <div class="mono" style="color:var(--ym-ink-muted); font-size:10.5px;">RAM 42 MB · 2 通道</div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="app-main">
+      <header class="app-topbar">
+        <div>
+          <h1 class="tb-title">运行总览</h1>
+          <p class="tb-sub">片库规模、多网盘入库与 302 播放实时状态</p>
+        </div>
+        <div class="tb-right">
+          <div class="tb-search"><span>搜索片库与订阅...</span><span class="kbd mono">Ctrl K</span></div>
+          <span class="tb-cta">+ 新建订阅</span>
+        </div>
+      </header>
+
+      <main class="canvas">
+
+        <!-- ==================== 方案 A：瑞士三层精密总控台 ==================== -->
+        <div class="plan-view active" id="plan-A">
+          <!-- Tier 1: 4 + 4 + 4 等高齐平 KPI 行 -->
+          <section class="card c-4">
+            <div class="card-hd">
+              <h3 class="card-title"><span class="kpi-accent" style="background:var(--ym-col-1)"></span>媒体库统计</h3>
+              <span class="card-meta mono">近 30 天 +76</span>
+            </div>
+            <div class="stat-3">
+              <div class="stat-box">
+                <div class="stat-box-label">电影</div>
+                <div class="stat-box-val num">614</div>
+                <div class="stat-box-add num">+13</div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-box-label">电视剧</div>
+                <div class="stat-box-val num">74</div>
+                <div class="stat-box-add num">+16</div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-box-label">剧集</div>
+                <div class="stat-box-val num">1,653</div>
+                <div class="stat-box-add num">+58</div>
+              </div>
+            </div>
+          </section>
+
+          <section class="card c-4">
+            <div class="card-hd">
+              <h3 class="card-title"><span class="kpi-accent" style="background:var(--ym-col-3)"></span>网盘与 302 健康</h3>
+              <span class="chip primary">管理 STRM</span>
+            </div>
+            <div class="card-meta mono" style="margin-bottom:8px;">STRM 总数 6,454 · 联动删除待处理 0</div>
+            <div class="cloud-grid">
+              <div class="cloud-node">
+                <div>
+                  <div class="cloud-name">云盘通道 A</div>
+                  <div class="cloud-sub mono">302 直连</div>
+                </div>
+                <span class="chip ok">在线</span>
+              </div>
+              <div class="cloud-node">
+                <div>
+                  <div class="cloud-name">云盘通道 B</div>
+                  <div class="cloud-sub mono">302 直连</div>
+                </div>
+                <span class="chip ok">在线</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="card c-4">
+            <div class="card-hd">
+              <h3 class="card-title"><span class="kpi-accent" style="background:var(--ym-col-4)"></span>存储空间</h3>
+              <span class="chip mono">64.2%</span>
+            </div>
+            <div class="kpi-big num">30.17 <span style="font-size:13px;font-weight:500;color:var(--ym-ink-muted)">/ 47.02 GB</span></div>
+            <div class="prog-track"><div class="prog-fill" style="width:64.2%"></div></div>
+            <div class="kpi-sub">
+              <span>可用空间 16.85 GB</span>
+              <span class="mono">NAS · /data</span>
+            </div>
+          </section>
+
+          <!-- Tier 2: 左 8 列（Hero 推荐 + 双列近期整理）与右 4 列（速率 + 快捷操作 + 系统信息）底部对齐 -->
+          <div class="stack-col c-8">
+            <section class="card hero-card">
+              <div class="hero-art"></div>
+              <div class="hero-poster-mock">
+                <span class="mono" style="font-size:10px;color:#38bdf8;">4K · 豆瓣热门</span>
+                <span style="font-size:12px;font-weight:700;color:#fff;margin-top:2px;">星际远征 3</span>
+              </div>
+              <div class="hero-body">
+                <div class="hero-top">
+                  <span class="hero-pill">推荐影视</span>
+                  <span class="hero-pill">热门趋势 ▾</span>
+                </div>
+                <div>
+                  <h2 class="hero-h">星际远征 3</h2>
+                  <div class="hero-meta mono">2026 · 电影 · 科幻 / 冒险 · 评分 8.6</div>
+                  <p class="hero-overview">在跨越星海的最终章中，远征舰队必须在引力坍缩前解锁古代星门，完成人类文明的二次迁徙。</p>
+                </div>
+                <div class="hero-dots">
+                  <span class="hero-dot"></span>
+                  <span class="hero-dot active"></span>
+                  <span class="hero-dot"></span>
+                  <span class="hero-dot"></span>
+                  <span class="hero-dot"></span>
+                </div>
+              </div>
+            </section>
+
+            <section class="card flex-1">
+              <div class="card-hd">
+                <h3 class="card-title">近期整理</h3>
+                <span class="chip primary">查看全部</span>
+              </div>
+              <div class="import-grid-2">
+                <div class="import-row">
+                  <div class="poster-thumb">TV</div>
+                  <div style="min-width:0"><div class="imp-title">苍穹纪元 (2024)</div><div class="imp-sub mono">S01·E194 · 545.9 MB</div></div>
+                  <div class="imp-time">16h <span class="dot" style="background:var(--ym-success)"></span></div>
+                </div>
+                <div class="import-row">
+                  <div class="poster-thumb">TV</div>
+                  <div style="min-width:0"><div class="imp-title">永恒星火 (2023)</div><div class="imp-sub mono">S01·E189 · 783.3 MB</div></div>
+                  <div class="imp-time">16h <span class="dot" style="background:var(--ym-success)"></span></div>
+                </div>
+                <div class="import-row">
+                  <div class="poster-thumb">TV</div>
+                  <div style="min-width:0"><div class="imp-title">深空航线 (2025)</div><div class="imp-sub mono">S01·E254 · 1.41 GB</div></div>
+                  <div class="imp-time">2天 <span class="dot" style="background:var(--ym-success)"></span></div>
+                </div>
+                <div class="import-row">
+                  <div class="poster-thumb">TV</div>
+                  <div style="min-width:0"><div class="imp-title">星轨行者 (2024)</div><div class="imp-sub mono">S01·E171 · 1.71 GB</div></div>
+                  <div class="imp-time">3天 <span class="dot" style="background:var(--ym-success)"></span></div>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <div class="stack-col c-4">
+            <section class="card">
+              <div class="card-hd">
+                <h3 class="card-title">实时速率</h3>
+                <span class="card-meta mono">qBittorrent</span>
+              </div>
+              <div class="speed-pair">
+                <div class="speed-box">
+                  <div class="card-meta">↑ 上传速率</div>
+                  <div class="speed-val mono" style="color:var(--ym-primary)">1.24 MB/s</div>
+                </div>
+                <div class="speed-box">
+                  <div class="card-meta">↓ 下载速率</div>
+                  <div class="speed-val mono" style="color:var(--ym-success)">18.6 MB/s</div>
+                </div>
+              </div>
+              <div class="kv-row"><span>累计上传 / 下载</span><span class="mono">5.81 GB / 310.7 GB</span></div>
+            </section>
+
+            <section class="card">
+              <div class="card-hd">
+                <h3 class="card-title">快捷操作</h3>
+                <span class="card-meta">8 项入口</span>
+              </div>
+              <div class="qa-grid">
+                <div class="qa-item"><span class="qa-ico">识</span>识别</div>
+                <div class="qa-item"><span class="qa-ico">规</span>规则</div>
+                <div class="qa-item"><span class="qa-ico">志</span>日志</div>
+                <div class="qa-item"><span class="qa-ico">网</span>测速</div>
+                <div class="qa-item"><span class="qa-ico">词</span>词表</div>
+                <div class="qa-item"><span class="qa-ico">缓</span>缓存</div>
+                <div class="qa-item"><span class="qa-ico">任</span>服务</div>
+                <div class="qa-item"><span class="qa-ico">设</span>系统</div>
+              </div>
+            </section>
+
+            <section class="card flex-1">
+              <div class="card-hd">
+                <h3 class="card-title">系统信息</h3>
+                <span class="chip ok">运行正常</span>
+              </div>
+              <div class="sys-grid">
+                <div><div class="sys-k">主机名称</div><div class="sys-v mono">Demo-NAS</div></div>
+                <div><div class="sys-k">操作系统</div><div class="sys-v mono">Alpine 3.21</div></div>
+                <div><div class="sys-k">运行时间</div><div class="sys-v mono">2天 10时 18分</div></div>
+              </div>
+              <div class="sys-foot">
+                <span class="mono" style="color:var(--ym-ink-muted)">版本 <strong style="color:var(--ym-ink)">v0.2.2</strong></span>
+                <span style="color:var(--ym-primary);font-weight:600;">检查更新</span>
+              </div>
+            </section>
+          </div>
+
+          <!-- Tier 3: 4 + 4 + 4 齐平系统遥测与定时任务 -->
+          <section class="card c-4">
+            <div class="card-hd">
+              <h3 class="card-title">CPU 使用率</h3>
+              <span class="mono" style="font-weight:700;color:var(--ym-success)">2.4%</span>
+            </div>
+            <svg class="spark-svg" viewBox="0 0 320 74" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="gCpuA" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#34d399" stop-opacity="0.34"/>
+                  <stop offset="100%" stop-color="#34d399" stop-opacity="0.02"/>
+                </linearGradient>
+              </defs>
+              <path d="M0,62 C50,55 95,38 145,44 C205,52 250,46 320,40 L320,74 L0,74 Z" fill="url(#gCpuA)"/>
+              <path d="M0,62 C50,55 95,38 145,44 C205,52 250,46 320,40" fill="none" stroke="#34d399" stroke-width="2"/>
+            </svg>
+            <div class="spark-foot mono"><span>4 核 · 负载平稳</span><span>峰值 6.1%</span></div>
+          </section>
+
+          <section class="card c-4">
+            <div class="card-hd">
+              <h3 class="card-title">内存使用</h3>
+              <span class="mono" style="font-weight:700;color:var(--ym-primary)">57.6%</span>
+            </div>
+            <svg class="spark-svg" viewBox="0 0 320 74" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="gMemA" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.34"/>
+                  <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.02"/>
+                </linearGradient>
+              </defs>
+              <path d="M0,56 C65,48 115,34 175,32 C230,30 275,33 320,31 L320,74 L0,74 Z" fill="url(#gMemA)"/>
+              <path d="M0,56 C65,48 115,34 175,32 C230,30 275,33 320,31" fill="none" stroke="#38bdf8" stroke-width="2"/>
+            </svg>
+            <div class="spark-foot mono"><span>已用 4.39 / 7.67 GB</span><span>可用 3.28 GB</span></div>
+          </section>
+
+          <section class="card c-4">
+            <div class="card-hd">
+              <h3 class="card-title">后台任务</h3>
+              <span class="card-meta mono">6 项运行中</span>
+            </div>
+            <div class="sched-list">
+              <div class="sched-row"><span class="sched-name">下载完成自动整理与 Emby 刷新</span><span class="sched-next mono">2m 后</span></div>
+              <div class="sched-row"><span class="sched-name">直连 RSS 订阅轮询与自动推种</span><span class="sched-next mono">11m 后</span></div>
+              <div class="sched-row"><span class="sched-name">延迟回收站联动删除巡检</span><span class="sched-next mono">45s 后</span></div>
+            </div>
+          </section>
+        </div>
+
+        <!-- ==================== 方案 B：影院沉浸 Hero 首屏 ==================== -->
+        <div class="plan-view" id="plan-B">
+          <!-- Row 1: 8 Col Cinema Hero + 4 Col Stacked Summary -->
+          <section class="card hero-card c-8" style="min-height: 290px;">
+            <div class="hero-art"></div>
+            <div class="hero-poster-mock" style="width:150px;">
+              <span class="mono" style="font-size:10px;color:#38bdf8;">DOUBAN · 2026</span>
+              <span style="font-size:14px;font-weight:700;color:#fff;margin-top:3px;">星际远征 3</span>
+            </div>
+            <div class="hero-body" style="max-width: calc(100% - 180px);">
+              <div class="hero-top">
+                <span class="hero-pill">推荐影视</span>
+                <span class="hero-pill">热门趋势 ▾</span>
+                <span class="hero-pill">点击进入详情 →</span>
+              </div>
+              <div>
+                <h2 class="hero-h" style="font-size:28px;">星际远征 3</h2>
+                <div class="hero-meta mono">2026 · 电影 · 美国 / 剧情 科幻 冒险 · 评分 8.6</div>
+                <p class="hero-overview">首屏即影院焦点：大图轮播放在视觉黄金位，右侧紧贴媒体库数量与网盘 302 健康状态，首屏一次看完片库与推荐。</p>
+              </div>
+              <div class="hero-dots">
+                <span class="hero-dot"></span>
+                <span class="hero-dot active"></span>
+                <span class="hero-dot"></span>
+                <span class="hero-dot"></span>
+                <span class="hero-dot"></span>
+              </div>
+            </div>
+          </section>
+
+          <div class="stack-col c-4">
+            <section class="card">
+              <div class="card-hd">
+                <h3 class="card-title"><span class="kpi-accent" style="background:var(--ym-col-1)"></span>媒体库统计</h3>
+                <span class="card-meta mono">30 天 +76</span>
+              </div>
+              <div class="stat-3">
+                <div class="stat-box"><div class="stat-box-label">电影</div><div class="stat-box-val num">614</div></div>
+                <div class="stat-box"><div class="stat-box-label">剧集</div><div class="stat-box-val num">74</div></div>
+                <div class="stat-box"><div class="stat-box-label">分集</div><div class="stat-box-val num">1,653</div></div>
+              </div>
+            </section>
+            <section class="card flex-1">
+              <div class="card-hd">
+                <h3 class="card-title"><span class="kpi-accent" style="background:var(--ym-col-3)"></span>网盘 302 健康</h3>
+                <span class="chip ok">6,454 STRM</span>
+              </div>
+              <div class="cloud-grid">
+                <div class="cloud-node"><div><div class="cloud-name">云盘 A</div><div class="cloud-sub mono">302</div></div><span class="chip ok">在线</span></div>
+                <div class="cloud-node"><div><div class="cloud-name">云盘 B</div><div class="cloud-sub mono">302</div></div><span class="chip ok">在线</span></div>
+              </div>
+            </section>
+          </div>
+
+          <!-- Row 2: 4 + 4 + 4 -->
+          <section class="card c-4">
+            <div class="card-hd"><h3 class="card-title">近期整理</h3><span class="chip primary">查看全部</span></div>
+            <div class="import-list">
+              <div class="import-row"><div class="poster-thumb">TV</div><div style="min-width:0"><div class="imp-title">苍穹纪元 (2024)</div><div class="imp-sub mono">S01·E194 · 545.9 MB</div></div><span class="dot" style="background:var(--ym-success)"></span></div>
+              <div class="import-row"><div class="poster-thumb">TV</div><div style="min-width:0"><div class="imp-title">永恒星火 (2023)</div><div class="imp-sub mono">S01·E189 · 783.3 MB</div></div><span class="dot" style="background:var(--ym-success)"></span></div>
+              <div class="import-row"><div class="poster-thumb">TV</div><div style="min-width:0"><div class="imp-title">深空航线 (2025)</div><div class="imp-sub mono">S01·E254 · 1.41 GB</div></div><span class="dot" style="background:var(--ym-success)"></span></div>
+            </div>
+          </section>
+
+          <section class="card c-4">
+            <div class="card-hd"><h3 class="card-title">实时速率与存储</h3><span class="chip mono">64.2%</span></div>
+            <div class="speed-pair">
+              <div class="speed-box"><div class="card-meta">↑ 上传</div><div class="speed-val mono" style="color:var(--ym-primary)">1.24 MB/s</div></div>
+              <div class="speed-box"><div class="card-meta">↓ 下载</div><div class="speed-val mono" style="color:var(--ym-success)">18.6 MB/s</div></div>
+            </div>
+            <div class="prog-track"><div class="prog-fill" style="width:64.2%"></div></div>
+            <div class="kpi-sub"><span>已用 30.17 / 47.02 GB</span><span class="mono">可用 16.85 GB</span></div>
+          </section>
+
+          <section class="card c-4">
+            <div class="card-hd"><h3 class="card-title">后台任务</h3><span class="card-meta mono">6 项</span></div>
+            <div class="sched-list">
+              <div class="sched-row"><span class="sched-name">下载完成自动整理与刷新</span><span class="sched-next mono">2m 后</span></div>
+              <div class="sched-row"><span class="sched-name">直连 RSS 订阅轮询</span><span class="sched-next mono">11m 后</span></div>
+              <div class="sched-row"><span class="sched-name">延迟回收站联动删除</span><span class="sched-next mono">45s 后</span></div>
+              <div class="sched-row"><span class="sched-name">追剧订阅换源巡检</span><span class="sched-next mono">24m 后</span></div>
+            </div>
+          </section>
+
+          <!-- Row 3: 4 + 4 + 4 -->
+          <section class="card c-4">
+            <div class="card-hd"><h3 class="card-title">CPU 使用率</h3><span class="mono" style="color:var(--ym-success);font-weight:700">2.4%</span></div>
+            <svg class="spark-svg" viewBox="0 0 320 74" preserveAspectRatio="none">
+              <path d="M0,58 C70,48 130,42 195,46 C250,48 280,41 320,38" fill="none" stroke="#34d399" stroke-width="2"/>
+            </svg>
+          </section>
+          <section class="card c-4">
+            <div class="card-hd"><h3 class="card-title">内存使用</h3><span class="mono" style="color:var(--ym-primary);font-weight:700">4.39 / 7.67 GB</span></div>
+            <svg class="spark-svg" viewBox="0 0 320 74" preserveAspectRatio="none">
+              <path d="M0,52 C80,44 150,32 225,31 C270,31 295,30 320,30" fill="none" stroke="#38bdf8" stroke-width="2"/>
+            </svg>
+          </section>
+          <section class="card c-4">
+            <div class="card-hd"><h3 class="card-title">系统信息与快捷操作</h3><span class="mono card-meta">v0.2.2</span></div>
+            <div class="sys-grid" style="margin-bottom:8px;">
+              <div><div class="sys-k">主机</div><div class="sys-v mono">Demo-NAS</div></div>
+              <div><div class="sys-k">系统</div><div class="sys-v mono">Alpine 3.21</div></div>
+              <div><div class="sys-k">运行</div><div class="sys-v mono">2天 10时</div></div>
+            </div>
+            <div class="qa-grid">
+              <div class="qa-item">识别</div><div class="qa-item">规则</div><div class="qa-item">日志</div><div class="qa-item">系统</div>
+            </div>
+          </section>
+        </div>
+
+        <!-- ==================== 方案 C：极简 NAS 一屏运维 ==================== -->
+        <div class="plan-view" id="plan-C">
+          <!-- Row 1: 4 Equal Swiss Column KPI Cards (3+3+3+3) -->
+          <section class="card c-3">
+            <div class="card-hd"><h3 class="card-title"><span class="kpi-accent" style="background:var(--ym-col-1)"></span>片库总量</h3><span class="card-meta mono">Emby</span></div>
+            <div class="kpi-big num">2,341</div>
+            <div class="kpi-sub"><span>614 电影 · 74 剧</span><span class="kpi-delta">+76/月</span></div>
+          </section>
+          <section class="card c-3">
+            <div class="card-hd"><h3 class="card-title"><span class="kpi-accent" style="background:var(--ym-col-2)"></span>实时传输</h3><span class="card-meta mono">qB</span></div>
+            <div class="kpi-big num">18.6 <span style="font-size:13px;font-weight:500;color:var(--ym-ink-muted)">MB/s</span></div>
+            <div class="kpi-sub"><span>↑ 1.24 MB/s</span><span class="mono">310.7 GB</span></div>
+          </section>
+          <section class="card c-3">
+            <div class="card-hd"><h3 class="card-title"><span class="kpi-accent" style="background:var(--ym-col-3)"></span>有效 STRM</h3><span class="chip ok">2 通道</span></div>
+            <div class="kpi-big num">6,454</div>
+            <div class="kpi-sub"><span>302 直连正常</span><span class="mono">待删 0</span></div>
+          </section>
+          <section class="card c-3">
+            <div class="card-hd"><h3 class="card-title"><span class="kpi-accent" style="background:var(--ym-col-4)"></span>存储占用</h3><span class="mono card-meta">64.2%</span></div>
+            <div class="kpi-big num">30.17 <span style="font-size:13px;font-weight:500;color:var(--ym-ink-muted)">GB</span></div>
+            <div class="prog-track" style="margin:6px 0 4px"><div class="prog-fill" style="width:64.2%"></div></div>
+            <div class="kpi-sub"><span>可用 16.85 GB</span><span class="mono">共 47.0 GB</span></div>
+          </section>
+
+          <!-- Row 2: 7 Col Recent Imports + 5 Col Cloud + Scheduler -->
+          <section class="card c-7">
+            <div class="card-hd"><h3 class="card-title">近期整理入库</h3><span class="chip primary">查看全部</span></div>
+            <div class="import-list">
+              <div class="import-row"><div class="poster-thumb">TV</div><div style="min-width:0"><div class="imp-title">苍穹纪元 (2024)</div><div class="imp-sub mono">电视剧 · S01·E194 · 545.9 MB · 云盘通道 A</div></div><div class="imp-time">16 小时前 <span class="dot" style="background:var(--ym-success)"></span></div></div>
+              <div class="import-row"><div class="poster-thumb">TV</div><div style="min-width:0"><div class="imp-title">永恒星火 (2023)</div><div class="imp-sub mono">电视剧 · S01·E189 · 783.3 MB · 云盘通道 A</div></div><div class="imp-time">16 小时前 <span class="dot" style="background:var(--ym-success)"></span></div></div>
+              <div class="import-row"><div class="poster-thumb">TV</div><div style="min-width:0"><div class="imp-title">深空航线 (2025)</div><div class="imp-sub mono">电视剧 · S01·E254 · 1.41 GB · 云盘通道 B</div></div><div class="imp-time">2 天前 <span class="dot" style="background:var(--ym-success)"></span></div></div>
+              <div class="import-row"><div class="poster-thumb">TV</div><div style="min-width:0"><div class="imp-title">星轨行者 (2024)</div><div class="imp-sub mono">电视剧 · S01·E171 · 1.71 GB · 本地硬链</div></div><div class="imp-time">3 天前 <span class="dot" style="background:var(--ym-success)"></span></div></div>
+            </div>
+          </section>
+
+          <div class="stack-col c-5">
+            <section class="card">
+              <div class="card-hd"><h3 class="card-title">多网盘 302 通道</h3><span class="chip primary">管理 STRM</span></div>
+              <div class="cloud-grid">
+                <div class="cloud-node"><div><div class="cloud-name">云盘通道 A</div><div class="cloud-sub mono">302 直连 · 4,120 条</div></div><span class="chip ok">在线</span></div>
+                <div class="cloud-node"><div><div class="cloud-name">云盘通道 B</div><div class="cloud-sub mono">302 直连 · 2,334 条</div></div><span class="chip ok">在线</span></div>
+              </div>
+            </section>
+            <section class="card flex-1">
+              <div class="card-hd"><h3 class="card-title">后台定时服务</h3><span class="card-meta mono">6 项</span></div>
+              <div class="sched-list">
+                <div class="sched-row"><span class="sched-name">下载完成自动整理与 Emby 刷新</span><span class="sched-next mono">2m 后</span></div>
+                <div class="sched-row"><span class="sched-name">直连 RSS 订阅轮询与自动推种</span><span class="sched-next mono">11m 后</span></div>
+                <div class="sched-row"><span class="sched-name">延迟回收站联动删除巡检</span><span class="sched-next mono">45s 后</span></div>
+              </div>
+            </section>
+          </div>
+
+          <!-- Row 3: 4 + 4 + 4 Telemetry + System Info -->
+          <section class="card c-4">
+            <div class="card-hd"><h3 class="card-title">CPU 使用率</h3><span class="mono" style="color:var(--ym-success);font-weight:700">2.4%</span></div>
+            <svg class="spark-svg" viewBox="0 0 320 74" preserveAspectRatio="none">
+              <path d="M0,62 C55,55 100,40 160,44 C220,50 260,42 320,39" fill="none" stroke="#34d399" stroke-width="2"/>
+            </svg>
+          </section>
+          <section class="card c-4">
+            <div class="card-hd"><h3 class="card-title">内存使用</h3><span class="mono" style="color:var(--ym-primary);font-weight:700">57.6% · 4.39 GB</span></div>
+            <svg class="spark-svg" viewBox="0 0 320 74" preserveAspectRatio="none">
+              <path d="M0,55 C70,47 130,33 195,32 C250,31 285,31 320,30" fill="none" stroke="#38bdf8" stroke-width="2"/>
+            </svg>
+          </section>
+          <section class="card c-4">
+            <div class="card-hd"><h3 class="card-title">系统信息</h3><span class="mono card-meta">v0.2.2</span></div>
+            <div class="sys-grid">
+              <div><div class="sys-k">主机名称</div><div class="sys-v mono">Demo-NAS</div></div>
+              <div><div class="sys-k">操作系统</div><div class="sys-v mono">Alpine 3.21</div></div>
+              <div><div class="sys-k">运行时间</div><div class="sys-v mono">2天 10时</div></div>
+            </div>
+            <div class="sys-foot"><span class="card-meta">默认隐藏首页推荐轮播（改由探索页承载）</span><span style="color:var(--ym-primary);font-weight:600">检查更新</span></div>
+          </section>
+        </div>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- GridStack Coordinate Details -->
+  <section class="spec-panel" id="specPanel">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong style="font-size:13.5px;">方案对应 GridStack 12 列坐标（零重叠 · 行尾严丝合缝）</strong>
+      <span class="card-meta mono">cellHeight = 16px · margin = 8px</span>
+    </div>
+    <table class="spec-table mono" id="specTable"></table>
+  </section>
+</div>
+
+<script>
+  const PLAN_META = {
+    A: {
+      title: '方案 A · 瑞士三层精密总控台（所有行列严格齐平、零黑洞）',
+      desc: '彻底根治原版 4 大排版问题：① 修正首行高度与顶栏留白，不再遮挡卡片顶部；② 第 1 层三张核心概览卡严格等高齐平；③ 第 2 层左 8 列（推荐轮播 + 双列近期整理）与右 4 列（实时速率 + 快捷操作 + 系统信息）底部对齐，消除右下巨大空洞；④ 第 3 层 4+4+4 齐平展示 CPU / 内存 / 后台定时任务。',
+      rows: [
+        ['mediaStatistic', '媒体库统计（去音乐列）', 'x: 0, y: 0', 'w: 4, h: 10', '第 1 层齐平（160px）'],
+        ['cloudStrm', '网盘与 302 健康', 'x: 4, y: 0', 'w: 4, h: 10', '第 1 层齐平（160px）'],
+        ['storage', '存储空间', 'x: 8, y: 0', 'w: 4, h: 10', '第 1 层齐平（160px）'],
+        ['mediaRecommend', '推荐影视轮播', 'x: 0, y: 10', 'w: 8, h: 15', '第 2 层左主（共 27 行）'],
+        ['recentImports', '近期整理（双列紧凑）', 'x: 0, y: 25', 'w: 8, h: 12', '第 2 层左底，与右列 y=37 齐平'],
+        ['speed', '实时速率', 'x: 8, y: 10', 'w: 4, h: 10', '第 2 层右上'],
+        ['quickActions', '快捷操作（4×2）', 'x: 8, y: 20', 'w: 4, h: 9', '第 2 层右中'],
+        ['systemInfo', '系统信息', 'x: 8, y: 29', 'w: 4, h: 8', '第 2 层右下，与左列 y=37 齐平'],
+        ['cpu', 'CPU 使用率', 'x: 0, y: 37', 'w: 4, h: 11', '第 3 层齐平'],
+        ['memory', '内存使用', 'x: 4, y: 37', 'w: 4, h: 11', '第 3 层齐平'],
+        ['scheduler', '后台任务（内置 6 项）', 'x: 8, y: 37', 'w: 4, h: 11', '第 3 层齐平，告别空框'],
+      ]
+    },
+    B: {
+      title: '方案 B · 影院沉浸 Hero 首屏（视觉焦点优先，适合大屏）',
+      desc: '把修复好剧照的「推荐影视」大轮播提到首屏左上角（8 列宽），右侧叠放媒体库统计与网盘 302 健康；中层 4+4+4 展示近期整理、速率存储与后台任务；底层 4+4+4 展示 CPU、内存与系统信息，视觉上更像私人家庭影院门户。',
+      rows: [
+        ['mediaRecommend', '推荐影视 Hero 轮播', 'x: 0, y: 0', 'w: 8, h: 18', '首屏视觉焦点'],
+        ['mediaStatistic', '媒体库统计', 'x: 8, y: 0', 'w: 4, h: 9', '首屏右上'],
+        ['cloudStrm', '网盘与 302 健康', 'x: 8, y: 9', 'w: 4, h: 9', '首屏右下，与 Hero y=18 齐平'],
+        ['recentImports', '近期整理', 'x: 0, y: 18', 'w: 4, h: 13', '中层左'],
+        ['speed + storage', '实时速率与存储', 'x: 4, y: 18', 'w: 4, h: 13', '中层中'],
+        ['scheduler', '后台任务', 'x: 8, y: 18', 'w: 4, h: 13', '中层右'],
+        ['cpu', 'CPU 使用率', 'x: 0, y: 31', 'w: 4, h: 10', '底层左'],
+        ['memory', '内存使用', 'x: 4, y: 31', 'w: 4, h: 10', '底层中'],
+        ['systemInfo', '系统信息与快捷操作', 'x: 8, y: 31', 'w: 4, h: 10', '底层右'],
+      ]
+    },
+    C: {
+      title: '方案 C · 极简 NAS 一屏运维（高密度、默认去轮播、零滚动）',
+      desc: '遵循 Swiss Columns VI 手册 4 列柱色 KPI 思路：顶部 4 张等宽 KPI 卡一字排开；中间左 7 列近期入库 + 右 5 列网盘 302 与定时服务；底部 CPU / 内存 / 系统信息三列收尾。将推荐轮播默认关闭（需要时可在右上角自定义里重新勾开），一屏看完整个 NAS 状态。',
+      rows: [
+        ['kpiStrip', '4 柱色 KPI（片库/速率/STRM/存储）', 'x: 0..9, y: 0', 'w: 3×4, h: 9', '首行 4 等宽瑞士卡片'],
+        ['recentImports', '近期整理入库', 'x: 0, y: 9', 'w: 7, h: 18', '中层左主区'],
+        ['cloudStrm', '多网盘 302 通道', 'x: 7, y: 9', 'w: 5, h: 8', '中层右上'],
+        ['scheduler', '后台定时服务', 'x: 7, y: 17', 'w: 5, h: 10', '中层右下，与左区 y=27 齐平'],
+        ['cpu', 'CPU 使用率', 'x: 0, y: 27', 'w: 4, h: 10', '底层左'],
+        ['memory', '内存使用', 'x: 4, y: 27', 'w: 4, h: 10', '底层中'],
+        ['systemInfo', '系统信息', 'x: 8, y: 27', 'w: 4, h: 10', '底层右'],
+      ]
+    }
+  };
+
+  let currentPlan = 'A';
+
+  function renderSpec(plan) {
+    const table = document.getElementById('specTable');
+    const rows = PLAN_META[plan].rows;
+    table.innerHTML = '<thead><tr><th>卡片 ID</th><th>名称</th><th>坐标 (x, y)</th><th>尺寸 (w, h)</th><th>对齐说明</th></tr></thead><tbody>' +
+      rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td><td>${r[4]}</td></tr>`).join('') +
+      '</tbody>';
+  }
+
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      currentPlan = btn.dataset.plan;
+      document.querySelectorAll('.tab-btn').forEach(b => {
+        const active = b === btn;
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-selected', String(active));
+      });
+      document.querySelectorAll('.plan-view').forEach(v => v.classList.remove('active'));
+      document.getElementById('plan-' + currentPlan).classList.add('active');
+      document.getElementById('planTitle').textContent = PLAN_META[currentPlan].title;
+      document.getElementById('planDesc').textContent = PLAN_META[currentPlan].desc;
+      renderSpec(currentPlan);
+    });
+  });
+
+  document.getElementById('toggleSpecBtn').addEventListener('click', () => {
+    document.getElementById('specPanel').classList.toggle('open');
+  });
+
+  document.getElementById('toggleThemeBtn').addEventListener('click', (e) => {
+    const html = document.documentElement;
+    const next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    html.setAttribute('data-theme', next);
+    e.currentTarget.textContent = next === 'dark' ? '切换瑞士白' : '切换暗房黑';
+  });
+
+  renderSpec('A');
+</script>
+</body>
+</html>

@@ -85,22 +85,10 @@ const { canGoBack: showAppBackButton, goBack } = useAppBackNavigation({
 
 const rawMenus = computed(() => filterMenusByPermission(getNavMenus(t), userPermissions.value))
 
-function decorateMenus(items: NavMenu[]): NavMenu[] {
-  return items.map(item => {
-    if (item.to === '/downloading' && telemetry.value.activeDownloads > 0) {
-      return { ...item, badge: telemetry.value.activeDownloads, badgeTone: 'primary' }
-    }
-    if (item.to === '/history' && telemetry.value.failedTransfers > 0) {
-      return { ...item, badge: telemetry.value.failedTransfers, badgeTone: 'danger' }
-    }
-    return item
-  })
-}
-
-const startMenus = computed(() => decorateMenus(rawMenus.value.filter(item => item.header === t('menu.start'))))
-const discoveryMenus = computed(() => decorateMenus(rawMenus.value.filter(item => item.header === t('menu.discovery'))))
-const organizeMenus = computed(() => decorateMenus(rawMenus.value.filter(item => item.header === t('menu.organize'))))
-const systemMenus = computed(() => decorateMenus(rawMenus.value.filter(item => item.header === t('menu.system'))))
+const startMenus = computed(() => rawMenus.value.filter(item => item.header === t('menu.start')))
+const discoveryMenus = computed(() => rawMenus.value.filter(item => item.header === t('menu.discovery')))
+const organizeMenus = computed(() => rawMenus.value.filter(item => item.header === t('menu.organize')))
+const systemMenus = computed(() => rawMenus.value.filter(item => item.header === t('menu.system')))
 const getMenuIdentity = (item: NavMenu) => `${item.title}-${JSON.stringify(item.to ?? null)}`
 
 const isSmallNavbar = computed(() => Boolean(display.smAndDown?.value))

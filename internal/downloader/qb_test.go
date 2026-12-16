@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -52,5 +53,18 @@ func TestCleanSeedingRejectsMalformedOrUnrestrictedPolicy(t *testing.T) {
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("body %q expected 400, got %d %s", body, rec.Code, rec.Body.String())
 		}
+	}
+}
+
+func TestDecodeQBMaindataServerStateLargePayload(t *testing.T) {
+	// Simulate a >5 MiB torrents payload preceding server_state.
+	pad := strings.Repeat("x", 5<<20)
+	payload := `{"rid":1,"torrents":{"h1":{"name":"` + pad + `"}},"server_state":{"dl_info_speed":1024,"up_info_speed":2048,"alltime_dl":99999,"alltime_ul":88888,"free_space_on_disk":4294967296}}`
+	stats, ok := decodeQBMaindataServerState(strings.NewReader(payload))
+	if !ok {
+		t.Fatal("expected streaming maindata decode to succeed on >5 MiB payload")
+	}
+	if stats.FreeSpace != 4294967296 || stats.DownloadSize != 99999 || stats.UploadSpeed != 2048 {
+		t.Fatalf("unexpected decoded stats: %+v", stats)
 	}
 }

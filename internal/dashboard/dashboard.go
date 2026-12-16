@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
 	"runtime"
 	"strings"
 	"time"
@@ -47,6 +48,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/dashboard/memory", s.handleMemory)
 	mux.HandleFunc("GET /api/v1/dashboard/network", s.handleNetwork)
 	mux.HandleFunc("GET /api/v1/dashboard/schedule", s.handleSchedule)
+	mux.HandleFunc("GET /api/v1/dashboard/schedule/{id}/progress", s.handleScheduleProgress)
 	mux.HandleFunc("GET /api/v1/dashboard/processes", s.handleProcesses)
 	mux.HandleFunc("GET /api/v1/dashboard/recent_imports", s.handleRecentImports)
 	mux.HandleFunc("GET /api/v1/dashboard/system", s.handleSystemInfo)
@@ -152,16 +154,40 @@ func (s *Service) handleProcesses(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
+func (s *Service) handleScheduleProgress(w http.ResponseWriter, _ *http.Request) {
+	httpx.OK(w, map[string]any{
+		"enable": false,
+		"value":  0,
+		"text":   "",
+	})
+}
+
 func (s *Service) handleSystemInfo(w http.ResponseWriter, _ *http.Request) {
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
+	hostname, _ := os.Hostname()
+	if strings.TrimSpace(hostname) == "" {
+		hostname = "yomuse"
+	}
+	ver := "v0.2.2"
+	if s.sys != nil && strings.TrimSpace(s.sys.Version()) != "" {
+		ver = strings.TrimSpace(s.sys.Version())
+	}
+	uptime := int64(time.Since(s.startedAt).Seconds())
+	if uptime < 0 {
+		uptime = 0
+	}
 	httpx.OK(w, map[string]any{
-		"os":         runtime.GOOS,
-		"arch":       runtime.GOARCH,
-		"go_version": runtime.Version(),
-		"uptime":     int64(time.Since(s.startedAt).Seconds()),
-		"memory_mb":  float64(m.Alloc) / (1024 * 1024),
-		"goroutines": runtime.NumGoroutine(),
+		"hostname":         hostname,
+		"operating_system": readHostOS(),
+		"runtime":          uptime,
+		"version":          ver,
+		"os":               runtime.GOOS,
+		"arch":             runtime.GOARCH,
+		"go_version":       runtime.Version(),
+		"uptime":           uptime,
+		"memory_mb":        float64(m.Alloc) / (1024 * 1024),
+		"goroutines":       runtime.NumGoroutine(),
 	})
 }
 

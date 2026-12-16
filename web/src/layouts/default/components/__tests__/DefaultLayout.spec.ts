@@ -78,7 +78,10 @@ describe('DefaultLayout Swiss Columns shell', () => {
             template:
               '<div><header><slot name="navbar" :toggleVerticalOverlayNavActive="() => {}" /></header><aside><slot name="vertical-nav-content" /><slot name="after-vertical-nav-items" /></aside><main><slot /></main></div>',
           },
-          VerticalNavLink: { props: ['item'], template: '<span class="nav-item-stub">{{ item.title }}</span>' },
+          VerticalNavLink: {
+            props: ['item'],
+            template: '<span class="nav-item-stub" :data-badge="item.badge ?? \'\'">{{ item.title }}</span>',
+          },
           VerticalNavSectionTitle: { props: ['item'], template: '<span class="nav-sec-stub">{{ item.heading }}</span>' },
           SearchBar: true,
           ShortcutBar: true,
@@ -100,6 +103,7 @@ describe('DefaultLayout Swiss Columns shell', () => {
 
     await flushPromises()
     expect(wrapper.findAll('.nav-item-stub')).toHaveLength(9)
+    expect(wrapper.findAll('.nav-item-stub').every(node => !node.attributes('data-badge'))).toBe(true)
     expect(wrapper.find('.ym-engine-card').text()).toContain('RAM 42MB')
     expect(wrapper.find('.ym-subnav-bar').text()).toContain('推荐榜单')
     expect(wrapper.find('.ym-subnav-bar').text()).toContain('条件探索')

@@ -180,7 +180,7 @@ export default defineComponent({
   position: relative;
   z-index: 1;
   margin-block-start: 0;
-  padding-block-start: calc(var(--layout-navbar-safe-area-top, env(safe-area-inset-top, 0px)) + 4.75rem);
+  padding-block-start: calc(var(--layout-navbar-safe-area-top, env(safe-area-inset-top, 0px)) + 5.25rem);
 }
 
 .layout-wrapper.layout-nav-type-vertical {

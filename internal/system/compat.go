@@ -17,21 +17,74 @@ func (s *Service) registerCompatRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/system/update/status", func(w http.ResponseWriter, _ *http.Request) {
 		httpx.OK(w, map[string]any{"updates": []any{}})
 	})
-	mux.HandleFunc("GET /api/v1/system/module-catalog", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, []any{})
-	})
 	mux.HandleFunc("GET /api/v1/system/setting/public/{key}", s.handleGetPublicSetting)
-	mux.HandleFunc("GET /api/v1/plugin/", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, []any{})
-	})
-	mux.HandleFunc("GET /api/v1/plugin/remotes", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, []any{})
-	})
 	mux.HandleFunc("GET /api/v1/github/auth/status", func(w http.ResponseWriter, _ *http.Request) {
 		httpx.OK(w, map[string]any{"authorized": false})
 	})
+	mux.HandleFunc("GET /api/v1/github/community", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, nil)
+	})
 	mux.HandleFunc("GET /api/v1/message/webpush/public-key", func(w http.ResponseWriter, _ *http.Request) {
 		httpx.OK(w, map[string]any{"public_key": ""})
+	})
+	mux.HandleFunc("GET /api/v1/message/notification", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, []any{})
+	})
+	mux.HandleFunc("DELETE /api/v1/message/notification", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, map[string]any{"cleared": true})
+	})
+	mux.HandleFunc("GET /api/v1/download/clients", s.handleDownloadClients)
+	mux.HandleFunc("GET /api/v1/mediaserver/clients", s.handleMediaServerClients)
+	mux.HandleFunc("GET /api/v1/mediaserver/account-bindings", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, []any{})
+	})
+	mux.HandleFunc("POST /api/v1/mediaserver/account-bindings", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, map[string]any{})
+	})
+	mux.HandleFunc("GET /api/v1/system/usage/statistic", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, map[string]any{})
+	})
+	mux.HandleFunc("GET /api/v1/system/modulelist", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, []any{})
+	})
+	mux.HandleFunc("GET /api/v1/system/identifiers", func(w http.ResponseWriter, r *http.Request) {
+		raw, _, _ := s.store.GetSetting(r.Context(), "CustomIdentifiers")
+		httpx.OK(w, parseStringList(raw))
+	})
+	mux.HandleFunc("GET /api/v1/user/", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, []map[string]any{
+			{"id": 1, "name": "admin", "is_active": true, "is_superuser": true},
+		})
+	})
+	mux.HandleFunc("GET /api/v1/mfa/passkey/list", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, []any{})
+	})
+	mux.HandleFunc("GET /api/v1/transfer/tasks/manual-reviews", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, []any{})
+	})
+	mux.HandleFunc("GET /api/v1/history/download", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, []any{})
+	})
+	mux.HandleFunc("GET /api/v1/search/last/context", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, map[string]any{})
+	})
+	mux.HandleFunc("GET /api/v1/rule/custom", func(w http.ResponseWriter, r *http.Request) {
+		raw, _, _ := s.store.GetSetting(r.Context(), "CustomFilterRules")
+		var v any
+		if json.Unmarshal([]byte(raw), &v) == nil && v != nil {
+			httpx.OK(w, v)
+			return
+		}
+		httpx.OK(w, []any{})
+	})
+	mux.HandleFunc("GET /api/v1/rule/groups", func(w http.ResponseWriter, r *http.Request) {
+		raw, _, _ := s.store.GetSetting(r.Context(), "FilterRuleGroups")
+		var v any
+		if json.Unmarshal([]byte(raw), &v) == nil && v != nil {
+			httpx.OK(w, v)
+			return
+		}
+		httpx.OK(w, []any{})
 	})
 	mux.HandleFunc("GET /api/v1/system/message", s.handleMessageStream)
 	mux.HandleFunc("GET /api/v1/system/img/{cache}", s.handleImageProxy)
@@ -67,6 +120,56 @@ func (s *Service) registerCompatRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/mediaserver/notexists", func(w http.ResponseWriter, _ *http.Request) {
 		httpx.OK(w, []any{})
 	})
+}
+
+func (s *Service) handleDownloadClients(w http.ResponseWriter, r *http.Request) {
+	if raw, ok, _ := s.store.GetSetting(r.Context(), "Downloaders"); ok && strings.TrimSpace(raw) != "" {
+		var list []map[string]any
+		if json.Unmarshal([]byte(raw), &list) == nil {
+			out := make([]map[string]any, 0, len(list))
+			for _, item := range list {
+				if en, ok := item["enabled"].(bool); ok && !en {
+					continue
+				}
+				out = append(out, map[string]any{
+					"name": item["name"],
+					"type": item["type"],
+				})
+			}
+			httpx.OK(w, out)
+			return
+		}
+	}
+	if host, ok, _ := s.store.GetSetting(r.Context(), "QB_HOST"); ok && strings.TrimSpace(host) != "" {
+		httpx.OK(w, []map[string]any{{"name": "qBittorrent", "type": "qbittorrent"}})
+		return
+	}
+	httpx.OK(w, []any{})
+}
+
+func (s *Service) handleMediaServerClients(w http.ResponseWriter, r *http.Request) {
+	if raw, ok, _ := s.store.GetSetting(r.Context(), "MediaServers"); ok && strings.TrimSpace(raw) != "" {
+		var list []map[string]any
+		if json.Unmarshal([]byte(raw), &list) == nil {
+			out := make([]map[string]any, 0, len(list))
+			for _, item := range list {
+				if en, ok := item["enabled"].(bool); ok && !en {
+					continue
+				}
+				out = append(out, map[string]any{
+					"name": item["name"],
+					"type": item["type"],
+				})
+			}
+			httpx.OK(w, out)
+			return
+		}
+	}
+	if host, ok, _ := s.store.GetSetting(r.Context(), "EMBY_HOST"); ok && strings.TrimSpace(host) != "" {
+		httpx.OK(w, []map[string]any{{"name": "Emby", "type": "emby"}})
+		return
+	}
+	httpx.OK(w, []any{})
 }
 
 var publicSettingAllowlist = map[string]bool{

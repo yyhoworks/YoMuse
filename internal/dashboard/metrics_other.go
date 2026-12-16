@@ -21,3 +21,5 @@ func readHostMemory() (total, used, cached, available uint64, usage float64) {
 }
 
 func readHostCPU() float64 { return 0 }
+
+func readHostOS() string { return runtime.GOOS + " (" + runtime.GOARCH + ")" }

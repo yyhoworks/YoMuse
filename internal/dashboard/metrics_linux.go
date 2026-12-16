@@ -4,6 +4,7 @@ package dashboard
 
 import (
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -106,4 +107,19 @@ func readHostCPU() float64 {
 		pct = 100
 	}
 	return pct
+}
+
+func readHostOS() string {
+	raw, err := os.ReadFile("/etc/os-release")
+	if err == nil {
+		for _, line := range strings.Split(string(raw), "\n") {
+			if strings.HasPrefix(line, "PRETTY_NAME=") {
+				name := strings.Trim(strings.TrimPrefix(line, "PRETTY_NAME="), "\"' \r\n")
+				if name != "" {
+					return name + " (" + runtime.GOARCH + ")"
+				}
+			}
+		}
+	}
+	return "Linux (" + runtime.GOARCH + ")"
 }

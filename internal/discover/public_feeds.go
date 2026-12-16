@@ -138,6 +138,7 @@ func (s *Service) fetchDoubanCollection(ctx context.Context, slug, mediaType str
 		if poster == "" {
 			poster = it.Pic.Large
 		}
+		poster = normalizeDoubanImgURL(poster)
 		year := strings.TrimSpace(it.Year)
 		if year == "" && len(it.CardSub) >= 4 && it.CardSub[0] >= '1' && it.CardSub[0] <= '2' {
 			year = it.CardSub[:4]

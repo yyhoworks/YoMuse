@@ -51,8 +51,8 @@ describe('AnalyticsMediaStatistic', () => {
     expect(screen.getByText('12')).toBeInTheDocument()
     expect(screen.getByText('34')).toBeInTheDocument()
     expect(screen.getByText('56')).toBeInTheDocument()
-    expect(screen.getByText('7')).toBeInTheDocument()
-    expect(screen.getByText('+7 本月新增')).toBeInTheDocument()
+    expect(screen.queryByText('音乐')).not.toBeInTheDocument()
+    expect(screen.getByText('+3 本月新增')).toBeInTheDocument()
     expect(apiGet).toHaveBeenCalledWith('dashboard/statistic')
 
     request.resolve({
@@ -67,7 +67,8 @@ describe('AnalyticsMediaStatistic', () => {
     })
 
     await waitFor(() => expect(screen.getByText('21')).toBeInTheDocument())
-    expect(screen.getByText('+9 本月新增')).toBeInTheDocument()
+    expect(screen.getByText('+6 本月新增')).toBeInTheDocument()
+    expect(screen.queryByText('音乐')).not.toBeInTheDocument()
     expect(JSON.parse(localStorage.getItem(snapshotKey) ?? '{}').value).toMatchObject({
       movie_count: 21,
       tv_count: 43,
@@ -103,7 +104,7 @@ describe('AnalyticsMediaStatistic', () => {
     expect(screen.getByText('12')).toBeInTheDocument()
     expect(screen.getByText('34')).toBeInTheDocument()
     expect(screen.getByText('未获取')).toBeInTheDocument()
-    expect(screen.getByText('7')).toBeInTheDocument()
+    expect(screen.queryByText('音乐')).not.toBeInTheDocument()
   })
 
   it('keeps the newest KeepAlive response when initial refreshes finish out of order', async () => {

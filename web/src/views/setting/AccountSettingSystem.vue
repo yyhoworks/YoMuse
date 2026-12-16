@@ -1001,16 +1001,10 @@ async function disconnectGithubToken() {
   if (await githubAuth.disconnect()) $toast.success(t('githubToken.disconnected'))
 }
 
-/** 加载后端声明的可手动开关模块，前端不维护模块名称或清单副本。 */
+/** YoMuse 仅内置核心 Go 模块，不请求 MP3 Python 动态模块清单。 */
 async function loadModuleSettings() {
-  try {
-    const result = await api.get<{ modules?: ModuleSettingInfo[] }>('system/module-settings')
-    moduleSettings.value = Array.isArray(result.modules) ? result.modules : []
-    moduleSettingsLoaded.value = true
-  } catch (error) {
-    moduleSettingsLoaded.value = false
-    console.log(error)
-  }
+  moduleSettings.value = []
+  moduleSettingsLoaded.value = true
 }
 
 /** 判断模块设置是否开启；目录尚未返回时保持默认开启，避免设置页闪烁关闭相关项。 */
@@ -1037,17 +1031,10 @@ function handleModuleToggle(item: ModuleSettingInfo, enabled: boolean) {
   })
 }
 
-/** 加载 Agent 的 MCP 服务配置，并维护加载状态。 */
+/** YoMuse 已剪枝 AI Agent / MCP 模块，不请求 MCP 服务列表。 */
 async function loadAgentMcpServers() {
-  loadingAgentMcpServers.value = true
-  try {
-    const result = await api.get<{ servers?: AgentMcpServer[] }>('message/agent/mcp/servers')
-    agentMcpServers.value = result.servers || []
-  } catch (error) {
-    console.log(error)
-  } finally {
-    loadingAgentMcpServers.value = false
-  }
+  agentMcpServers.value = []
+  loadingAgentMcpServers.value = false
 }
 
 /** 将 MCP 弹窗保存后的服务列表同步回设置页。 */

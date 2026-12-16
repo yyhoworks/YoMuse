@@ -165,7 +165,7 @@ onActivated(() => {
 .dashboard-stat-grid {
   display: grid;
   flex: 1 1 auto;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
 }
 
 .dashboard-stat-item {

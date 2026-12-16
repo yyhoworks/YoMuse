@@ -105,6 +105,12 @@ func (s *Service) handleImageProxy(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "image host not allowed", http.StatusForbidden)
 		return
 	}
+	// img9.doubanio.com serves EdgeOne JS challenges to non-browser TLS stacks;
+	// img1.doubanio.com mirrors identical Douban paths cleanly.
+	if strings.EqualFold(host, "img9.doubanio.com") {
+		u.Host = "img1.doubanio.com"
+		host = "img1.doubanio.com"
+	}
 
 	isConfiguredEmby := false
 	if embyHost != "" {
@@ -128,7 +134,8 @@ func (s *Service) handleImageProxy(w http.ResponseWriter, r *http.Request) {
 
 	dialer := &net.Dialer{Timeout: 8 * time.Second}
 	transport := &http.Transport{
-		Proxy: proxyFunc,
+		Proxy:             proxyFunc,
+		ForceAttemptHTTP2: true,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			if !isConfiguredEmby && !usingProxy {
 				h, _, _ := net.SplitHostPort(addr)
@@ -164,9 +171,12 @@ func (s *Service) handleImageProxy(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid upstream request", http.StatusBadRequest)
 		return
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36")
 	if strings.Contains(strings.ToLower(host), "doubanio.com") {
-		req.Header.Set("Referer", "https://movie.douban.com/")
+		req.Header.Set("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1")
+		req.Header.Set("Referer", "https://m.douban.com/")
+		req.Header.Set("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
+	} else {
+		req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36")
 	}
 
 	resp, err := client.Do(req)
@@ -194,9 +204,18 @@ func (s *Service) handleImageProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ct := resp.Header.Get("Content-Type")
-	if ct == "" || !strings.HasPrefix(strings.ToLower(ct), "image/") {
-		ct = "image/jpeg"
+	ct := strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Type")))
+	trimmedHead := strings.TrimSpace(string(data[:min(len(data), 64)]))
+	if strings.HasPrefix(ct, "text/") || strings.Contains(ct, "javascript") || strings.HasPrefix(trimmedHead, "<script") || strings.HasPrefix(trimmedHead, "<!DOCTYPE") || strings.HasPrefix(trimmedHead, "<html") {
+		http.Error(w, "upstream returned non-image response", http.StatusBadGateway)
+		return
+	}
+	if ct == "" || !strings.HasPrefix(ct, "image/") {
+		ct = http.DetectContentType(data)
+		if !strings.HasPrefix(strings.ToLower(ct), "image/") {
+			http.Error(w, "upstream content is not an image", http.StatusBadGateway)
+			return
+		}
 	}
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Cache-Control", "public, max-age=86400")

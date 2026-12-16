@@ -123,3 +123,30 @@ func TestClassificationPolicyCompatEndpoint(t *testing.T) {
 		t.Fatalf("expected GET after PUT to reflect saved policy, got: %s", getRec.Body.String())
 	}
 }
+
+func TestCompatZero404Endpoints(t *testing.T) {
+	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	svc := New(t.Context(), st, nil, "v0.2.2", nil)
+	mux := http.NewServeMux()
+	svc.RegisterRoutes(mux)
+
+	for _, ep := range []string{
+		"/api/v1/message/notification",
+		"/api/v1/download/clients",
+		"/api/v1/mediaserver/clients",
+		"/api/v1/system/usage/statistic",
+		"/api/v1/user/",
+		"/api/v1/mfa/passkey/list",
+	} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, ep, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s expected 200, got %d: %s", ep, rec.Code, rec.Body.String())
+		}
+	}
+}

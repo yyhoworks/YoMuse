@@ -11,7 +11,6 @@ import (
 )
 
 const sitePrioritiesKey = "SITE_PRIORITIES_JSON"
-const siteStatsCacheKey = "SITE_STATS_CACHE_JSON"
 
 func (s *Service) loadPriorities(ctx context.Context) map[string]int {
 	out := map[string]int{}
@@ -73,18 +72,4 @@ func (s *Service) handleSavePriorities(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.OKMessage(w, "优先级已保存", map[string]any{"saved": true, "updated": updated})
-}
-
-func (s *Service) loadCachedStats(ctx context.Context) []SiteStat {
-	out := []SiteStat{}
-	if raw, ok, _ := s.store.GetSetting(ctx, siteStatsCacheKey); ok && strings.TrimSpace(raw) != "" {
-		_ = json.Unmarshal([]byte(raw), &out)
-	}
-	return out
-}
-
-func (s *Service) saveCachedStats(ctx context.Context, stats []SiteStat) {
-	if b, err := json.Marshal(stats); err == nil {
-		_ = s.store.SetSetting(ctx, siteStatsCacheKey, string(b))
-	}
 }

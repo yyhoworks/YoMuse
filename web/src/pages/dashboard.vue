@@ -49,12 +49,12 @@ const DASHBOARD_GRID_ANIMATION_MAX_WAIT_FRAMES = 12
 const DASHBOARD_GRID_SIZE_SOURCE_SELECTOR = '[data-layout-size-source]'
 const DASHBOARD_ENABLE_STORAGE_KEY = 'MP_DASHBOARD'
 const DASHBOARD_ORDER_STORAGE_KEY = 'MP_DASHBOARD_ORDER'
-const DASHBOARD_GRID_LAYOUT_STORAGE_KEY_PREFIX = 'MP_DASHBOARD_GRID_LAYOUT'
-const DASHBOARD_GRID_AUTO_HEIGHT_STORAGE_KEY_PREFIX = 'MP_DASHBOARD_GRID_AUTO_HEIGHTS'
+const DASHBOARD_GRID_LAYOUT_STORAGE_KEY_PREFIX = 'YM_DASHBOARD_GRID_LAYOUT_V2'
+const DASHBOARD_GRID_AUTO_HEIGHT_STORAGE_KEY_PREFIX = 'YM_DASHBOARD_GRID_AUTO_HEIGHTS_V2'
 const DASHBOARD_ENABLE_CONFIG_KEY = 'Dashboard'
 const DASHBOARD_ORDER_CONFIG_KEY = 'DashboardOrder'
-const DASHBOARD_GRID_LAYOUT_CONFIG_KEY = 'DashboardGridLayout'
-const DASHBOARD_GRID_LAYOUT_CONFIG_KEY_PREFIX = 'DashboardGridLayout'
+const DASHBOARD_GRID_LAYOUT_CONFIG_KEY = 'DashboardGridLayoutV2'
+const DASHBOARD_GRID_LAYOUT_CONFIG_KEY_PREFIX = 'DashboardGridLayoutV2'
 const DASHBOARD_INITIAL_CONTENT_LOADING_KEY = 'dashboard-initial-content'
 
 type DashboardEnableConfig = Record<string, boolean>
@@ -75,19 +75,19 @@ interface DashboardGridLayoutItem {
   h?: number
 }
 
-// 参考桌面端设计稿定义默认排布；用户保存过的布局仍优先于这里的初始值。
+// 方案 A：瑞士三层精密总控台（12 列严丝合缝，首行 h:10 防顶栏裁切，中层左右底部齐平 y:38，底层三列等高）。
 const DASHBOARD_DESKTOP_DEFAULT_LAYOUT: DashboardGridLayoutConfig = {
-  storage: { x: 0, y: 0, w: 4, h: 7 },
-  mediaStatistic: { x: 4, y: 0, w: 8, h: 7 },
-  cloudStrm: { x: 0, y: 7, w: 4, h: 12 },
-  speed: { x: 4, y: 7, w: 4, h: 12 },
-  scheduler: { x: 8, y: 7, w: 4, h: 15 },
-  recentImports: { x: 0, y: 19, w: 4, h: 15 },
-  memory: { x: 4, y: 19, w: 4, h: DASHBOARD_RESOURCE_CHART_ROWS },
-  cpu: { x: 8, y: 22, w: 4, h: DASHBOARD_RESOURCE_CHART_ROWS },
-  quickActions: { x: 4, y: 30, w: 4, h: 5 },
-  systemInfo: { x: 8, y: 33, w: 4, h: 6 },
-  mediaRecommend: { x: 0, y: 39, w: 8, h: 17 },
+  mediaStatistic: { x: 0, y: 0, w: 5, h: 10 },
+  cloudStrm: { x: 5, y: 0, w: 4, h: 10 },
+  storage: { x: 9, y: 0, w: 3, h: 10 },
+  mediaRecommend: { x: 0, y: 10, w: 8, h: 15 },
+  speed: { x: 8, y: 10, w: 4, h: 12 },
+  quickActions: { x: 8, y: 22, w: 4, h: 8 },
+  recentImports: { x: 0, y: 25, w: 8, h: 13 },
+  systemInfo: { x: 8, y: 30, w: 4, h: 8 },
+  cpu: { x: 0, y: 38, w: 4, h: DASHBOARD_RESOURCE_CHART_ROWS },
+  memory: { x: 4, y: 38, w: 4, h: DASHBOARD_RESOURCE_CHART_ROWS },
+  scheduler: { x: 8, y: 38, w: 4, h: DASHBOARD_RESOURCE_CHART_ROWS },
 }
 
 // 单个设备档位的仪表盘配置，将布局与显示项绑定到同一份持久化数据。
@@ -345,9 +345,7 @@ const pluginDashboardMeta = ref<PluginDashboardMetaItem[]>([])
 // 插件仪表板的刷新状态
 const pluginDashboardRefreshStatus = ref<{ [key: string]: boolean }>({})
 
-// 请求序号只负责丢弃乱序响应；已接受代际用于约束详情响应不得跨运行态恢复旧卡片。
-let latestPluginDashboardMetaRequestId = 0
-let acceptedPluginDashboardMetaGeneration = 0
+const acceptedPluginDashboardMetaGeneration = 0
 
 // 当前启用且可渲染的仪表板 Grid 项。
 const dashboardGridItems = computed<DashboardGridItem[]>(() =>
@@ -787,6 +785,54 @@ function getDashboardGridLayoutConfigKey(profile: DashboardLayoutProfile) {
   return `${DASHBOARD_GRID_LAYOUT_CONFIG_KEY_PREFIX}${profile === 'mobile' ? 'Mobile' : 'Tablet'}`
 }
 
+const LEGACY_DASHBOARD_GRID_LAYOUT_STORAGE_KEY_PREFIX = 'MP_DASHBOARD_GRID_LAYOUT'
+const LEGACY_DASHBOARD_GRID_LAYOUT_CONFIG_KEY_PREFIX = 'DashboardGridLayout'
+
+function getLegacyDashboardGridLayoutStorageKey(profile: DashboardLayoutProfile) {
+  if (profile === 'desktop') return LEGACY_DASHBOARD_GRID_LAYOUT_STORAGE_KEY_PREFIX
+
+  return `${LEGACY_DASHBOARD_GRID_LAYOUT_STORAGE_KEY_PREFIX}_${profile.toUpperCase()}`
+}
+
+function getLegacyDashboardGridLayoutConfigKey(profile: DashboardLayoutProfile) {
+  if (profile === 'desktop') return LEGACY_DASHBOARD_GRID_LAYOUT_CONFIG_KEY_PREFIX
+
+  return `${LEGACY_DASHBOARD_GRID_LAYOUT_CONFIG_KEY_PREFIX}${profile === 'mobile' ? 'Mobile' : 'Tablet'}`
+}
+
+// 升级至 V2 齐平默认布局时，仅迁移旧档位中的卡片显示偏好（enabled），重置旧坐标 items。
+async function migrateLegacyDashboardProfileEnabled(
+  profile: DashboardLayoutProfile,
+  targetConfigKey: string,
+  targetStorageKey: string,
+): Promise<DashboardProfileConfig | undefined> {
+  const legacyLocal = readLocalDashboardConfig(
+    getLegacyDashboardGridLayoutStorageKey(profile),
+    normalizeDashboardProfileConfig,
+  )
+  let legacyEnabled = legacyLocal?.enabled
+  if (legacyEnabled === undefined) {
+    try {
+      const legacyRemoteResp = await api.get<{ value?: unknown }>(
+        `/user/config/${getLegacyDashboardGridLayoutConfigKey(profile)}`,
+        { feedback: 'silent' },
+      )
+      legacyEnabled = normalizeDashboardProfileConfig(legacyRemoteResp.value)?.enabled
+    } catch {
+      // 忽略旧配置读取失败
+    }
+  }
+  if (legacyEnabled === undefined) return undefined
+  const migrated: DashboardProfileConfig = {
+    enabled: legacyEnabled,
+    items: {},
+    updatedAt: Date.now(),
+  }
+  saveLocalDashboardConfig(targetStorageKey, migrated)
+  void queueDashboardProfileRemoteSave(targetConfigKey, migrated).catch(error => console.error(error))
+  return migrated
+}
+
 // 加载指定设备档位的仪表盘配置，远端旧布局缺少显示项时保留本地新版显示项。
 async function loadDashboardProfileConfig(profile: DashboardLayoutProfile) {
   const configKey = getDashboardGridLayoutConfigKey(profile)
@@ -823,12 +869,14 @@ async function loadDashboardProfileConfig(profile: DashboardLayoutProfile) {
 
     if (localConfig !== undefined) {
       await queueDashboardProfileRemoteSave(configKey, localConfig)
+      return localConfig
     }
   } catch (error) {
     console.error(error)
   }
 
-  return localConfig
+  if (localConfig !== undefined) return localConfig
+  return migrateLegacyDashboardProfileEnabled(profile, configKey, storageKey)
 }
 
 // 从本地存储读取并归一化指定的仪表板配置。
@@ -1233,50 +1281,9 @@ function buildPluginDashboardId(plugin_id: string, key?: string) {
   return plugin_id + ':' + key
 }
 
-// 调用API获取所有插件的仪表板元信息
+// YoMuse 已剪枝 Python 插件体系，仪表盘不再请求 /plugin/dashboard/meta。
 async function getPluginDashboardMeta() {
-  const requestId = ++latestPluginDashboardMetaRequestId
-
-  try {
-    const nextPluginDashboardMeta: PluginDashboardMetaItem[] = (await api.get('/plugin/dashboard/meta')) ?? []
-    if (requestId !== latestPluginDashboardMetaRequestId) return
-
-    const metaGeneration = ++acceptedPluginDashboardMetaGeneration
-
-    const nextPluginDashboardIds = new Set(
-      nextPluginDashboardMeta.map(item => buildPluginDashboardId(item.id, item.key)),
-    )
-    const removedPluginDashboardIds = pluginDashboardMeta.value
-      .map(item => buildPluginDashboardId(item.id, item.key))
-      .filter(id => !nextPluginDashboardIds.has(id))
-
-    pluginDashboardMeta.value = nextPluginDashboardMeta
-    if (removedPluginDashboardIds.length > 0) {
-      const removedIdSet = new Set(removedPluginDashboardIds)
-      removedPluginDashboardIds.forEach(pluginDashboardId => {
-        clearPluginDashboardTimer(pluginDashboardId)
-        delete pluginDashboardRefreshStatus.value[pluginDashboardId]
-      })
-      // 运行态集合不再包含这些插件时移除渲染配置；用户保存的启用与布局偏好继续保留。
-      dashboardConfigs.value = dashboardConfigs.value.filter(
-        item => !removedIdSet.has(buildPluginDashboardId(item.id, item.key)),
-      )
-    }
-
-    if (!isNullOrEmptyObject(pluginDashboardMeta.value)) {
-      // 下载插件仪表板配置
-      await Promise.all(
-        pluginDashboardMeta.value.map(async pluginDashboard => {
-          const pluginDashboardId = buildPluginDashboardId(pluginDashboard.id, pluginDashboard.key)
-          // 初始化插件仪表板的刷新状态
-          pluginDashboardRefreshStatus.value[pluginDashboardId] = true
-          await getPluginDashboard(pluginDashboard.id, pluginDashboard.key ?? '', metaGeneration)
-        }),
-      )
-    }
-  } catch (error) {
-    console.error(error)
-  }
+  pluginDashboardMeta.value = []
 }
 
 // 清理指定插件仪表板的定时刷新任务。

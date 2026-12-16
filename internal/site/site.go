@@ -2,12 +2,7 @@ package site
 
 import (
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/md5"
-	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -50,19 +45,57 @@ func (f *FlexID) UnmarshalJSON(b []byte) error {
 	return fmt.Errorf("invalid site id: %s", s)
 }
 
+// FlexBoolInt unmarshals both JSON booleans (from SiteAddEditDialog switches) and 0/1 ints.
+type FlexBoolInt int
+
+func (f *FlexBoolInt) UnmarshalJSON(b []byte) error {
+	s := strings.TrimSpace(string(b))
+	switch s {
+	case "", "null", "false", "0", `"0"`, `"false"`:
+		*f = 0
+		return nil
+	case "true", "1", `"1"`, `"true"`:
+		*f = 1
+		return nil
+	}
+	var n int
+	if err := json.Unmarshal(b, &n); err == nil {
+		if n != 0 {
+			*f = 1
+		} else {
+			*f = 0
+		}
+		return nil
+	}
+	return fmt.Errorf("invalid bool/int flag: %s", s)
+}
+
 // Site describes a configured PT/indexer site (Prowlarr, direct RSS, or thin generic NexusPHP).
 type Site struct {
-	ID         FlexID  `json:"id"`
-	Name       string  `json:"name"`
-	Domain     string  `json:"domain,omitempty"`
-	URL        string  `json:"url,omitempty"`
-	Kind       string  `json:"kind"` // "prowlarr" | "rss" | "nexusphp"
-	RSSURL     string  `json:"rss"`
-	Cookie     string  `json:"cookie,omitempty"`
-	HRHours    int     `json:"hr_hours"`
-	MinRatio   float64 `json:"min_ratio"`
-	IsActive   bool    `json:"is_active"`
-	SignInNote string  `json:"signin_note,omitempty"`
+	ID            FlexID      `json:"id"`
+	Name          string      `json:"name"`
+	Domain        string      `json:"domain,omitempty"`
+	URL           string      `json:"url,omitempty"`
+	Pri           int         `json:"pri"`
+	Kind          string      `json:"kind"` // "prowlarr" | "rss" | "nexusphp"
+	RSSURL        string      `json:"rss"`
+	Cookie        string      `json:"cookie,omitempty"`
+	UA            *string     `json:"ua,omitempty"`
+	APIKey        *string     `json:"apikey,omitempty"`
+	Token         *string     `json:"token,omitempty"`
+	Proxy         FlexBoolInt `json:"proxy"`
+	Filter        *string     `json:"filter,omitempty"`
+	Render        FlexBoolInt `json:"render"`
+	Public        FlexBoolInt `json:"public"`
+	Timeout       int         `json:"timeout"`
+	LimitInterval *int        `json:"limit_interval,omitempty"`
+	LimitCount    *int        `json:"limit_count,omitempty"`
+	LimitSeconds  *int        `json:"limit_seconds,omitempty"`
+	Downloader    *string     `json:"downloader,omitempty"`
+	HRHours       int         `json:"hr_hours"`
+	MinRatio      float64     `json:"min_ratio"`
+	IsActive      bool        `json:"is_active"`
+	SignInNote    string      `json:"signin_note,omitempty"`
 }
 
 // SiteStat holds lightweight NexusPHP traffic statistics.
@@ -91,10 +124,27 @@ func New(st *store.Store) *Service {
 }
 
 type siteMetaPayload struct {
-	URL    string `json:"url"`
-	Cookie string `json:"cookie"`
-	UA     string `json:"ua"`
-	Proxy  bool   `json:"proxy"`
+	Domain        string `json:"domain,omitempty"`
+	URL           string `json:"url"`
+	Cookie        string `json:"cookie"`
+	UA            string `json:"ua"`
+	APIKey        string `json:"apikey,omitempty"`
+	Token         string `json:"token,omitempty"`
+	Filter        string `json:"filter,omitempty"`
+	Downloader    string `json:"downloader,omitempty"`
+	Proxy         bool   `json:"proxy"`
+	Render        int    `json:"render,omitempty"`
+	Public        int    `json:"public,omitempty"`
+	Timeout       int    `json:"timeout,omitempty"`
+	Pri           int    `json:"pri,omitempty"`
+	LimitInterval *int   `json:"limit_interval,omitempty"`
+	LimitCount    *int   `json:"limit_count,omitempty"`
+	LimitSeconds  *int   `json:"limit_seconds,omitempty"`
+}
+
+func normalizeDomain(host string) string {
+	h := strings.ToLower(strings.TrimSpace(host))
+	return strings.TrimPrefix(h, "www.")
 }
 
 func (s *Service) loadSiteMeta(ctx context.Context, id string) siteMetaPayload {
@@ -111,16 +161,57 @@ func (s *Service) loadSiteMeta(ctx context.Context, id string) siteMetaPayload {
 	return meta
 }
 
-func (s *Service) hydrateMeta(ctx context.Context, st *Site) {
+func (s *Service) hydrateMeta(ctx context.Context, st *Site, includeSecrets bool) {
 	meta := s.loadSiteMeta(ctx, string(st.ID))
 	if meta.URL != "" {
 		st.URL = meta.URL
-		if parsed, err := url.Parse(meta.URL); err == nil && parsed.Hostname() != "" {
-			st.Domain = parsed.Hostname()
+	}
+	if strings.TrimSpace(meta.Domain) != "" {
+		st.Domain = normalizeDomain(meta.Domain)
+	} else if st.URL != "" {
+		if parsed, err := url.Parse(st.URL); err == nil && parsed.Hostname() != "" {
+			st.Domain = normalizeDomain(parsed.Hostname())
 		}
 	} else if st.RSSURL != "" {
 		if parsed, err := url.Parse(st.RSSURL); err == nil && parsed.Hostname() != "" {
-			st.Domain = parsed.Hostname()
+			st.Domain = normalizeDomain(parsed.Hostname())
+		}
+	}
+	if meta.UA != "" {
+		v := meta.UA
+		st.UA = &v
+	}
+	if meta.Proxy {
+		st.Proxy = 1
+	}
+	if meta.Filter != "" {
+		v := meta.Filter
+		st.Filter = &v
+	}
+	if meta.Downloader != "" {
+		v := meta.Downloader
+		st.Downloader = &v
+	}
+	st.Render = FlexBoolInt(meta.Render)
+	st.Public = FlexBoolInt(meta.Public)
+	if meta.Timeout > 0 {
+		st.Timeout = meta.Timeout
+	} else {
+		st.Timeout = 15
+	}
+	st.Pri = meta.Pri
+	st.LimitInterval = meta.LimitInterval
+	st.LimitCount = meta.LimitCount
+	st.LimitSeconds = meta.LimitSeconds
+	if includeSecrets {
+		st.Cookie = meta.Cookie
+		if meta.APIKey != "" {
+			v := meta.APIKey
+			st.APIKey = &v
+		}
+		if meta.Token != "" {
+			v := meta.Token
+			st.Token = &v
 		}
 	}
 }
@@ -147,7 +238,7 @@ func (s *Service) List(ctx context.Context) ([]Site, error) {
 		return nil, err
 	}
 	for i := range out {
-		s.hydrateMeta(ctx, &out[i])
+		s.hydrateMeta(ctx, &out[i], false)
 	}
 	s.sortSitesByPriority(ctx, out)
 	return out, nil
@@ -164,7 +255,7 @@ func (s *Service) GetByID(ctx context.Context, id string) (Site, error) {
 	}
 	st.ID = FlexID(rawID)
 	st.IsActive = en == 1
-	s.hydrateMeta(ctx, &st)
+	s.hydrateMeta(ctx, &st, true)
 	return st, nil
 }
 
@@ -199,6 +290,44 @@ func (s *Service) Save(ctx context.Context, st *Site) error {
 	}
 	if st.URL != "" {
 		_ = s.store.SetSetting(ctx, "SITE_URL_"+string(st.ID), st.URL)
+	}
+	meta := s.loadSiteMeta(ctx, string(st.ID))
+	if st.Domain != "" {
+		meta.Domain = normalizeDomain(st.Domain)
+	}
+	if st.URL != "" {
+		meta.URL = st.URL
+	}
+	if st.Cookie != "" {
+		meta.Cookie = st.Cookie
+	}
+	if st.UA != nil {
+		meta.UA = strings.TrimSpace(*st.UA)
+	}
+	if st.APIKey != nil {
+		meta.APIKey = strings.TrimSpace(*st.APIKey)
+	}
+	if st.Token != nil {
+		meta.Token = strings.TrimSpace(*st.Token)
+	}
+	if st.Filter != nil {
+		meta.Filter = strings.TrimSpace(*st.Filter)
+	}
+	if st.Downloader != nil {
+		meta.Downloader = strings.TrimSpace(*st.Downloader)
+	}
+	meta.Proxy = st.Proxy != 0
+	meta.Render = int(st.Render)
+	meta.Public = int(st.Public)
+	if st.Timeout > 0 {
+		meta.Timeout = st.Timeout
+	}
+	meta.Pri = st.Pri
+	meta.LimitInterval = st.LimitInterval
+	meta.LimitCount = st.LimitCount
+	meta.LimitSeconds = st.LimitSeconds
+	if b, err := json.Marshal(meta); err == nil {
+		_ = s.store.SetSetting(ctx, "site_meta:"+string(st.ID), string(b))
 	}
 	return nil
 }
@@ -307,71 +436,38 @@ func (s *Service) FetchStatistics(ctx context.Context) ([]SiteStat, error) {
 	return out, nil
 }
 
-// DecryptCookieCloud decrypts CryptoJS AES-CBC OpenSSL salted ciphertext from a CookieCloud server.
-func DecryptCookieCloud(uuid, password, encryptedB64 string) ([]byte, error) {
-	pass := md5Hex(uuid + "-" + password)
-	if len(pass) > 16 {
-		pass = pass[:16]
-	}
-	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encryptedB64))
-	if err != nil || len(raw) < 16 || string(raw[:8]) != "Salted__" {
-		return nil, errors.New("CookieCloud 密文格式无效")
-	}
-	salt := raw[8:16]
-	ct := raw[16:]
-	key, iv := evpBytesToKey([]byte(pass), salt, 32, 16)
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	if len(ct) == 0 || len(ct)%aes.BlockSize != 0 {
-		return nil, errors.New("CookieCloud 密文长度无效")
-	}
-	plain := make([]byte, len(ct))
-	cipher.NewCBCDecrypter(block, iv).CryptBlocks(plain, ct)
-	pad := int(plain[len(plain)-1])
-	if pad <= 0 || pad > aes.BlockSize || pad > len(plain) {
-		return nil, errors.New("CookieCloud 解密填充失败，请检查 UUID 与密码")
-	}
-	return plain[:len(plain)-pad], nil
-}
-
-func md5Hex(s string) string {
-	sum := md5.Sum([]byte(s))
-	return fmt.Sprintf("%x", sum)
-}
-
-func evpBytesToKey(pass, salt []byte, keyLen, ivLen int) ([]byte, []byte) {
-	var d, prev []byte
-	for len(d) < keyLen+ivLen {
-		h := md5.New()
-		h.Write(prev)
-		h.Write(pass)
-		h.Write(salt)
-		prev = h.Sum(nil)
-		d = append(d, prev...)
-	}
-	return d[:keyLen], d[keyLen : keyLen+ivLen]
-}
-
-// RegisterRoutes mounts /api/v1/site/* endpoints.
+// RegisterRoutes mounts /api/v1/site/* endpoints aligned with MoviePilot v3.
 func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/site/", s.handleList)
 	mux.HandleFunc("POST /api/v1/site/", s.handleSave)
 	mux.HandleFunc("PUT /api/v1/site/", s.handleSave)
-	mux.HandleFunc("GET /api/v1/site/test/{id}", s.handleTest)
-	mux.HandleFunc("GET /api/v1/site/icon/{id}", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, map[string]any{"icon": ""})
-	})
-	mux.HandleFunc("GET /api/v1/site/userdata/latest", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, []any{})
-	})
-	mux.HandleFunc("POST /api/v1/site/priorities", s.handleSavePriorities)
-	mux.HandleFunc("POST /api/v1/site/signin", s.handleSignIn)
-	mux.HandleFunc("GET /api/v1/site/statistic", s.handleStatistic)
-	mux.HandleFunc("GET /api/v1/site/statistic/{domain}", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /api/v1/site/media/{media_type}", s.handleListByMedia)
+	mux.HandleFunc("GET /api/v1/site/rss", s.handleListRSS)
+	mux.HandleFunc("GET /api/v1/site/mapping", s.handleSiteMapping)
+	mux.HandleFunc("GET /api/v1/site/supporting", func(w http.ResponseWriter, _ *http.Request) {
 		httpx.OK(w, map[string]any{})
 	})
+	mux.HandleFunc("GET /api/v1/site/auth", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, map[string]any{})
+	})
+	mux.HandleFunc("GET /api/v1/site/test/{id}", s.handleTest)
+	mux.HandleFunc("GET /api/v1/site/icon/{id}", s.handleSiteIcon)
+	mux.HandleFunc("GET /api/v1/site/userdata/latest", s.handleUserDataLatest)
+	mux.HandleFunc("GET /api/v1/site/userdata/{id}", s.handleSiteUserData)
+	mux.HandleFunc("POST /api/v1/site/userdata/{id}", s.handleRefreshUserData)
+	mux.HandleFunc("POST /api/v1/site/cookie/{id}/set", s.handleSetCookie)
+	mux.HandleFunc("GET /api/v1/site/category/{id}", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, []any{})
+	})
+	mux.HandleFunc("GET /api/v1/site/resource/{id}", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, []any{})
+	})
+	mux.HandleFunc("GET /api/v1/site/domain/{domain}", s.handleGetByDomain)
+	mux.HandleFunc("POST /api/v1/site/priorities", s.handleSavePriorities)
+	mux.HandleFunc("POST /api/v1/site/signin", s.handleSignIn)
+	mux.HandleFunc("GET /api/v1/site/statistic", s.handleStatisticList)
+	mux.HandleFunc("GET /api/v1/site/statistic/{domain}", s.handleStatisticByDomain)
+	mux.HandleFunc("GET /api/v1/site/cookiecloud", s.handleCookieCloud)
 	mux.HandleFunc("POST /api/v1/site/cookiecloud", s.handleCookieCloud)
 	mux.HandleFunc("GET /api/v1/site/{id}", s.handleGetOne)
 	mux.HandleFunc("DELETE /api/v1/site/{id}", s.handleDelete)
@@ -441,16 +537,27 @@ func (s *Service) handleTest(w http.ResponseWriter, r *http.Request) {
 		ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36"
 	}
 	req.Header.Set("User-Agent", ua)
+	started := time.Now()
+	domain := normalizeDomain(meta.Domain)
+	if domain == "" {
+		if parsed, perr := url.Parse(u); perr == nil {
+			domain = normalizeDomain(parsed.Hostname())
+		}
+	}
 	resp, err := s.client.Do(req)
+	elapsed := int64(time.Since(started).Seconds())
 	if err != nil {
+		s.RecordStatistic(r.Context(), domain, false, elapsed)
 		httpx.Fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
 	_ = resp.Body.Close()
 	if resp.StatusCode >= 400 {
+		s.RecordStatistic(r.Context(), domain, false, elapsed)
 		httpx.Fail(w, http.StatusBadGateway, fmt.Sprintf("HTTP %d", resp.StatusCode))
 		return
 	}
+	s.RecordStatistic(r.Context(), domain, true, elapsed)
 	httpx.OKMessage(w, fmt.Sprintf("连接正常 (HTTP %d)", resp.StatusCode), map[string]any{"status": resp.StatusCode})
 }
 
@@ -461,77 +568,4 @@ func (s *Service) handleSignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.OK(w, res)
-}
-
-func (s *Service) handleStatistic(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Query().Get("refresh") != "1" {
-		httpx.OK(w, s.loadCachedStats(r.Context()))
-		return
-	}
-	stats, err := s.FetchStatistics(r.Context())
-	if err != nil {
-		httpx.Fail(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	s.saveCachedStats(r.Context(), stats)
-	httpx.OK(w, stats)
-}
-
-func (s *Service) handleCookieCloud(w http.ResponseWriter, r *http.Request) {
-	host, _, _ := s.store.GetSetting(r.Context(), "COOKIECLOUD_HOST")
-	uuid, _, _ := s.store.GetSetting(r.Context(), "COOKIECLOUD_KEY")
-	pass, _, _ := s.store.GetSetting(r.Context(), "COOKIECLOUD_PASSWORD")
-	if strings.TrimSpace(host) == "" || strings.TrimSpace(uuid) == "" || pass == "" {
-		httpx.Fail(w, http.StatusBadRequest, "未配置 CookieCloud 地址、UUID 或密码")
-		return
-	}
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, strings.TrimRight(strings.TrimSpace(host), "/")+"/get/"+strings.TrimSpace(uuid), nil)
-	if err != nil {
-		httpx.Fail(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	resp, err := s.client.Do(req)
-	if err != nil {
-		httpx.Fail(w, http.StatusBadGateway, err.Error())
-		return
-	}
-	defer resp.Body.Close()
-	var payload struct {
-		Encrypted string `json:"encrypted"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&payload); err != nil || payload.Encrypted == "" {
-		httpx.Fail(w, http.StatusBadGateway, "CookieCloud 响应异常")
-		return
-	}
-	plain, err := DecryptCookieCloud(strings.TrimSpace(uuid), pass, payload.Encrypted)
-	if err != nil {
-		httpx.Fail(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	var decoded struct {
-		CookieData map[string][]struct {
-			Name  string `json:"name"`
-			Value string `json:"value"`
-		} `json:"cookie_data"`
-	}
-	if err := json.Unmarshal(plain, &decoded); err != nil {
-		httpx.Fail(w, http.StatusBadRequest, "CookieCloud 解密内容 JSON 解析失败")
-		return
-	}
-	sites, _ := s.List(r.Context())
-	synced := 0
-	for _, st := range sites {
-		if st.Domain == "" {
-			continue
-		}
-		if cookies, ok := decoded.CookieData[st.Domain]; ok && len(cookies) > 0 {
-			pairs := make([]string, 0, len(cookies))
-			for _, c := range cookies {
-				pairs = append(pairs, c.Name+"="+c.Value)
-			}
-			_ = s.store.SetSetting(r.Context(), "SITE_COOKIE_"+string(st.ID), strings.Join(pairs, "; "))
-			synced++
-		}
-	}
-	httpx.OKMessage(w, fmt.Sprintf("CookieCloud 同步完成，更新 %d 个站点", synced), map[string]any{"synced": synced})
 }

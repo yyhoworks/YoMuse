@@ -106,6 +106,9 @@ func New(ctx context.Context, st *store.Store, pool *mpcore.Pool, version string
 // WaitJobs waits for any running scheduler goroutines during coordinated shutdown.
 func (s *Service) WaitJobs() { s.wg.Wait() }
 
+// Version returns the running YoMuse build version.
+func (s *Service) Version() string { return s.version }
+
 // CacheKey returns the active WASM custom-identifier cache key.
 func (s *Service) CacheKey() string {
 	s.mu.Lock()
@@ -361,6 +364,7 @@ func (s *Service) handleGlobal(w http.ResponseWriter, _ *http.Request) {
 		"AUTH_SITE":        "prowlarr",
 		"USER_AUTH":        true,
 		"ENABLE_STRM":      true,
+		"MUSIC_ENABLE":     false,
 	})
 }
 

@@ -1,13 +1,12 @@
 <script lang="ts" setup>
 import draggable from 'vuedraggable'
 import api from '@/api'
-import type { Plugin, Subscribe, SubscriptionBatchStatus, SubscribeDeletionResult, User } from '@/api/types'
+import type { Subscribe, SubscriptionBatchStatus, SubscribeDeletionResult, User } from '@/api/types'
 import NoDataFound from '@/components/states/NoDataFound.vue'
 import SubscribeCard from '@/components/cards/SubscribeCard.vue'
 import SubscribeExecutionDialog from '@/components/dialog/SubscribeExecutionDialog.vue'
 import ProgressiveCardGrid from '@/components/misc/ProgressiveCardGrid.vue'
-import { useGlobalSettingsStore, useUserStore } from '@/stores'
-import { getProxyImageUrl } from '@/utils/imageUtils'
+import { useUserStore } from '@/stores'
 import { useI18n } from 'vue-i18n'
 import { useToast } from 'vue-toastification'
 import { useConfirm } from '@/composables/useConfirm'
@@ -36,9 +35,6 @@ const display = useDisplay()
 
 // 用户 Store
 const userStore = useUserStore()
-
-// 全局设置：插件 Logo 是否走后端图片缓存
-const globalSettingsStore = useGlobalSettingsStore()
 
 // 提示框
 const $toast = useToast()
@@ -240,35 +236,15 @@ function getSubscribeSource(subscribe: Subscribe) {
   return subscribeSources.value.get(subscribe.username?.trim() ?? '') ?? null
 }
 
-/** 插件 Logo 地址，与插件卡片一致：网络图片经后端代理，本地图标走插件图标目录。 */
-function getPluginLogoUrl(plugin: Plugin) {
-  if (!plugin.plugin_icon) return undefined
-  if (plugin.plugin_icon.startsWith('http')) {
-    return getProxyImageUrl(plugin.plugin_icon, {
-      proxy: true,
-      useCache: globalSettingsStore.globalSettings.GLOBAL_IMAGE_CACHE,
-    })
-  }
-  return `./plugin_icon/${plugin.plugin_icon}`
-}
-
-/** 读取账号昵称头像和已安装插件名与 Logo；两个接口都只对管理员开放，普通用户不会出现多个来源。 */
+/** 读取账号昵称头像目录（YoMuse 已剪枝 Python 插件体系，不再请求插件列表）。 */
 async function loadSubscribeSourceDirectory() {
   if (subscribeSourceDirectoryRequested || !superUser) return
   subscribeSourceDirectoryRequested = true
-  const [users, plugins] = await Promise.allSettled([
-    api.get<User[]>('user/', { feedback: 'silent' }),
-    api.get<Plugin[]>('plugin/', { params: { state: 'installed' }, feedback: 'silent' }),
-  ])
+  const [users] = await Promise.allSettled([api.get<User[]>('user/', { feedback: 'silent' })])
   const directory = emptySubscribeSourceDirectory()
   if (users.status === 'fulfilled') {
     for (const user of users.value ?? []) {
       directory.users.set(user.name, { nickname: user.nickname, avatar: user.avatar })
-    }
-  }
-  if (plugins.status === 'fulfilled') {
-    for (const plugin of plugins.value ?? []) {
-      if (plugin.plugin_name) directory.plugins.set(plugin.plugin_name, getPluginLogoUrl(plugin))
     }
   }
   subscribeSourceDirectory.value = directory

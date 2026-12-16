@@ -26,7 +26,6 @@ import { useServerConnectionProbe } from '@/composables/useServerConnectionProbe
 import { useWebPushNotifications, WEB_PUSH_PERMISSION_REQUEST_KEY } from '@/composables/useWebPushNotifications'
 import { useSystemRestartStatus } from '@/composables/useSystemRestart'
 import { loadMediaSources } from '@/composables/useMediaSources'
-import { loadModuleCatalog } from '@/composables/useModuleCatalog'
 import { loadStorageCatalog } from '@/composables/useStorageOptions'
 
 const nativeTransportAvailable = typeof window !== 'undefined' && window.MoviePilotNative?.transportVersion === 1
@@ -180,7 +179,7 @@ async function initializeAuthenticatedState() {
     await restoreThemeCustomizerSettingsFromServer(vuetifyTheme).catch(error => {
       console.warn('[Theme] 从服务端恢复外观设置失败', error)
     })
-    await Promise.all([loadMediaSources(), loadModuleCatalog(), loadStorageCatalog()])
+    await Promise.all([loadMediaSources(), loadStorageCatalog()])
   } finally {
     globalLoadingStateManager.setLoadingState('global-settings', false)
   }

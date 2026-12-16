@@ -352,17 +352,9 @@ const matchedMenuItems = computed(() => {
 // 所有插件（已安装）
 const pluginItems = ref<Plugin[]>([])
 
-/** 加载已安装插件，供搜索结果匹配。 */
+/** YoMuse 已剪枝 Python 插件体系，搜索栏不再请求插件列表。 */
 async function fetchInstalledPlugins() {
-  try {
-    pluginItems.value = await api.get('plugin/', {
-      params: {
-        state: 'installed',
-      },
-    })
-  } catch (error) {
-    console.error(error)
-  }
+  pluginItems.value = []
 }
 
 // 匹配的插件列表

@@ -1,11 +1,6 @@
-import { getActivePinia } from 'pinia'
-import type { globalSettingsState } from '@/stores/types'
-
-/** 读取实例的即时音乐开关；旧后端未提供字段时保持原有行为。 */
+/** YoMuse 仅保留影视（电影/电视剧）核心能力，音乐模块已彻底剪枝。 */
 export function isMusicEnabled(): boolean {
-  // 直接读取已有状态，避免权限/路由工具反向初始化依赖 API 的全局 Store。
-  const settings = getActivePinia()?.state.value.globalSettings as globalSettingsState | undefined
-  return settings?.data.MUSIC_ENABLE !== false
+  return false
 }
 
 /** 关闭音乐时仅过滤音乐媒体类型，未知类型及影视选项保持可用。 */

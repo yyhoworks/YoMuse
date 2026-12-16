@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import api from '@/api'
 import type { Plugin } from '@/api/types'
 import { getLogoUrl } from '@/utils/imageUtils'
 import { useI18n } from 'vue-i18n'
@@ -147,27 +146,9 @@ function matchesPlugin(plugin: Plugin): boolean {
   return [plugin.plugin_name, plugin.id].some(value => value?.toLocaleLowerCase().includes(keyword))
 }
 
-/** 获取有详情页面的插件 */
+/** YoMuse 已剪枝 Python 插件体系，快捷入口不请求插件列表。 */
 async function fetchPluginsWithPage() {
-  if (loading.value) return
-
-  try {
-    loading.value = true
-    const allPlugins: Plugin[] = await api.get('plugin/', {
-      params: {
-        state: 'installed',
-      },
-    })
-
-    // 只保留已安装且提供详情页面的插件。
-    pluginsWithPage.value = allPlugins
-      .filter(plugin => plugin.has_page)
-      .sort((a, b) => (a.plugin_name || '').localeCompare(b.plugin_name || ''))
-  } catch (error) {
-    console.error('获取插件列表失败:', error)
-  } finally {
-    loading.value = false
-  }
+  pluginsWithPage.value = []
 }
 
 /** 加载最近访问和常用插件 */

@@ -2,6 +2,19 @@
 
 All notable changes to **YoMuse** are documented in this file.
 
+## [v0.2.2] - 2026-12-16
+
+### Added
+- **站点完整契约对齐 MoviePilot v3**（`internal/store/store.go`、`internal/site/site_data.go`、`internal/site/cookiecloud.go`）：新增 `site_userdata`、`site_statistics`、`site_icons` 三张持久化表，完整实现站点最新流量（上传/下载/分享率/做种/魔力）、连通性与延迟原子统计、Base64 站点图标、`POST /api/v1/site/userdata/{id}` 实时抓取刷新、站点布尔/整数双兼容编解码（`FlexBoolInt`）及显式空值清空字段支持。
+- **多源媒体详情、演职员与无 Key 搜索回退**（`internal/discover/media_detail.go`、`internal/discover/media_credits.go`）：原生支持豆瓣 Rexxar 与 Bangumi 媒体详情及演职员表、TMDB 演职员/相似推荐/剧集分季详情与批量本地订阅状态查询（`POST /api/v1/media/status`），未配置 `TMDB_API_KEY` 时全局搜索自动回退豆瓣源。
+- **首页仪表盘优化方案交互稿**（`docs/dashboard-layout-proposals.html`）：提供零外部 CDN、支持暗房黑/瑞士白双主题切换的 3 套 12 列齐平对比方案。
+
+### Fixed
+- **首页仪表盘齐平重构与顶栏防裁切**：修正固定顶栏下内容区顶部留白（`5.25rem`），落地 12 列严丝合缝三层默认布局（升级缓存键 `YM_DASHBOARD_GRID_LAYOUT_V2` 并无损迁移旧档位卡片显示偏好 `enabled`）；修复后台任务卡片空白（`transfer/queue/page` 补齐 `items`）及左下角引擎状态栏内存字节换算错误。
+- **系统信息与下载器剩余空间修复**：`GET /api/v1/dashboard/system` 对齐输出 `hostname`、`operating_system`、`runtime`、`version`（前端同步加 `NaN` 防护）；qBittorrent `Stats()` 升级为流式解析 `/api/v2/sync/maindata?rid=0` 的 `server_state`，大保种量下仍准确输出 `free_space_on_disk` 与累计流量。
+- **豆瓣轮播图与媒体详情 500 修复**：`internal/system/imgproxy.go` 自动将 `img9.doubanio.com` 切至同源镜像 `img1.doubanio.com`，启用 HTTP/2 与移动端 UA / `m.douban.com` Referer 并拒绝非图片反爬响应；修复 `media/{id}` 跨源误解析与豆瓣国家字段类型不匹配。
+- **前端源头剪枝与全站零 404**：彻底关闭音乐模块（`MUSIC_ENABLE: false`、媒体统计铺满 3 列），从 `dashboard.vue`、`SearchBarDialog.vue`、`QuickAccess.vue`、`SubscribeListView.vue`、`AccountSettingSystem.vue`、`useModuleCatalog.ts` 与 `App.vue` 源头剪除插件/Agent/MCP/动态模块幽灵请求并退役后端对应假空桩；移除侧边栏导航数字角标；修复按媒体删除订阅的跨源隔离与第 0 季（特别篇）精确删除。
+
 ## [v0.2.1] - 2026-12-16
 
 ### Added

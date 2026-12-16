@@ -27,8 +27,11 @@ let runtimeTimer: ReturnType<typeof setInterval> | null = null
 
 const displayedRuntime = computed(() => {
   if (!systemInfo.value) return 0
+  const raw = systemInfo.value.runtime ?? (systemInfo.value as unknown as { uptime?: number }).uptime
+  const base = Number(raw)
+  if (!Number.isFinite(base) || base < 0) return 0
 
-  return systemInfo.value.runtime + Math.floor((runtimeNow.value - runtimeSyncedAt.value) / 1000)
+  return base + Math.max(0, Math.floor((runtimeNow.value - runtimeSyncedAt.value) / 1000))
 })
 
 /** 查询系统摘要并重新校准本地运行时间。 */

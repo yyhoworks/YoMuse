@@ -38,7 +38,9 @@ async function fetchTelemetry() {
       }
 
       if (memRes.status === 'fulfilled' && typeof memRes.value?.used === 'number') {
-        next.ramMB = Math.max(1, Math.round(memRes.value.used))
+        const rawUsed = memRes.value.used
+        const mb = rawUsed > 1024 * 1024 ? rawUsed / (1024 * 1024) : rawUsed
+        next.ramMB = Math.max(1, Math.round(mb))
       }
       if (statRes.status === 'fulfilled' && typeof statRes.value?.failed_transfer_count === 'number') {
         next.failedTransfers = Math.max(0, statRes.value.failed_transfer_count)

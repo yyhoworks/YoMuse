@@ -255,7 +255,44 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/discover/{source}", s.handleDiscover)
 	mux.HandleFunc("GET /api/v1/recommend/{source}", s.handleRecommend)
 	mux.HandleFunc("GET /api/v1/media/search", s.handleMediaSearch)
+	mux.HandleFunc("POST /api/v1/media/status", s.handleMediaStatus)
 	mux.HandleFunc("GET /api/v1/media/recognize", s.handleRecognize)
+	mux.HandleFunc("GET /api/v1/media/groups/{id}", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, []any{})
+	})
+	mux.HandleFunc("GET /api/v1/media/group/seasons/{id}", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, []any{})
+	})
+	mux.HandleFunc("GET /api/v1/media/seasons", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, []any{})
+	})
+	mux.HandleFunc("POST /api/v1/media/mapping/match", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, nil)
+	})
+	mux.HandleFunc("GET /api/v1/tmdb/credits/{id}/{type}", s.handleTMDBCredits)
+	mux.HandleFunc("GET /api/v1/tmdb/similar/{id}/{type}", s.handleTMDBSimilar)
+	mux.HandleFunc("GET /api/v1/tmdb/{id}/{season}", s.handleTMDBSeasonEpisodes)
+	mux.HandleFunc("GET /api/v1/tmdb/recommend/{id}/{type}", s.handleTMDBRecommend)
+	mux.HandleFunc("GET /api/v1/douban/credits/{id}/{type}", s.handleDoubanCredits)
+	mux.HandleFunc("GET /api/v1/douban/recommend/{id}/{type}", func(w http.ResponseWriter, r *http.Request) {
+		slug, label := doubanCollectionSlug("douban_movie_hot")
+		if r.PathValue("type") == "电视剧" || strings.EqualFold(r.PathValue("type"), "tv") {
+			slug, label = doubanCollectionSlug("douban_tv_hot")
+		}
+		httpx.OK(w, s.fetchDoubanCollection(r.Context(), slug, label, 1))
+	})
+	mux.HandleFunc("GET /api/v1/bangumi/credits/{id}", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, []any{})
+	})
+	mux.HandleFunc("GET /api/v1/bangumi/recommend/{id}", func(w http.ResponseWriter, r *http.Request) {
+		httpx.OK(w, s.fetchBangumiCalendar(r.Context(), 1))
+	})
+	mux.HandleFunc("GET /api/v1/anilist/credits/{id}", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, []any{})
+	})
+	mux.HandleFunc("GET /api/v1/anilist/recommend/{id}", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, []any{})
+	})
 	mux.HandleFunc("GET /api/v1/media/{id}", s.handleMediaDetail)
 }
 
@@ -349,33 +386,11 @@ func (s *Service) handleMediaSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cards, err := s.SearchTMDB(r.Context(), title, r.URL.Query().Get("year"), r.URL.Query().Get("type"))
-	if err != nil {
-		httpx.OK(w, []MediaCard{})
+	if err != nil || len(cards) == 0 {
+		httpx.OK(w, s.searchDouban(r.Context(), title))
 		return
 	}
 	httpx.OK(w, cards)
-}
-
-func (s *Service) handleMediaDetail(w http.ResponseWriter, r *http.Request) {
-	id := strings.TrimPrefix(r.PathValue("id"), "tmdb:")
-	mt := r.URL.Query().Get("type_name")
-	ep := "/movie/" + id
-	label := "电影"
-	if mt == "电视剧" || mt == "tv" {
-		ep = "/tv/" + id
-		label = "电视剧"
-	}
-	raw, err := s.tmdbGet(r.Context(), ep, url.Values{"append_to_response": {"credits,external_ids"}})
-	if err != nil {
-		httpx.Fail(w, http.StatusNotFound, err.Error())
-		return
-	}
-	raw["source"] = "themoviedb"
-	raw["media_source"] = "themoviedb"
-	raw["media_id"] = id
-	raw["tmdb_id"], _ = strconv.Atoi(id)
-	raw["type"] = label
-	httpx.OK(w, raw)
 }
 
 func (s *Service) handleRecognize(w http.ResponseWriter, r *http.Request) {

@@ -1,5 +1,4 @@
 import { computed, ref } from 'vue'
-import api from '@/api'
 import type { ModuleCatalogInfo } from '@/api/types'
 
 export type ModuleCatalogType = 'downloader' | 'mediaserver' | 'notification' | string
@@ -11,34 +10,27 @@ export interface ModuleOption {
   value: string
 }
 
-const moduleCatalog = ref<ModuleCatalogInfo[]>([])
-const moduleCatalogLoaded = ref(false)
-let moduleCatalogLoadPromise: Promise<void> | null = null
+/** YoMuse 内置支持的原生模块目录（剪枝 Python 动态模块发现接口）。 */
+const YOMUSE_BUILTIN_MODULE_CATALOG: ModuleCatalogInfo[] = [
+  { id: 'QbittorrentModule', name: 'qBittorrent', type: 'downloader', option_value: 'qbittorrent', enabled: true, active: true },
+  { id: 'EmbyModule', name: 'Emby', type: 'mediaserver', option_value: 'emby', enabled: true, active: true },
+  { id: 'TelegramModule', name: 'Telegram', type: 'notification', option_value: 'telegram', enabled: true, active: true },
+  { id: 'WeChatModule', name: '企业微信', type: 'notification', option_value: 'wechat', enabled: true, active: true },
+  { id: 'WebHookModule', name: 'Webhook', type: 'notification', option_value: 'webhook', enabled: true, active: true },
+]
 
-/** 共享宿主模块目录请求；单次等待有上限，失败后允许启动恢复流程重新查询。 */
+const moduleCatalog = ref<ModuleCatalogInfo[]>([...YOMUSE_BUILTIN_MODULE_CATALOG])
+const moduleCatalogLoaded = ref(true)
+
+/** 返回内置模块目录，不再请求已剪枝的 system/module-catalog 接口。 */
 export function loadModuleCatalog(force = false): Promise<void> {
-  if (force) moduleCatalogLoadPromise = null
-  if (moduleCatalogLoadPromise) return moduleCatalogLoadPromise
-  let loaded = false
-
-  moduleCatalogLoadPromise = api
-    .get<{ modules?: ModuleCatalogInfo[] }>('system/module-catalog', { timeout: 8000 })
-    .then(result => {
-      moduleCatalog.value = Array.isArray(result?.modules) ? result.modules : []
-      moduleCatalogLoaded.value = true
-      loaded = true
-    })
-    .catch(error => {
-      console.warn('加载宿主模块目录失败：', error)
-    })
-    .finally(() => {
-      if (!loaded) moduleCatalogLoadPromise = null
-    })
-
-  return moduleCatalogLoadPromise
+  void force
+  moduleCatalog.value = [...YOMUSE_BUILTIN_MODULE_CATALOG]
+  moduleCatalogLoaded.value = true
+  return Promise.resolve()
 }
 
-/** 强制刷新模块目录，使模块开关或服务配置保存后立即更新选择器。 */
+/** 刷新内置模块目录。 */
 export function refreshModuleCatalog(): Promise<void> {
   return loadModuleCatalog(true)
 }
@@ -53,7 +45,7 @@ export function getModuleCatalog() {
   return moduleCatalog
 }
 
-/** 判断模块目录是否已成功加载，失败时允许页面保留原有入口。 */
+/** 判断模块目录是否已成功加载。 */
 export function isModuleCatalogLoaded() {
   return moduleCatalogLoaded
 }
@@ -63,7 +55,7 @@ export function isModuleActive(moduleId: string): boolean {
   return moduleCatalog.value.some(item => item.id === moduleId && item.active)
 }
 
-/** 提供后端模块目录及按模块类别构造的选择器选项。 */
+/** 提供内置模块目录及按模块类别构造的选择器选项。 */
 export function useModuleCatalog() {
   const moduleOptions = (type: ModuleCatalogType) =>
     computed<ModuleOption[]>(() =>

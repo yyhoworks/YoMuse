@@ -18,7 +18,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/history/transfer", s.handleDeleteHistory)
 	mux.HandleFunc("POST /api/v1/transfer/manual", s.handleManual)
 	mux.HandleFunc("GET /api/v1/transfer/queue/page", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, map[string]any{"list": []any{}, "total": 0})
+		httpx.OK(w, map[string]any{"items": []any{}, "list": []any{}, "total": 0})
 	})
 }
 
