@@ -248,7 +248,12 @@ func (s *Service) GetByID(ctx context.Context, id string) (Site, error) {
 	var st Site
 	var rawID string
 	var en int
-	err := s.store.DB().QueryRowContext(ctx, `SELECT id, name, kind, rss_url, hr_hours, min_ratio, enabled FROM sites WHERE id = ?`, id).
+	trimmed := strings.TrimSpace(id)
+	altID := trimmed
+	if trimmed != "" && !strings.HasPrefix(trimmed, "mp3-site-") {
+		altID = "mp3-site-" + trimmed
+	}
+	err := s.store.DB().QueryRowContext(ctx, `SELECT id, name, kind, rss_url, hr_hours, min_ratio, enabled FROM sites WHERE id = ? OR id = ? LIMIT 1`, trimmed, altID).
 		Scan(&rawID, &st.Name, &st.Kind, &st.RSSURL, &st.HRHours, &st.MinRatio, &en)
 	if err != nil {
 		return st, err
@@ -457,9 +462,6 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/site/userdata/{id}", s.handleRefreshUserData)
 	mux.HandleFunc("POST /api/v1/site/cookie/{id}/set", s.handleSetCookie)
 	mux.HandleFunc("GET /api/v1/site/category/{id}", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, []any{})
-	})
-	mux.HandleFunc("GET /api/v1/site/resource/{id}", func(w http.ResponseWriter, _ *http.Request) {
 		httpx.OK(w, []any{})
 	})
 	mux.HandleFunc("GET /api/v1/site/domain/{domain}", s.handleGetByDomain)

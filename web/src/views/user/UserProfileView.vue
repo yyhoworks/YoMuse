@@ -1,32 +1,13 @@
 <script lang="ts" setup>
-import type { NativeStandaloneMenuBinding } from '@/native/standalone'
 import { useToast } from 'vue-toastification'
 import { VForm } from 'vuetify/lib/components/index.mjs'
 import api from '@/api'
 import { getApiErrorMessage } from '@/api/client'
-import type { User, PassKey } from '@/api/types'
+import type { User } from '@/api/types'
 import avatar1 from '@images/avatars/avatar-1.png'
 import { useDisplay } from 'vuetify'
 import { useUserStore } from '@/stores'
 import { useI18n } from 'vue-i18n'
-import { openSharedDialog } from '@/composables/useSharedDialog'
-
-const OTPAuthDialog = defineAsyncComponent(() => import('@/components/dialog/OTPAuthDialog.vue'))
-const PasskeyDialog = defineAsyncComponent(() => import('@/components/dialog/PasskeyDialog.vue'))
-const McpApiKeyDialog = defineAsyncComponent(() => import('@/components/dialog/McpApiKeyDialog.vue'))
-const VerifyPasswordDialog = defineAsyncComponent(() => import('@/components/dialog/VerifyPasswordDialog.vue'))
-const ChannelBindingDialog = defineAsyncComponent(() => import('@/components/dialog/ChannelBindingDialog.vue'))
-const MediaServerBindingDialog = defineAsyncComponent(() => import('@/components/dialog/MediaServerBindingDialog.vue'))
-
-/** 当前登录用户通过一次性码验证已有账号与渠道双方身份。 */
-function openChannelBinding() {
-  openSharedDialog(ChannelBindingDialog)
-}
-
-/** 打开媒体服务器账号绑定弹窗，用于启用原生播放实时会话同步。 */
-function openMediaServerBinding() {
-  openSharedDialog(MediaServerBindingDialog)
-}
 
 // 国际化
 const { t } = useI18n()
@@ -76,114 +57,6 @@ const accountInfo = ref<User>({
   nickname: '',
 })
 
-// PassKey列表
-const passkeyList = ref<PassKey[]>([])
-
-const securityMenu = ref(false)
-
-// 验证密码
-const verifyPassword = ref('')
-
-// 验证后的回调
-const verifyCallback = ref<((password: string) => void) | null>(null)
-
-// 验证对话框标题
-const verifyTitle = ref('')
-
-// 验证对话框提示
-const verifyText = ref('')
-
-let otpDialogController: ReturnType<typeof openSharedDialog> | null = null
-let passkeyDialogController: ReturnType<typeof openSharedDialog> | null = null
-let mcpApiKeyDialogController: ReturnType<typeof openSharedDialog> | null = null
-let verifyPasswordDialogController: ReturnType<typeof openSharedDialog> | null = null
-
-/** 打开共享 OTP 管理弹窗，并把状态变更回写到用户资料。 */
-function openOtpDialog() {
-  securityMenu.value = false
-  otpDialogController?.close()
-  otpDialogController = openSharedDialog(
-    OTPAuthDialog,
-    {
-      isOtp: accountInfo.value.is_otp,
-    },
-    {
-      'update:isOtp': (value: boolean) => {
-        accountInfo.value.is_otp = value
-      },
-      'update:modelValue': (value: boolean) => {
-        if (!value) otpDialogController = null
-      },
-      verifyPassword: onVerifyPassword,
-    },
-    { closeOn: ['update:modelValue'] },
-  )
-}
-
-/** 打开共享 PassKey 管理弹窗，并同步最新 PassKey 列表。 */
-function openPasskeyDialog() {
-  securityMenu.value = false
-  passkeyDialogController?.close()
-  passkeyDialogController = openSharedDialog(
-    PasskeyDialog,
-    {},
-    {
-      'update:modelValue': (value: boolean) => {
-        if (!value) passkeyDialogController = null
-      },
-      'update:passkeyList': (value: PassKey[]) => {
-        passkeyList.value = value
-      },
-      verifyPassword: onVerifyPassword,
-    },
-    { closeOn: ['update:modelValue'] },
-  )
-}
-
-/** 打开个人 MCP API 密钥管理弹窗，供外部 MCP 客户端按当前账号权限接入。 */
-function openMcpApiKeyDialog() {
-  securityMenu.value = false
-  mcpApiKeyDialogController?.close()
-  mcpApiKeyDialogController = openSharedDialog(
-    McpApiKeyDialog,
-    {},
-    {
-      'update:modelValue': (value: boolean) => {
-        if (!value) mcpApiKeyDialogController = null
-      },
-    },
-    { closeOn: ['update:modelValue'] },
-  )
-}
-
-// 打开共享密码验证弹窗。
-function openVerifyPasswordDialog() {
-  verifyPasswordDialogController?.close()
-  verifyPasswordDialogController = openSharedDialog(
-    VerifyPasswordDialog,
-    {
-      text: verifyText.value,
-      title: verifyTitle.value,
-    },
-    {
-      close: () => {
-        verifyPasswordDialogController = null
-      },
-      confirm: confirmVerifyPassword,
-      'update:modelValue': (value: boolean) => {
-        if (!value) verifyPasswordDialogController = null
-      },
-    },
-    { closeOn: ['close', 'update:modelValue'] },
-  )
-}
-
-// 关闭共享密码验证弹窗并清理控制器。
-function closeVerifyPasswordDialog() {
-  verifyPasswordDialogController?.close()
-  verifyPasswordDialogController = null
-}
-
 // 更新头像
 function changeAvatar(file: Event) {
   const fileReader = new FileReader()
@@ -232,8 +105,6 @@ async function fetchUserInfo() {
     const result: User = await api.get('user/current')
     if (result) {
       applyUserProfile(result)
-      // Passkey 数量是辅助信息，不阻塞已成功取得的个人资料。
-      void fetchPassKeyList()
     }
   } catch (error) {
     profileLoadFailed.value = true
@@ -293,13 +164,6 @@ async function saveAccountInfo() {
   }
 }
 
-// 验证密码载荷接口
-interface VerifyPasswordPayload {
-  title: string
-  text: string
-  callback: (password: string) => void
-}
-
 /** 当前用户自助修改资料时允许提交的字段，权限与身份字段由服务端维护。 */
 interface CurrentUserUpdatePayload {
   // 用户邮箱
@@ -323,42 +187,6 @@ function applyUserProfile(user: User) {
   currentAvatar.value = user.avatar || ''
 }
 
-// 密码验证并执行回调
-function withPasswordVerification(title: string, text: string, callback: (password: string) => void) {
-  verifyTitle.value = title
-  verifyText.value = text
-  verifyCallback.value = callback
-  verifyPassword.value = ''
-  openVerifyPasswordDialog()
-}
-
-// 弹窗请求密码验证
-function onVerifyPassword({ title, text, callback }: VerifyPasswordPayload) {
-  withPasswordVerification(title, text, callback)
-}
-
-// 确认密码验证
-async function confirmVerifyPassword(password = verifyPassword.value) {
-  verifyPassword.value = password
-  if (!verifyPassword.value) {
-    $toast.error(t('user.passwordHint'))
-    return
-  }
-  if (verifyCallback.value) {
-    verifyCallback.value(verifyPassword.value)
-  }
-  closeVerifyPasswordDialog()
-}
-
-// 获取PassKey列表
-async function fetchPassKeyList() {
-  try {
-    passkeyList.value = await api.get<PassKey[]>('mfa/passkey/list')
-  } catch (error) {
-    console.log(error)
-  }
-}
-
 // 加载当前用户数据
 onMounted(() => {
   fetchUserInfo()
@@ -371,35 +199,6 @@ watch(
     currentAvatar.value = userStore.avatar
   },
 )
-/** 账号安全菜单保留原副标题、启用徽标与密钥数量，不把状态并入主标题。 */
-const nativeSecurityMenu = computed<NativeStandaloneMenuBinding>(() => ({
-  key: 'account-security',
-  title: t('profile.accountSecurity'),
-  items: action => [
-    action('otp', {
-      title: t('profile.authenticatorManagement'),
-      subtitle: t('profile.otpSecondFactor'),
-      icon: 'mdi-cellphone-key',
-      badge: accountInfo.value.is_otp ? { title: t('profile.enabled'), color: 'success' } : undefined,
-      invoke: openOtpDialog,
-    }),
-    action('passkey', {
-      title: t('profile.passkeyManagement'),
-      subtitle: t('profile.passkeyPasswordless'),
-      icon: 'material-symbols:passkey',
-      badge: passkeyList.value.length
-        ? { title: t('profile.keysCount', { count: passkeyList.value.length }), color: 'success' }
-        : undefined,
-      invoke: openPasskeyDialog,
-    }),
-    action('mcp-keys', {
-      title: t('profile.mcpKeyManagement'),
-      subtitle: t('profile.mcpKeySubtitle'),
-      icon: 'mdi-key-chain-variant',
-      invoke: openMcpApiKeyDialog,
-    }),
-  ],
-}))
 </script>
 
 <template>
@@ -445,55 +244,6 @@ const nativeSecurityMenu = computed<NativeStandaloneMenuBinding>(() => ({
                   <VIcon icon="mdi-image-sync-outline" />
                   <span v-if="display.mdAndUp.value" class="ms-2">{{ t('common.default') }}</span>
                 </VBtn>
-
-                <VMenu v-model="securityMenu" :close-on-content-click="false" :native-menu="nativeSecurityMenu">
-                  <template #activator="{ props }">
-                    <VBtn color="primary" variant="tonal" v-bind="props" :aria-label="t('profile.accountSecurity')">
-                      <VIcon icon="mdi-shield-key" />
-                      <span v-if="display.mdAndUp.value" class="ms-2">
-                        {{ t('profile.accountSecurity') }}
-                      </span>
-                      <VIcon icon="mdi-menu-down" class="ms-1" />
-                    </VBtn>
-                  </template>
-                  <VList>
-                    <VListItem @click="openOtpDialog">
-                      <template #prepend>
-                        <VIcon icon="mdi-cellphone-key" />
-                      </template>
-                      <VListItemTitle>{{ t('profile.authenticatorManagement') }}</VListItemTitle>
-                      <VListItemSubtitle>
-                        {{ t('profile.otpSecondFactor') }}
-                      </VListItemSubtitle>
-                      <template #append>
-                        <VChip v-if="accountInfo.is_otp" color="success" size="small">{{ t('profile.enabled') }}</VChip>
-                      </template>
-                    </VListItem>
-                    <VListItem @click="openPasskeyDialog">
-                      <template #prepend>
-                        <VIcon icon="material-symbols:passkey" />
-                      </template>
-                      <VListItemTitle>{{ t('profile.passkeyManagement') }}</VListItemTitle>
-                      <VListItemSubtitle>
-                        {{ t('profile.passkeyPasswordless') }}
-                      </VListItemSubtitle>
-                      <template #append>
-                        <VChip v-if="passkeyList.length > 0" color="success" size="small">
-                          {{ t('profile.keysCount', { count: passkeyList.length }) }}
-                        </VChip>
-                      </template>
-                    </VListItem>
-                    <VListItem @click="openMcpApiKeyDialog">
-                      <template #prepend>
-                        <VIcon icon="mdi-key-chain-variant" />
-                      </template>
-                      <VListItemTitle>{{ t('profile.mcpKeyManagement') }}</VListItemTitle>
-                      <VListItemSubtitle>
-                        {{ t('profile.mcpKeySubtitle') }}
-                      </VListItemSubtitle>
-                    </VListItem>
-                  </VList>
-                </VMenu>
               </div>
 
               <p class="text-body-1 mb-0">{{ t('profile.avatarFormatTip') }}</p>
@@ -567,14 +317,6 @@ const nativeSecurityMenu = computed<NativeStandaloneMenuBinding>(() => ({
 
               <div class="d-flex flex-wrap justify-space-between align-center ga-3 mb-4">
                 <span class="text-caption text-medium-emphasis">{{ t('channelAuthorization.deliveryHint') }}</span>
-                <div class="d-flex flex-wrap ga-2">
-                  <VBtn variant="tonal" prepend-icon="mdi-television-play" @click="openMediaServerBinding">{{
-                    t('mediaServerBinding.entryButton')
-                  }}</VBtn>
-                  <VBtn variant="tonal" prepend-icon="mdi-link-variant" @click="openChannelBinding">{{
-                    t('channelAuthorization.bindingTitle')
-                  }}</VBtn>
-                </div>
               </div>
 
               <VRow>

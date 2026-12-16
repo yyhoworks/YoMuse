@@ -1,5 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useGlobalSettingsStore } from '@/stores'
 import { getDisplayImageUrl, getLogoUrl, getProxyImageUrl, getTmdbImageUrl, hasLogo } from '@/utils/imageUtils'
 
@@ -79,5 +79,20 @@ describe('image URL helpers', () => {
       'https://image.tmdb.example.com/t/p/w500/abc.jpg',
     )
     expect(getTmdbImageUrl('', 'w500', 'image.tmdb.org')).toBe('')
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('falls back to /api/v1/ when VITE_API_BASE_URL is unset so production builds never emit undefinedsystem', () => {
+    vi.stubEnv('VITE_API_BASE_URL', '')
+    const image = 'https://image.tmdb.org/t/p/w500/poster.jpg'
+    expect(getProxyImageUrl(image, { proxy: true })).toBe(
+      `/api/v1/system/img/1?imgurl=${encodeURIComponent(image)}`,
+    )
+    expect(getDisplayImageUrl(image, true)).toBe(
+      `/api/v1/system/cache/image?url=${encodeURIComponent(image)}`,
+    )
   })
 })

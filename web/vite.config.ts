@@ -5,7 +5,7 @@ import vue from '@vitejs/plugin-vue'
 import vueJsx from '@vitejs/plugin-vue-jsx'
 import AutoImport from 'unplugin-auto-import/vite'
 import Components from 'unplugin-vue-components/vite'
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import vuetify from 'vite-plugin-vuetify'
 import { VitePWA } from 'vite-plugin-pwa'
 import VueI18n from '@intlify/unplugin-vue-i18n/vite'
@@ -24,7 +24,15 @@ const buildTime = new Date().getTime().toString()
 const isTestMode = (mode: string) => mode === 'test' || process.env.VITEST === 'true'
 
 // https://vitejs.dev/config/
-export default defineConfig(({ command, mode, isPreview }) => ({
+export default defineConfig(({ command, mode, isPreview }) => {
+  const env = loadEnv(mode, __dirname, 'VITE_')
+  const rawApiBase = (env.VITE_API_BASE_URL || '/api/v1/').trim()
+  const trimmedPath = rawApiBase.split('/').filter(Boolean).join('/')
+  const resolvedApiBase = /^https?:\/\//i.test(rawApiBase)
+    ? (rawApiBase.endsWith('/') ? rawApiBase : `${rawApiBase}/`)
+    : `/${trimmedPath}/`
+
+  return {
   base: './',
   plugins: [
     shouldEnableDevServiceWorkerCleanup(command, mode, isPreview, process.env.npm_lifecycle_event) &&
@@ -62,6 +70,16 @@ export default defineConfig(({ command, mode, isPreview }) => ({
           rollupFormat: 'iife',
           maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,jpeg,webp,woff,woff2,ttf,otf,eot}'],
+          // CJK split font slices are fetched lazily by unicode-range; never precache all rare glyph slices.
+          globIgnores: [
+            '**/Thin_*.woff2',
+            '**/Light_*.woff2',
+            '**/Regular_*.woff2',
+            '**/Medium_*.woff2',
+            '**/Semibold_*.woff2',
+            '**/Bold_*.woff2',
+            '**/Black_*.woff2',
+          ],
         },
         devOptions: {
           enabled: isPwaDevelopmentEnabled(mode, process.env.npm_lifecycle_event),
@@ -199,6 +217,7 @@ export default defineConfig(({ command, mode, isPreview }) => ({
     '__APP_VERSION__': JSON.stringify(`v${packageJson.version}`),
     '__BUILD_TIME__': JSON.stringify(buildTime),
     '__PWA_DEVELOPMENT__': JSON.stringify(isPwaDevelopmentEnabled(mode, process.env.npm_lifecycle_event)),
+    ...(!isTestMode(mode) ? { 'import.meta.env.VITE_API_BASE_URL': JSON.stringify(resolvedApiBase) } : {}),
   },
   resolve: {
     alias: {
@@ -1219,4 +1238,5 @@ export default defineConfig(({ command, mode, isPreview }) => ({
       },
     },
   },
-}))
+  }
+})

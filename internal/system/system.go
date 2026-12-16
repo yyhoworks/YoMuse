@@ -425,7 +425,19 @@ func (s *Service) handleGetEnv(w http.ResponseWriter, r *http.Request) {
 			data[k] = decodeEnvValue(k, v)
 		}
 	}
+	llmKey, _, _ := s.store.GetSetting(r.Context(), "LLM_API_KEY")
+	trimmedKey := strings.TrimSpace(llmKey)
+	data["LLM_API_KEY_CONFIGURED"] = trimmedKey != "" && trimmedKey != "null"
 	httpx.OK(w, data)
+}
+
+var secretEnvKeys = map[string]bool{
+	"API_TOKEN": true, "TMDB_API_KEY": true, "QB_PASSWORD": true,
+	"EMBY_API_KEY": true, "PROWLARR_API_KEY": true,
+	"COOKIECLOUD_PASSWORD": true, "COOKIECLOUD_AUTH_HEADER": true,
+	"GITHUB_TOKEN": true, "WEBHOOK_SECRET": true,
+	"TELEGRAM_TOKEN": true, "WECHAT_WEBHOOK_URL": true, "WEBHOOK_URL": true,
+	"LLM_API_KEY": true,
 }
 
 var allowedEnvKeys = map[string]bool{
@@ -454,10 +466,27 @@ func (s *Service) handleSetEnv(w http.ResponseWriter, r *http.Request) {
 		if !allowedEnvKeys[k] {
 			continue
 		}
+		if v == nil {
+			if secretEnvKeys[k] {
+				continue
+			}
+			if err := s.store.SetSetting(r.Context(), k, ""); err != nil {
+				httpx.Fail(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			saved++
+			continue
+		}
 		strVal, ok := v.(string)
 		if !ok {
 			b, _ := json.Marshal(v)
 			strVal = string(b)
+		}
+		if secretEnvKeys[k] {
+			trimmed := strings.TrimSpace(strVal)
+			if trimmed == "" || trimmed == "null" || strings.Contains(trimmed, "***") || strings.HasPrefix(trimmed, "••") {
+				continue
+			}
 		}
 		if err := s.store.SetSetting(r.Context(), k, strVal); err != nil {
 			httpx.Fail(w, http.StatusInternalServerError, err.Error())

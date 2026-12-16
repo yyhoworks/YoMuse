@@ -26,6 +26,8 @@ type MP3Snapshot struct {
 	Subscriptions       []MP3Subscription    `json:"subscriptions,omitempty"`
 	Sites               []MP3Site            `json:"sites,omitempty"`
 	TransferHistory     []MP3TransferHistory `json:"transfer_history,omitempty"`
+	Users               []MP3User            `json:"users,omitempty"`
+	UserConfigs         []MP3UserConfig      `json:"user_configs,omitempty"`
 	DashboardLayout     map[string]any       `json:"dashboard_layout,omitempty"`
 	PluginConfigs       map[string]any       `json:"plugin_configs,omitempty"`
 	Warnings            []string             `json:"warnings,omitempty"`
@@ -126,6 +128,25 @@ type MP3ImportOptions struct {
 	DryRun bool `json:"dry_run"`
 }
 
+type MP3User struct {
+	ID             int64          `json:"id,omitempty"`
+	Name           string         `json:"name"`
+	Email          string         `json:"email,omitempty"`
+	HashedPassword string         `json:"hashed_password,omitempty"`
+	IsActive       bool           `json:"is_active"`
+	IsSuperuser    bool           `json:"is_superuser"`
+	Avatar         string         `json:"avatar,omitempty"`
+	IsOTP          bool           `json:"is_otp,omitempty"`
+	Permissions    map[string]any `json:"permissions,omitempty"`
+	Settings       map[string]any `json:"settings,omitempty"`
+}
+
+type MP3UserConfig struct {
+	Username string `json:"username"`
+	Key      string `json:"key"`
+	Value    any    `json:"value"`
+}
+
 // ImportReport counts items migrated from a MoviePilot V3 snapshot or SQLite database.
 type ImportReport struct {
 	DryRun          bool     `json:"dry_run"`
@@ -135,6 +156,7 @@ type ImportReport struct {
 	Subscriptions   int      `json:"subscriptions"`
 	Sites           int      `json:"sites"`
 	TransferHistory int      `json:"transfer_history"`
+	Users           int      `json:"users"`
 	PluginConfigs   int      `json:"plugin_configs"`
 	CategoryYAML    bool     `json:"category_yaml"`
 	Warnings        []string `json:"warnings,omitempty"`
@@ -407,6 +429,73 @@ func ImportSnapshotWithOptions(ctx context.Context, st *store.Store, snap MP3Sna
 	if len(snap.DashboardLayout) > 0 {
 		if err := saveJSON("user_config:DashboardGridLayout", snap.DashboardLayout); err != nil {
 			return rep, fmt.Errorf("save DashboardGridLayout: %w", err)
+		}
+	}
+	importedSuperuser := false
+	importedAdminName := false
+	for _, u := range snap.Users {
+		name := strings.TrimSpace(u.Name)
+		if name == "" {
+			continue
+		}
+		if strings.EqualFold(name, "admin") {
+			importedAdminName = true
+		}
+		if u.IsSuperuser && u.IsActive {
+			importedSuperuser = true
+		}
+		if !opts.DryRun {
+			permsJSON := "{}"
+			if len(u.Permissions) > 0 {
+				if b, err := json.Marshal(u.Permissions); err == nil {
+					permsJSON = string(b)
+				}
+			}
+			settingsJSON := "{}"
+			if len(u.Settings) > 0 {
+				if b, err := json.Marshal(u.Settings); err == nil {
+					settingsJSON = string(b)
+				}
+			}
+			if _, err := tx.ExecContext(ctx, `
+				INSERT INTO users(name, email, hashed_password, is_active, is_superuser, avatar, is_otp, permissions_json, settings_json, updated_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+				ON CONFLICT(name) DO UPDATE SET
+					email = excluded.email,
+					hashed_password = CASE WHEN excluded.hashed_password != '' THEN excluded.hashed_password ELSE users.hashed_password END,
+					is_active = excluded.is_active,
+					is_superuser = excluded.is_superuser,
+					avatar = CASE WHEN excluded.avatar != '' THEN excluded.avatar ELSE users.avatar END,
+					is_otp = excluded.is_otp,
+					permissions_json = excluded.permissions_json,
+					settings_json = excluded.settings_json,
+					updated_at = CURRENT_TIMESTAMP
+			`, name, strings.TrimSpace(u.Email), u.HashedPassword, boolToInt(u.IsActive), boolToInt(u.IsSuperuser), u.Avatar, boolToInt(u.IsOTP), permsJSON, settingsJSON); err != nil {
+				return rep, fmt.Errorf("upsert user %s: %w", name, err)
+			}
+		}
+		rep.Users++
+	}
+	// Retire bootstrap default "admin" account when real MP3 superuser accounts are imported.
+	if !opts.DryRun && importedSuperuser && !importedAdminName {
+		_, _ = tx.ExecContext(ctx, `DELETE FROM users WHERE name = 'admin'`)
+		_, _ = tx.ExecContext(ctx, `DELETE FROM settings WHERE key IN ('ADMIN_USER', 'ADMIN_PASSWORD_HASH')`)
+	}
+	for _, uc := range snap.UserConfigs {
+		uname := strings.TrimSpace(uc.Username)
+		key := strings.TrimSpace(uc.Key)
+		if uname == "" || key == "" || opts.DryRun {
+			continue
+		}
+		rawVal, err := json.Marshal(uc.Value)
+		if err != nil {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO user_configs(key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+			ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
+		`, "u:"+uname+":"+key, string(rawVal)); err != nil {
+			return rep, fmt.Errorf("upsert user_config %s/%s: %w", uname, key, err)
 		}
 	}
 	for k, v := range snap.PluginConfigs {

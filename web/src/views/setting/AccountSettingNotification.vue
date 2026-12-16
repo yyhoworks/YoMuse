@@ -108,16 +108,6 @@ const notificationSwitchs = ref<NotificationSwitchConf[]>([
     missing_user: 'admin',
   },
   {
-    type: '插件',
-    action: 'admin',
-    missing_user: 'admin',
-  },
-  {
-    type: '智能体',
-    action: 'admin',
-    missing_user: 'admin',
-  },
-  {
     type: '其它',
     action: 'admin',
     missing_user: 'admin',

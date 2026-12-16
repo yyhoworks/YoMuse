@@ -18,9 +18,22 @@ func (s *Service) registerCompatRoutes(mux *http.ServeMux) {
 		httpx.OK(w, map[string]any{"updates": []any{}})
 	})
 	mux.HandleFunc("GET /api/v1/system/settings", s.handleQuerySystemSettings)
-	mux.HandleFunc("GET /api/v1/notification/channels", s.handleGetNotificationChannels)
-	mux.HandleFunc("GET /api/v1/notification/channels/notification-accounts", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, []map[string]string{{"name": "admin", "identity": "admin"}})
+	s.registerNotificationRoutes(mux)
+	s.registerDiagnosticsRoutes(mux)
+	mux.HandleFunc("GET /api/v1/notification/channels/notification-accounts", func(w http.ResponseWriter, r *http.Request) {
+		users, err := s.store.ListUsers(r.Context())
+		if err != nil || len(users) == 0 {
+			httpx.OK(w, []map[string]string{{"name": "admin", "identity": "admin"}})
+			return
+		}
+		out := make([]map[string]string, 0, len(users))
+		for _, u := range users {
+			if !u.IsActive {
+				continue
+			}
+			out = append(out, map[string]string{"name": u.Name, "identity": u.Name})
+		}
+		httpx.OK(w, out)
 	})
 	mux.HandleFunc("GET /api/v1/system/setting/public/{key}", s.handleGetPublicSetting)
 	mux.HandleFunc("GET /api/v1/github/auth/status", s.handleGithubAuthStatus)
@@ -33,12 +46,8 @@ func (s *Service) registerCompatRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/message/webpush/public-key", func(w http.ResponseWriter, _ *http.Request) {
 		httpx.OK(w, map[string]any{"public_key": ""})
 	})
-	mux.HandleFunc("GET /api/v1/message/notification", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, []any{})
-	})
-	mux.HandleFunc("DELETE /api/v1/message/notification", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, map[string]any{"cleared": true})
-	})
+	mux.HandleFunc("GET /api/v1/message/notification", s.handleListBellNotifications)
+	mux.HandleFunc("DELETE /api/v1/message/notification", s.handleClearBellNotifications)
 	mux.HandleFunc("GET /api/v1/download/clients", s.handleDownloadClients)
 	mux.HandleFunc("GET /api/v1/mediaserver/clients", s.handleMediaServerClients)
 	mux.HandleFunc("GET /api/v1/mediaserver/account-bindings", func(w http.ResponseWriter, _ *http.Request) {
@@ -53,23 +62,15 @@ func (s *Service) registerCompatRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/system/database/backups", func(w http.ResponseWriter, _ *http.Request) {
 		httpx.OK(w, []any{})
 	})
-	mux.HandleFunc("POST /api/v1/llm/manage", s.handleUnsupportedManageAction("providers"))
+	mux.HandleFunc("POST /api/v1/llm/manage", s.handleLLMManage)
 	mux.HandleFunc("POST /api/v1/notification/manage", s.handleUnsupportedManageAction(""))
-	mux.HandleFunc("POST /api/v1/storage/manage", s.handleUnsupportedManageAction(""))
+	mux.HandleFunc("POST /api/v1/storage/manage", s.handleStorageManage)
 	mux.HandleFunc("GET /api/v1/plugin/agent_pets", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, []any{})
-	})
-	mux.HandleFunc("GET /api/v1/system/modulelist", func(w http.ResponseWriter, _ *http.Request) {
 		httpx.OK(w, []any{})
 	})
 	mux.HandleFunc("GET /api/v1/system/identifiers", func(w http.ResponseWriter, r *http.Request) {
 		raw, _, _ := s.store.GetSetting(r.Context(), "CustomIdentifiers")
 		httpx.OK(w, parseStringList(raw))
-	})
-	mux.HandleFunc("GET /api/v1/user/", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, []map[string]any{
-			{"id": 1, "name": "admin", "is_active": true, "is_superuser": true},
-		})
 	})
 	mux.HandleFunc("GET /api/v1/mfa/passkey/list", func(w http.ResponseWriter, _ *http.Request) {
 		httpx.OK(w, []any{})
@@ -117,18 +118,10 @@ func (s *Service) registerCompatRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/mediaserver/library", s.handleMediaServerLibrary)
 	mux.HandleFunc("GET /api/v1/mediaserver/latest", s.handleMediaServerLatest)
 	mux.HandleFunc("GET /api/v1/mediaserver/playing", s.handleMediaServerPlaying)
-	mux.HandleFunc("GET /api/v1/mediaserver/episodes", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, map[string]any{})
-	})
-	mux.HandleFunc("GET /api/v1/mediaserver/exists", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, map[string]any{"item": nil})
-	})
-	mux.HandleFunc("POST /api/v1/mediaserver/exists_remote", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, map[string]any{})
-	})
-	mux.HandleFunc("POST /api/v1/mediaserver/notexists", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, []any{})
-	})
+	mux.HandleFunc("GET /api/v1/mediaserver/episodes", s.handleMediaServerEpisodes)
+	mux.HandleFunc("GET /api/v1/mediaserver/exists", s.handleMediaServerExists)
+	mux.HandleFunc("POST /api/v1/mediaserver/exists_remote", s.handleMediaServerExistsRemote)
+	mux.HandleFunc("POST /api/v1/mediaserver/notexists", s.handleMediaServerNotExists)
 }
 
 func (s *Service) handleDownloadClients(w http.ResponseWriter, r *http.Request) {
@@ -525,32 +518,4 @@ func (s *Service) handleQuerySystemSettings(w http.ResponseWriter, r *http.Reque
 		"settings":       items,
 		"show_secrets":   false,
 	})
-}
-
-func (s *Service) handleGetNotificationChannels(w http.ResponseWriter, r *http.Request) {
-	raw, ok, _ := s.store.GetSetting(r.Context(), "ChannelSettings")
-	out := map[string]any{
-		"connections":              []any{},
-		"notifications":            []any{},
-		"interactions":             []any{},
-		"orders":                   map[string]any{"notification": []any{}, "interaction": []any{}},
-		"can_edit_provider_config": false,
-		"can_delete_connections":   false,
-	}
-	if ok && strings.TrimSpace(raw) != "" {
-		var parsed map[string]any
-		if json.Unmarshal([]byte(raw), &parsed) == nil && parsed != nil {
-			for k, v := range parsed {
-				if v != nil {
-					out[k] = v
-				}
-			}
-			for _, listKey := range []string{"connections", "notifications", "interactions"} {
-				if out[listKey] == nil {
-					out[listKey] = []any{}
-				}
-			}
-		}
-	}
-	httpx.OK(w, out)
 }

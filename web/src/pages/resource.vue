@@ -666,7 +666,7 @@ function scheduleStreamFlush() {
 
 // 获取API URL
 function getApiUrl(path: string) {
-  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL
+  const apiBaseUrl = String(import.meta.env.VITE_API_BASE_URL || '/api/v1/').trim()
   const normalizedBaseUrl = apiBaseUrl.startsWith('http')
     ? apiBaseUrl
     : `${window.location.origin}${apiBaseUrl.startsWith('/') ? apiBaseUrl : `/${apiBaseUrl}`}`

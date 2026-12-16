@@ -67,3 +67,4 @@ services:
 - 识别、过滤与 RSS 解析内核以子模块方式引用 [MoviePilot-Rust](https://github.com/jxxghp/MoviePilot-Rust)（GPL-3.0-or-later）。
 - 前端底座精简改编自 [MoviePilot-Frontend](https://github.com/jxxghp/MoviePilot-Frontend)（MIT License），保留原作者版权声明与致谢。
 - 多网盘、STRM 与 302 播放内核（`pkg/cloud`、`pkg/strm`、`pkg/playback`）源自 `YoLink`（AGPL-3.0）。
+- 中文字体分片包 `harmonyos-sans-sc-webfont-splitted` 封装自华为 HarmonyOS Sans 字体，字体本体遵循 [HarmonyOS Sans Fonts License Agreement](https://developer.huawei.com/consumer/cn/doc/design-guides/font-0000001828772001)。

@@ -201,7 +201,7 @@ func (s *Service) SearchOne(ctx context.Context, sub Subscription) (matched int,
 	if sub.Type == "电视剧" && sub.Season > 0 {
 		query = fmt.Sprintf("%s S%02d", sub.Name, sub.Season)
 	}
-	results, err := s.indexer.SearchProwlarr(ctx, query, sub.Type, sub.TmdbID)
+	results, err := s.indexer.SearchAll(ctx, query, sub.Type, sub.TmdbID, "", nil)
 	if err != nil {
 		return 0, 0, err
 	}

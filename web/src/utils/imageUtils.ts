@@ -227,6 +227,11 @@ export interface ImageProxyOptions {
  * @param options 代理、磁盘缓存和媒体服务器 Cookie 选项
  * @returns 后端图片代理地址
  */
+function getApiBaseUrl(): string {
+  const raw = String(import.meta.env.VITE_API_BASE_URL || '/api/v1/').trim()
+  return raw.endsWith('/') ? raw : `${raw}/`
+}
+
 export function getProxyImageUrl(url: string, options: ImageProxyOptions = {}): string {
   if (!url || !/^https?:\/\//i.test(url)) return url
   const encodedUrl = encodeURIComponent(url)
@@ -235,7 +240,7 @@ export function getProxyImageUrl(url: string, options: ImageProxyOptions = {}): 
   const cookiesParam = options.useCookies ? '&use_cookies=true' : ''
   const sizeParam = options.maxWidth === undefined ? '' : `&maxWidth=${options.maxWidth}`
   const qualityParam = options.quality === undefined ? '' : `&quality=${options.quality}`
-  return `${import.meta.env.VITE_API_BASE_URL}system/img/${proxy}?imgurl=${encodedUrl}${cacheParam}${cookiesParam}${sizeParam}${qualityParam}`
+  return `${getApiBaseUrl()}system/img/${proxy}?imgurl=${encodedUrl}${cacheParam}${cookiesParam}${sizeParam}${qualityParam}`
 }
 
 /**
@@ -276,7 +281,7 @@ export function getDisplayImageUrl(url: string, useCache = false): string {
     const proxiedUrl = buildBangumiImageProxyUrl(targetUrl, bangumiSettings.baseUrl)
     return getProxyImageUrl(proxiedUrl, { proxy: true, useCache })
   }
-  if (useCache) return `${import.meta.env.VITE_API_BASE_URL}system/cache/image?url=${encodedUrl}`
+  if (useCache) return `${getApiBaseUrl()}system/cache/image?url=${encodedUrl}`
   if (
     targetUrl.includes('doubanio.com') ||
     targetUrl.includes('tmdb.org') ||

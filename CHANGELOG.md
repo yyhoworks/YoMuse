@@ -2,6 +2,20 @@
 
 All notable changes to **YoMuse** are documented in this file.
 
+## [v0.2.5] - 2026-12-16
+
+### Added
+- **完整多用户体系、MP3 账号无损迁入与默认拒绝权限边界**（`internal/store/users.go`、`internal/auth/auth.go`、`internal/auth/users.go`、`internal/migrate/mp3.go`、`internal/migrate/mp3_sqlite.go`）：新增 `users` 表与多用户 `/api/v1/user/*` CRUD，兼容 MoviePilot `bcrypt` 与本地 `scrypt` 密码直登；MP3 迁移支持一并导入用户与 `userconfig`（检测到真实管理员后自动退役默认 `admin`）；Token 绑定不可复用数字 `uid` 与密码哈希版本，建立默认拒绝的超管管理边界、自助资料专用 SQL、最后一名启用超管事务保护与按用户 ID 隔离的配置键校验。
+- **PT 站点并发直搜、站点浏览与 WASM 标题解析**（`internal/indexer/nexusphp.go`、`internal/indexer/nexusphp_parser.go`、`internal/indexer/stream.go`、`internal/site/site.go`）：新增通用 NexusPHP（`torrents.php`）与 JSON API 并发搜索及 SSE 流式接口（`/api/v1/search/title/stream`、`/api/v1/search/media/{id}/stream`），接入 WASM `ParseMetaBatch` 输出清晰 `meta_info.name`、Free/2X/50%/HR 优惠标识与 `GET /api/v1/site/resource/{id}` 站点资源浏览；复用按代理隔离的连接池并修复 `GetByID` 兼容数字 ID 恢复站点图标。
+- **Telegram / 企业微信真实推送、通知模板与历史通知**（`internal/notify/notify.go`、`internal/system/notification.go`、`internal/system/notification_templates.go`）：直连 Telegram Bot（支持代理）与企业微信应用（支持 `access_token` 缓存与自定义代理），补齐 `/api/v1/notification/channels*`、4 个通知模板的 `context`/`options`/`preview`/`test` 接口，新增 `notifications_log` 持久化最近 200 条通知并接通顶栏小铃铛 `/api/v1/message/notification`；统一映射领域事件（如 `transfer.completed` → `整理入库`）并对所有凭据别名与网络错误 URL 做脱敏处理。
+- **快捷诊断工具与 Emby 存在性/分集查询**（`internal/system/diagnostics.go`、`internal/system/emby_exists.go`、`internal/system/manage.go`）：实现网络连通测试（7 目标）、系统模块自检（9 模块真实探针）、种子与识别缓存查询/清理、Emby 严格存在性/合并集展开/多服务器并集与 `season_info` 缺集计算，以及 `/api/v1/llm/manage` 与 `/api/v1/storage/manage` 消除 501 弹窗。
+- **离线分片中文字体升级**（`web/src/main.ts`、`web/src/styles/yomuse-tokens.scss`、`web/vite.config.ts`、`DESIGN.md`）：引入本地分片 `Inter + HarmonyOS Sans SC + JetBrains Mono`（PWA 排除中文字体分片按需懒加载），同步优化 `TorrentCard.vue` 标题层级、双行截断与 `--ym-text` 语义 Token。
+
+### Fixed
+- **CI 生产构建海报地址 `undefined` 根治**（`web/vite.config.ts`、`web/src/utils/imageUtils.ts`、`web/src/pages/resource.vue`）：固化 `VITE_API_BASE_URL` 默认值为 `/api/v1/` 并补齐运行时兜底与回归单测，彻底修复无 `.env.production` 时海报与站点图标路径异常。
+- **LLM 凭据状态保活与防覆盖**（`internal/system/system.go`、`internal/system/manage.go`、`AccountSettingSystem.vue`）：`/api/v1/system/env` 输出 `LLM_API_KEY_CONFIGURED` 并在提交 `null`/空值/脱敏占位时保留既有密钥；`llm/manage` 拒绝将已存密钥转发至未保存的自定义 `base_url`。
+- **前端 MP3 空壳入口清理**（`AccountSettingSystem.vue`、`UserProfileView.vue`、`AccountSettingNotification.vue`、`ChannelFeatureSettings.vue`）：裁撤 AI 智能体/桌宠/语音/MCP、GitHub Token 授权卡片、社区勋章、插件/工作流共享、个人中心 OTP/Passkey/空绑定按钮及消息范围「插件/智能体」行，保留精简 4 字段 LLM 识别兜底面板。
+
 ## [v0.2.4] - 2026-12-16
 
 ### Added

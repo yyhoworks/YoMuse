@@ -392,6 +392,12 @@ func mergeMP3Snapshots(base, extra MP3Snapshot) MP3Snapshot {
 	if len(extra.TransferHistory) > 0 {
 		base.TransferHistory = extra.TransferHistory
 	}
+	if len(extra.Users) > 0 {
+		base.Users = extra.Users
+	}
+	if len(extra.UserConfigs) > 0 {
+		base.UserConfigs = extra.UserConfigs
+	}
 	if base.SystemSettings == nil {
 		base.SystemSettings = map[string]any{}
 	}

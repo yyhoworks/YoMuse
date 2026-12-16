@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/yyhoworks/YoMuse/internal/store"
 )
 
@@ -87,5 +89,195 @@ func TestAuthLoginMiddlewareAndUserConfig(t *testing.T) {
 	}
 	if !cleared {
 		t.Fatalf("expected expired HttpOnly yomuse_token cookie on logout, got %+v", logoutRec.Result().Cookies())
+	}
+}
+
+func TestBcryptLoginAndProfileUpdate(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "users.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	bcryptHash, err := bcrypt.GenerateFromPassword([]byte("mp3-secret-pass"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = st.UpsertUser(ctx, store.User{
+		Name:           "mp3_demo_user",
+		Email:          "demo@example.test",
+		HashedPassword: string(bcryptHash),
+		IsActive:       true,
+		IsSuperuser:    true,
+		Avatar:         "data:image/png;base64,AAAA",
+		SettingsJSON:   `{"telegram_userid":"123456","wechat_userid":"demo_wx"}`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	svc, err := New(ctx, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Ensure default admin was NOT created because an MP3 user already exists.
+	if _, hasAdmin, _ := st.GetUserByName(ctx, "admin"); hasAdmin {
+		t.Fatalf("default admin should not be created when users already exist")
+	}
+
+	mux := http.NewServeMux()
+	svc.RegisterRoutes(mux)
+	handler := svc.Middleware(mux)
+
+	form := url.Values{"username": {"mp3_demo_user"}, "password": {"mp3-secret-pass"}}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/login/access-token", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("bcrypt login failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var loginResp struct {
+		AccessToken string `json:"access_token"`
+		UserName    string `json:"user_name"`
+		Avatar      string `json:"avatar"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &loginResp)
+	if loginResp.AccessToken == "" || loginResp.UserName != "mp3_demo_user" || loginResp.Avatar != "data:image/png;base64,AAAA" {
+		t.Fatalf("unexpected login response: %+v", loginResp)
+	}
+
+	// GET /api/v1/user/current returns full profile including email, avatar, and notification settings.
+	curReq := httptest.NewRequest(http.MethodGet, "/api/v1/user/current", nil)
+	curReq.Header.Set("Authorization", "Bearer "+loginResp.AccessToken)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, curReq)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"telegram_userid":"123456"`) {
+		t.Fatalf("unexpected current user: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// PUT /api/v1/user/current persists email, avatar, and settings and returns updated user DTO.
+	updReq := httptest.NewRequest(http.MethodPut, "/api/v1/user/current", strings.NewReader(`{
+		"email":"updated@example.test",
+		"avatar":"data:image/png;base64,BBBB",
+		"settings":{"nickname":"DemoNick","telegram_userid":"654321"}
+	}`))
+	updReq.Header.Set("Authorization", "Bearer "+loginResp.AccessToken)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, updReq)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"email":"updated@example.test"`) || !strings.Contains(rec.Body.String(), `"nickname":"DemoNick"`) {
+		t.Fatalf("unexpected update current user: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// GET /api/v1/user/ lists users without exposing password hashes.
+	listReq := httptest.NewRequest(http.MethodGet, "/api/v1/user/", nil)
+	listReq.Header.Set("Authorization", "Bearer "+loginResp.AccessToken)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, listReq)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "mp3_demo_user") || strings.Contains(rec.Body.String(), "hashed_password") {
+		t.Fatalf("unexpected user list: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestRBACTokenBindingLastSuperuserAndConfigIsolation(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "rbac.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	svc, err := New(ctx, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminUser, ok, _ := st.GetUserByName(ctx, "admin")
+	if !ok {
+		t.Fatal("expected bootstrap admin")
+	}
+	adminTok := svc.IssueTokenForUser(adminUser)
+
+	// Create a regular non-superuser account.
+	regHash, _ := hashPassword("member-pass-1")
+	regUser, err := st.UpsertUser(ctx, store.User{
+		Name:           "demo_member",
+		HashedPassword: regHash,
+		IsActive:       true,
+		IsSuperuser:    false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	memberTok := svc.IssueTokenForUser(regUser)
+
+	mux := http.NewServeMux()
+	svc.RegisterRoutes(mux)
+	mux.HandleFunc("POST /api/v1/migrate/mp3", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.HandleFunc("GET /api/v1/system/setting/{key}", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.HandleFunc("POST /api/v1/llm/manage", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	handler := svc.Middleware(mux)
+
+	// 1. Regular user is denied on administrative routes (default-deny RBAC).
+	for _, tc := range []struct {
+		method, path string
+	}{
+		{http.MethodPost, "/api/v1/migrate/mp3"},
+		{http.MethodGet, "/api/v1/system/setting/Notifications"},
+		{http.MethodPost, "/api/v1/llm/manage"},
+		{http.MethodGet, "/api/v1/user/"},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req.Header.Set("Authorization", "Bearer "+memberTok)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("%s %s expected 403 for non-superuser, got %d", tc.method, tc.path, rec.Code)
+		}
+	}
+
+	// 2. Regular user is still allowed on self profile & own user_config, but blocked on cross-user keys.
+	badCfgReq := httptest.NewRequest(http.MethodGet, "/api/v1/user/config/u:admin:Dashboard", nil)
+	badCfgReq.Header.Set("Authorization", "Bearer "+memberTok)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, badCfgReq)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("cross-user config key expected 400, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 3. Cannot demote or deactivate the last active superuser.
+	demoteReq := httptest.NewRequest(http.MethodPut, "/api/v1/user/", strings.NewReader(`{"id":1,"is_superuser":false,"is_active":false}`))
+	demoteReq.Header.Set("Authorization", "Bearer "+adminTok)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, demoteReq)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("demoting last active superuser expected 400, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 4. Token is bound to immutable UID and password version; deleting & recreating same username invalidates old token.
+	if err := st.DeleteUserByID(ctx, regUser.ID); err != nil {
+		t.Fatal(err)
+	}
+	recreatedHash, _ := hashPassword("new-pass-2")
+	if _, err := st.UpsertUser(ctx, store.User{
+		Name:           "demo_member",
+		HashedPassword: recreatedHash,
+		IsActive:       true,
+		IsSuperuser:    true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reuseReq := httptest.NewRequest(http.MethodGet, "/api/v1/user/current", nil)
+	reuseReq.Header.Set("Authorization", "Bearer "+memberTok)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, reuseReq)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("old token must not authenticate recreated user with same name, got %d", rec.Code)
 	}
 }

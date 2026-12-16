@@ -40,6 +40,9 @@ func LoadMP3SQLiteSnapshot(ctx context.Context, dbPath string) (MP3Snapshot, err
 	if err := readMP3TransferHistory(ctx, db, &snap); err != nil {
 		return snap, err
 	}
+	if err := readMP3Users(ctx, db, &snap); err != nil {
+		return snap, err
+	}
 	return snap, nil
 }
 
@@ -237,6 +240,79 @@ func readMP3TransferHistory(ctx context.Context, db *sql.DB, snap *MP3Snapshot) 
 		snap.TransferHistory = append(snap.TransferHistory, th)
 	}
 	return rows.Err()
+}
+
+func readMP3Users(ctx context.Context, db *sql.DB, snap *MP3Snapshot) error {
+	if exists, err := sqliteTableExists(ctx, db, "user"); err != nil || !exists {
+		return err
+	}
+	hasSettings := sqliteColumnExists(ctx, db, "user", "settings")
+	hasPerms := sqliteColumnExists(ctx, db, "user", "permissions")
+	hasOTP := sqliteColumnExists(ctx, db, "user", "is_otp")
+	q := `SELECT id, name, COALESCE(email,''), COALESCE(hashed_password,''), COALESCE(is_active,1), COALESCE(is_superuser,0), COALESCE(avatar,'')`
+	if hasOTP {
+		q += `, COALESCE(is_otp,0)`
+	} else {
+		q += `, 0`
+	}
+	if hasPerms {
+		q += `, COALESCE(permissions,'{}')`
+	} else {
+		q += `, '{}'`
+	}
+	if hasSettings {
+		q += `, COALESCE(settings,'{}')`
+	} else {
+		q += `, '{}'`
+	}
+	q += ` FROM "user" ORDER BY id ASC`
+	rows, err := db.QueryContext(ctx, q)
+	if err != nil {
+		return fmt.Errorf("read mp3 users: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var u MP3User
+		var active, super, otp int
+		var permsRaw, settingsRaw string
+		if rows.Scan(&u.ID, &u.Name, &u.Email, &u.HashedPassword, &active, &super, &u.Avatar, &otp, &permsRaw, &settingsRaw) != nil {
+			continue
+		}
+		u.IsActive = active != 0
+		u.IsSuperuser = super != 0
+		u.IsOTP = otp != 0
+		_ = json.Unmarshal([]byte(permsRaw), &u.Permissions)
+		_ = json.Unmarshal([]byte(settingsRaw), &u.Settings)
+		if strings.TrimSpace(u.Name) != "" {
+			snap.Users = append(snap.Users, u)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate mp3 users: %w", err)
+	}
+	_ = rows.Close()
+	if exists, _ := sqliteTableExists(ctx, db, "userconfig"); exists {
+		crows, err := db.QueryContext(ctx, `SELECT COALESCE(username,''), COALESCE("key",''), COALESCE(value,'') FROM userconfig`)
+		if err != nil {
+			return fmt.Errorf("read mp3 userconfig: %w", err)
+		}
+		defer crows.Close()
+		for crows.Next() {
+			var uname, k, raw string
+			if crows.Scan(&uname, &k, &raw) != nil || strings.TrimSpace(uname) == "" || strings.TrimSpace(k) == "" {
+				continue
+			}
+			snap.UserConfigs = append(snap.UserConfigs, MP3UserConfig{
+				Username: strings.TrimSpace(uname),
+				Key:      strings.TrimSpace(k),
+				Value:    rawJSONOrString(raw),
+			})
+		}
+		if err := crows.Err(); err != nil {
+			return fmt.Errorf("iterate mp3 userconfig: %w", err)
+		}
+	}
+	return nil
 }
 
 func extractFileItemSize(raws ...string) int64 {

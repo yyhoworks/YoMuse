@@ -9,7 +9,7 @@ html[data-theme='dark'],
 html[data-color-scheme='dark'] {
   // Typography
   --font-sans:
-    'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Noto Sans SC',
+    'Inter', 'HarmonyOS Sans SC', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Noto Sans SC',
     'Microsoft YaHei UI', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', 'Cascadia Code', Consolas, monospace;
 
@@ -162,7 +162,9 @@ body,
   background-color: var(--ym-bg);
   color: var(--ym-ink);
   font-family: var(--font-sans) !important;
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 code,

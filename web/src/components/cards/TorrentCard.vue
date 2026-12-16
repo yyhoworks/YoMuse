@@ -164,7 +164,7 @@ watch(
       <!-- 媒体标题 -->
       <VCardItem class="pt-3 pb-0">
         <div class="d-flex flex-row flex-wrap justify-start align-center mb-2 pr-8">
-          <span class="text-h6 font-weight-semibold me-2 torrent-heading">
+          <span class="font-weight-semibold me-2 torrent-heading">
             {{ getTorrentTitle(props.torrent) }}
           </span>
           <MusicMatchBadge :context="props.torrent" />
@@ -211,14 +211,17 @@ watch(
       <!-- 种子内容 -->
       <VCardText class="d-flex flex-column flex-grow-1 pa-3 overflow-hidden">
         <!-- 种子标题 -->
-        <div class="text-subtitle-2 text-high-emphasis font-weight-medium mb-1 break-all" :title="torrent?.title">
+        <div
+          class="text-high-emphasis font-weight-medium mb-1 torrent-body-title"
+          :title="torrent?.title"
+        >
           {{ torrent?.title }}
         </div>
 
         <!-- 种子描述 -->
         <div
           v-if="meta?.subtitle || torrent?.description"
-          class="text-body-2 text-medium-emphasis mb-2 break-all"
+          class="text-medium-emphasis mb-2 torrent-body-desc"
           :title="meta?.subtitle || torrent?.description"
         >
           {{ meta?.subtitle || torrent?.description }}
@@ -309,9 +312,39 @@ watch(
 
 <style scoped>
 .torrent-heading {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  color: var(--ym-text);
+  font-size: 0.9375rem;
+  -webkit-line-clamp: 2;
+  line-height: 1.35;
   max-inline-size: 100%;
   min-inline-size: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.torrent-body-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  font-size: 0.8125rem;
+  -webkit-line-clamp: 2;
+  line-height: 1.4;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.torrent-body-desc {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  font-size: 0.75rem;
+  -webkit-line-clamp: 2;
+  line-height: 1.45;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 .discount-banner {

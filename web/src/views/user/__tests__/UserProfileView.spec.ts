@@ -1,17 +1,15 @@
 import UserProfileView from '@/views/user/UserProfileView.vue'
 import { type AxiosResponse } from 'axios'
-import type { PassKey } from '@/api/types'
 import { ApiRequestError } from '@/api/client'
 import { useUserStore } from '@/stores'
 import { fireEvent, screen, waitFor } from '@testing-library/vue'
-import { createPassKey, createUser } from '@tests/support/factories/user'
+import { createUser } from '@tests/support/factories/user'
 import { renderWithProviders } from '@tests/support/render'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   apiGet: vi.fn(),
   apiPut: vi.fn(),
-  openSharedDialog: vi.fn(),
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
 }))
@@ -21,10 +19,6 @@ vi.mock('@/api', () => ({
     get: (...args: unknown[]) => mocks.apiGet(...args),
     put: (...args: unknown[]) => mocks.apiPut(...args),
   }),
-}))
-
-vi.mock('@/composables/useSharedDialog', () => ({
-  openSharedDialog: (...args: unknown[]) => mocks.openSharedDialog(...args),
 }))
 
 vi.mock('vue-toastification', () => ({
@@ -53,17 +47,8 @@ function createHttpError(status: number, detail: string) {
 function mockSuccessfulLoad() {
   mocks.apiGet.mockImplementation((url: string) => {
     if (url === 'user/current') return Promise.resolve(currentUser())
-    if (url === 'mfa/passkey/list') return Promise.resolve({ data: [createPassKey()], success: true })
     return Promise.reject(new Error(`unexpected GET ${url}`))
   })
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>(resolvePromise => {
-    resolve = resolvePromise
-  })
-  return { promise, resolve }
 }
 
 async function renderProfile() {
@@ -88,30 +73,26 @@ describe('UserProfileView', () => {
   beforeEach(() => {
     mocks.apiGet.mockReset()
     mocks.apiPut.mockReset()
-    mocks.openSharedDialog.mockReset()
-    mocks.openSharedDialog.mockReturnValue({ close: vi.fn(), id: 1, updateProps: vi.fn() })
     mocks.toastError.mockReset()
     mocks.toastSuccess.mockReset()
     vi.spyOn(console, 'log').mockImplementation(() => {})
   })
 
-  it('loads the current profile and passkey count from their real response shapes', async () => {
+  it('loads the current profile without calling retired passkey endpoints', async () => {
     mockSuccessfulLoad()
     await renderProfile()
 
     expect(await screen.findByDisplayValue('alice@example.com')).toBeInTheDocument()
     expect(screen.getByDisplayValue('Alice')).toBeInTheDocument()
-    expect(mocks.apiGet).toHaveBeenNthCalledWith(1, 'user/current')
-    expect(mocks.apiGet).toHaveBeenNthCalledWith(2, 'mfa/passkey/list')
-
-    await fireEvent.click(screen.getByRole('button', { name: '账号安全' }))
-    expect(await screen.findByText('1 个密钥')).toBeInTheDocument()
+    expect(mocks.apiGet).toHaveBeenCalledTimes(1)
+    expect(mocks.apiGet).toHaveBeenCalledWith('user/current')
+    expect(screen.queryByRole('button', { name: '账号安全' })).not.toBeInTheDocument()
   })
 
   it('shows a retryable error instead of a blank profile after loading fails', async () => {
     mocks.apiGet.mockRejectedValueOnce(new Error('network')).mockImplementation((url: string) => {
       if (url === 'user/current') return Promise.resolve(currentUser())
-      return Promise.resolve({ data: [], success: true })
+      return Promise.reject(new Error(`unexpected GET ${url}`))
     })
     await renderProfile()
 
@@ -120,19 +101,6 @@ describe('UserProfileView', () => {
 
     await fireEvent.click(screen.getByRole('button', { name: '重试' }))
     expect(await screen.findByDisplayValue('alice@example.com')).toBeInTheDocument()
-  })
-
-  it('shows the loaded profile while the passkey badge request is still pending', async () => {
-    const passkeyRequest = deferred<{ data: PassKey[]; success: boolean }>()
-    mocks.apiGet.mockImplementation((url: string) => {
-      if (url === 'user/current') return Promise.resolve(currentUser())
-      if (url === 'mfa/passkey/list') return passkeyRequest.promise
-      return Promise.reject(new Error(`unexpected GET ${url}`))
-    })
-    await renderProfile()
-
-    expect(await screen.findByDisplayValue('alice@example.com')).toBeInTheDocument()
-    passkeyRequest.resolve({ data: [], success: true })
   })
 
   it('validates password confirmation without sending an update', async () => {
@@ -356,57 +324,5 @@ describe('UserProfileView', () => {
 
     resolveUpdate(currentUser())
     await waitFor(() => expect(screen.getByRole('button', { name: '保存' })).toBeEnabled())
-  })
-
-  it('projects OTP and passkey dialog updates back into the profile badges', async () => {
-    mockSuccessfulLoad()
-    await renderProfile()
-    await screen.findByDisplayValue('alice@example.com')
-
-    await fireEvent.click(screen.getByRole('button', { name: '账号安全' }))
-    await fireEvent.click(screen.getByText('二次验证'))
-    const otpEvents = mocks.openSharedDialog.mock.calls[0][2] as Record<string, (value: unknown) => void>
-    otpEvents['update:isOtp'](true)
-    otpEvents['update:modelValue'](false)
-
-    await fireEvent.click(screen.getByRole('button', { name: '账号安全' }))
-    expect(await screen.findByText('已启用')).toBeInTheDocument()
-    await fireEvent.click(screen.getByText('通行密钥管理'))
-    const passkeyEvents = mocks.openSharedDialog.mock.calls[1][2] as Record<string, (value: unknown) => void>
-    passkeyEvents['update:passkeyList']([createPassKey(), createPassKey({ id: 12, name: 'Security Key' })])
-    passkeyEvents['update:modelValue'](false)
-
-    await fireEvent.click(screen.getByRole('button', { name: '账号安全' }))
-    expect(await screen.findByText('2 个密钥')).toBeInTheDocument()
-  })
-
-  it('opens the personal MCP API key management dialog from the security menu', async () => {
-    mockSuccessfulLoad()
-    await renderProfile()
-    await screen.findByDisplayValue('alice@example.com')
-
-    await fireEvent.click(screen.getByRole('button', { name: '账号安全' }))
-    await fireEvent.click(await screen.findByText('MCP API 密钥'))
-    expect(mocks.openSharedDialog).toHaveBeenCalledOnce()
-  })
-
-  it('forwards MFA password verification through the shared verification dialog', async () => {
-    mockSuccessfulLoad()
-    const controllers = Array.from({ length: 2 }, () => ({ close: vi.fn(), id: 1, updateProps: vi.fn() }))
-    mocks.openSharedDialog.mockImplementation(() => controllers.shift())
-    await renderProfile()
-    await screen.findByDisplayValue('alice@example.com')
-
-    await fireEvent.click(screen.getByRole('button', { name: '账号安全' }))
-    await fireEvent.click(screen.getByText('二次验证'))
-    const otpEvents = mocks.openSharedDialog.mock.calls[0][2] as Record<string, (value: unknown) => void>
-    const verified = vi.fn()
-    otpEvents.verifyPassword({ callback: verified, text: '请输入密码', title: '验证密码' })
-
-    const verifyProps = mocks.openSharedDialog.mock.calls[1][1]
-    const verifyEvents = mocks.openSharedDialog.mock.calls[1][2] as Record<string, (value?: unknown) => void>
-    expect(verifyProps).toEqual({ text: '请输入密码', title: '验证密码' })
-    await verifyEvents.confirm('secret')
-    expect(verified).toHaveBeenCalledWith('secret')
   })
 })

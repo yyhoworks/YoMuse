@@ -83,7 +83,7 @@ All components MUST consume semantic CSS variables (`--ym-*`). Hardcoded hex val
 
 ## 4. Typography, Geometry & Motion
 
-- **UI Sans**: `"Inter", -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Noto Sans SC", "Microsoft YaHei UI", system-ui, sans-serif` (bundle/subset `Inter` locally in `web/` so Windows never falls back to Microsoft YaHei for Latin UI text/numbers).
+- **UI Sans**: `"Inter", "HarmonyOS Sans SC", -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Noto Sans SC", "Microsoft YaHei UI", system-ui, sans-serif` (locally bundle `Inter` 400–700 + `HarmonyOS Sans SC` unicode-range split 400–700 in `web/` with `cv02/cv03/cv04/cv11` features so Windows never falls back to Microsoft YaHei and renders crisp 500 Medium weight on dark surfaces).
 - **Mono**: `"JetBrains Mono", ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace` — used for paths, TMDB IDs, resolutions (`4K REMUX`), 302 status, and timestamps.
 - **Numeric Discipline**: All KPIs, counts, file sizes, transfer speeds, and latency values MUST apply `font-variant-numeric: tabular-nums`.
 - **Radius Ladder**:

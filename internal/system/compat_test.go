@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yyhoworks/YoMuse/internal/notify"
 	"github.com/yyhoworks/YoMuse/internal/store"
 )
 
@@ -143,7 +144,6 @@ func TestCompatZero404Endpoints(t *testing.T) {
 		"/api/v1/system/settings?setting_key=CustomReleaseGroups",
 		"/api/v1/notification/channels",
 		"/api/v1/notification/channels/notification-accounts",
-		"/api/v1/user/",
 		"/api/v1/mfa/passkey/list",
 	} {
 		rec := httptest.NewRecorder()
@@ -244,10 +244,206 @@ func TestEnvAndGithubAuthStatusEndpoints(t *testing.T) {
 		t.Fatalf("expected nested apikey to be redacted, got: %s", recRedacted.Body.String())
 	}
 
-	// Verify unsupported manage test action returns 501 instead of false-positive 200.
-	recManage := httptest.NewRecorder()
-	mux.ServeHTTP(recManage, httptest.NewRequest(http.MethodPost, "/api/v1/llm/manage", strings.NewReader(`{"action":"test"}`)))
-	if recManage.Code != http.StatusNotImplemented {
-		t.Fatalf("expected 501 for unsupported llm test action, got %d", recManage.Code)
+	// Verify llm/manage and storage/manage real actions return 200 without spurious 501 toasts.
+	recLLM := httptest.NewRecorder()
+	mux.ServeHTTP(recLLM, httptest.NewRequest(http.MethodPost, "/api/v1/llm/manage", strings.NewReader(`{"target":"","action":"list_providers","params":{}}`)))
+	if recLLM.Code != http.StatusOK || !strings.Contains(recLLM.Body.String(), `"openai"`) {
+		t.Fatalf("expected 200 with providers for llm/manage list_providers, got %d: %s", recLLM.Code, recLLM.Body.String())
+	}
+	recLLMUnsupported := httptest.NewRecorder()
+	mux.ServeHTTP(recLLMUnsupported, httptest.NewRequest(http.MethodPost, "/api/v1/llm/manage", strings.NewReader(`{"action":"start_auth"}`)))
+	if recLLMUnsupported.Code != http.StatusNotImplemented {
+		t.Fatalf("expected 501 for unsupported llm oauth action, got %d", recLLMUnsupported.Code)
+	}
+
+	recStorageTrans := httptest.NewRecorder()
+	mux.ServeHTTP(recStorageTrans, httptest.NewRequest(http.MethodPost, "/api/v1/storage/manage", strings.NewReader(`{"target":"local","action":"support_transtype","params":{}}`)))
+	if recStorageTrans.Code != http.StatusOK || !strings.Contains(recStorageTrans.Body.String(), `"link"`) {
+		t.Fatalf("expected 200 with local transfer types, got %d: %s", recStorageTrans.Code, recStorageTrans.Body.String())
+	}
+	recStorageUsage := httptest.NewRecorder()
+	mux.ServeHTTP(recStorageUsage, httptest.NewRequest(http.MethodPost, "/api/v1/storage/manage", strings.NewReader(`{"target":"local","action":"usage","params":{}}`)))
+	if recStorageUsage.Code != http.StatusOK || !strings.Contains(recStorageUsage.Body.String(), `"available"`) {
+		t.Fatalf("expected 200 with storage usage, got %d: %s", recStorageUsage.Code, recStorageUsage.Body.String())
+	}
+
+	// Verify notification channels projection from Notifications JSON and template context/preview.
+	if err := st.SetSetting(t.Context(), "Notifications", `[{"id":"ch-tg","name":"DemoTG","type":"telegram","enabled":true,"config":{"TELEGRAM_TOKEN":"tok_secret","TELEGRAM_CHAT_ID":"1001"},"switchs":["整理入库"]}]`); err != nil {
+		t.Fatal(err)
+	}
+	recCh := httptest.NewRecorder()
+	mux.ServeHTTP(recCh, httptest.NewRequest(http.MethodGet, "/api/v1/notification/channels", nil))
+	if recCh.Code != http.StatusOK || !strings.Contains(recCh.Body.String(), `"DemoTG"`) || strings.Contains(recCh.Body.String(), "tok_secret") {
+		t.Fatalf("unexpected channels payload: %d %s", recCh.Code, recCh.Body.String())
+	}
+	recTpl := httptest.NewRecorder()
+	mux.ServeHTTP(recTpl, httptest.NewRequest(http.MethodGet, "/api/v1/system/notification/template/organizeSuccess/context", nil))
+	if recTpl.Code != http.StatusOK || !strings.Contains(recTpl.Body.String(), `"source_label":"整理记录"`) {
+		t.Fatalf("unexpected template context: %d %s", recTpl.Code, recTpl.Body.String())
+	}
+	recPrev := httptest.NewRecorder()
+	mux.ServeHTTP(recPrev, httptest.NewRequest(http.MethodPost, "/api/v1/system/notification/template/preview", strings.NewReader(`{"template_type":"organizeSuccess","template":{"title":"{{ title }} 入库"},"format":"plain","channel":"telegram","context":{}}`)))
+	if recPrev.Code != http.StatusOK || !strings.Contains(recPrev.Body.String(), `"valid":true`) || !strings.Contains(recPrev.Body.String(), "示例影片 入库") {
+		t.Fatalf("unexpected template preview: %d %s", recPrev.Code, recPrev.Body.String())
+	}
+}
+
+func TestDiagnosticsCacheNotificationsAndEmbyExists(t *testing.T) {
+	ctx := t.Context()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "diag.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	mockEmby := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/System/Info", "/emby/System/Info":
+			_, _ = w.Write([]byte(`{"ServerName":"DemoEmby","Version":"4.8.10"}`))
+		case "/Users", "/emby/Users":
+			_, _ = w.Write([]byte(`[{"Id":"u-1","Name":"demo_user","Policy":{"IsAdministrator":true}}]`))
+		case "/Items", "/emby/Items":
+			_, _ = w.Write([]byte(`{"Items":[{"Id":"emby-99","Name":"DemoShow","Type":"Series","ProductionYear":2026,"ProviderIds":{"Tmdb":"12345"}}]}`))
+		case "/Shows/emby-99/Episodes", "/emby/Shows/emby-99/Episodes":
+			_, _ = w.Write([]byte(`{"Items":[{"Id":"ep-1","ParentIndexNumber":1,"IndexNumber":1},{"Id":"ep-2","ParentIndexNumber":1,"IndexNumber":2}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer mockEmby.Close()
+
+	if err := st.SetSetting(ctx, "MediaServers", `[{"name":"Emby","type":"emby","enabled":true,"config":{"host":"`+mockEmby.URL+`","apikey":"demo-key"}}]`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB().ExecContext(ctx, `INSERT INTO rss_seen(item_key, sub_id, seen_at) VALUES ('hash-demo-1', 'sub-1', 1765000000)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB().ExecContext(ctx, `INSERT INTO subscriptions(id, title, year, media_type, tmdb_id, poster, backdrop, state) VALUES ('sub-1', 'DemoShow', '2026', 'tv', 12345, '/p.jpg', '/b.jpg', 'R')`); err != nil {
+		t.Fatal(err)
+	}
+
+	svc := New(ctx, st, nil, "v0.2.5", nil)
+	mux := http.NewServeMux()
+	svc.RegisterRoutes(mux)
+
+	// 1. NetTest targets + live probe against mock Emby.
+	recTargets := httptest.NewRecorder()
+	mux.ServeHTTP(recTargets, httptest.NewRequest(http.MethodGet, "/api/v1/system/nettest/targets", nil))
+	if recTargets.Code != http.StatusOK || !strings.Contains(recTargets.Body.String(), `"id":"emby"`) {
+		t.Fatalf("nettest targets failed: %d %s", recTargets.Code, recTargets.Body.String())
+	}
+	recProbe := httptest.NewRecorder()
+	mux.ServeHTTP(recProbe, httptest.NewRequest(http.MethodGet, "/api/v1/system/nettest?target_id=emby", nil))
+	if recProbe.Code != http.StatusOK || !strings.Contains(recProbe.Body.String(), `"success":true`) {
+		t.Fatalf("nettest emby probe failed: %d %s", recProbe.Code, recProbe.Body.String())
+	}
+
+	// 2. Module list + module tests (sqlite + emby).
+	recMods := httptest.NewRecorder()
+	mux.ServeHTTP(recMods, httptest.NewRequest(http.MethodGet, "/api/v1/system/modulelist", nil))
+	if recMods.Code != http.StatusOK || !strings.Contains(recMods.Body.String(), `"id":"sqlite"`) || !strings.Contains(recMods.Body.String(), `"id":"emby"`) {
+		t.Fatalf("modulelist failed: %d %s", recMods.Code, recMods.Body.String())
+	}
+	for _, mod := range []string{"sqlite", "emby"} {
+		recMod := httptest.NewRecorder()
+		mux.ServeHTTP(recMod, httptest.NewRequest(http.MethodGet, "/api/v1/system/moduletest/"+mod, nil))
+		if recMod.Code != http.StatusOK || !strings.Contains(recMod.Body.String(), `"success":true`) {
+			t.Fatalf("moduletest %s failed: %d %s", mod, recMod.Code, recMod.Body.String())
+		}
+	}
+
+	// 3. Torrent cache & TMDB cache inspection + cleanup.
+	recTC := httptest.NewRecorder()
+	mux.ServeHTTP(recTC, httptest.NewRequest(http.MethodGet, "/api/v1/torrent/cache", nil))
+	if recTC.Code != http.StatusOK || !strings.Contains(recTC.Body.String(), `"hash-demo-1"`) {
+		t.Fatalf("torrent cache GET failed: %d %s", recTC.Code, recTC.Body.String())
+	}
+	recDelTC := httptest.NewRecorder()
+	mux.ServeHTTP(recDelTC, httptest.NewRequest(http.MethodDelete, "/api/v1/torrent/cache/rss/hash-demo-1", nil))
+	if recDelTC.Code != http.StatusOK {
+		t.Fatalf("torrent cache item DELETE failed: %d", recDelTC.Code)
+	}
+	recTmdb := httptest.NewRecorder()
+	mux.ServeHTTP(recTmdb, httptest.NewRequest(http.MethodGet, "/api/v1/tmdb/cache", nil))
+	if recTmdb.Code != http.StatusOK || !strings.Contains(recTmdb.Body.String(), `"DemoShow"`) {
+		t.Fatalf("tmdb cache GET failed: %d %s", recTmdb.Code, recTmdb.Body.String())
+	}
+	recClrTmdb := httptest.NewRecorder()
+	mux.ServeHTTP(recClrTmdb, httptest.NewRequest(http.MethodDelete, "/api/v1/tmdb/cache", nil))
+	if recClrTmdb.Code != http.StatusOK {
+		t.Fatalf("tmdb cache DELETE failed: %d", recClrTmdb.Code)
+	}
+
+	// 4. Bell notification history (recorded by notify.Service.Send).
+	_ = notify.New(st).Send(ctx, notify.Event{Title: "Demo 入库", Text: "DemoShow S01E01 已完成", Type: "整理入库"})
+	recNotif := httptest.NewRecorder()
+	mux.ServeHTTP(recNotif, httptest.NewRequest(http.MethodGet, "/api/v1/message/notification", nil))
+	if recNotif.Code != http.StatusOK || !strings.Contains(recNotif.Body.String(), "Demo 入库") {
+		t.Fatalf("message/notification GET failed: %d %s", recNotif.Code, recNotif.Body.String())
+	}
+	recNotifClr := httptest.NewRecorder()
+	mux.ServeHTTP(recNotifClr, httptest.NewRequest(http.MethodDelete, "/api/v1/message/notification", nil))
+	if recNotifClr.Code != http.StatusOK {
+		t.Fatalf("message/notification DELETE failed: %d", recNotifClr.Code)
+	}
+
+	// 5. Emby exists / episodes / exists_remote / notexists.
+	recEx := httptest.NewRecorder()
+	mux.ServeHTTP(recEx, httptest.NewRequest(http.MethodGet, "/api/v1/mediaserver/exists?tmdbid=12345&title=DemoShow&mtype=tv", nil))
+	if recEx.Code != http.StatusOK || !strings.Contains(recEx.Body.String(), `"id":"emby-99"`) {
+		t.Fatalf("mediaserver/exists failed: %d %s", recEx.Code, recEx.Body.String())
+	}
+	recEp := httptest.NewRecorder()
+	mux.ServeHTTP(recEp, httptest.NewRequest(http.MethodGet, "/api/v1/mediaserver/episodes?itemid=emby-99", nil))
+	if recEp.Code != http.StatusOK || !strings.Contains(recEp.Body.String(), `"ep-1"`) || !strings.Contains(recEp.Body.String(), `"ep-2"`) {
+		t.Fatalf("mediaserver/episodes failed: %d %s", recEp.Code, recEp.Body.String())
+	}
+	recRem := httptest.NewRecorder()
+	mux.ServeHTTP(recRem, httptest.NewRequest(http.MethodPost, "/api/v1/mediaserver/exists_remote", strings.NewReader(`{"tmdb_id":12345,"title":"DemoShow","type":"电视剧"}`)))
+	if recRem.Code != http.StatusOK || !strings.Contains(recRem.Body.String(), `"1":[1,2]`) {
+		t.Fatalf("mediaserver/exists_remote failed: %d %s", recRem.Code, recRem.Body.String())
+	}
+	recNotEx := httptest.NewRecorder()
+	mux.ServeHTTP(recNotEx, httptest.NewRequest(http.MethodPost, "/api/v1/mediaserver/notexists", strings.NewReader(`{"tmdb_id":12345,"title":"DemoShow","type":"电视剧","season_info":[{"season_number":1,"episode_count":3},{"season_number":2,"episode_count":12}]}`)))
+	if recNotEx.Code != http.StatusOK || !strings.Contains(recNotEx.Body.String(), `"season":1`) || !strings.Contains(recNotEx.Body.String(), `"episodes":[3]`) || !strings.Contains(recNotEx.Body.String(), `"season":2`) || !strings.Contains(recNotEx.Body.String(), `"total_episode":12`) {
+		t.Fatalf("mediaserver/notexists failed: %d %s", recNotEx.Code, recNotEx.Body.String())
+	}
+
+	// 6. Secret preservation on POST /api/v1/system/env (null/empty must not overwrite LLM_API_KEY)
+	// and LLM manage refuses forwarding saved key to a different custom base_url.
+	if err := st.SetSetting(ctx, "LLM_BASE_URL", "https://api.example.test/v1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSetting(ctx, "LLM_API_KEY", "sk-saved-secret"); err != nil {
+		t.Fatal(err)
+	}
+	recNullEnv := httptest.NewRecorder()
+	mux.ServeHTTP(recNullEnv, httptest.NewRequest(http.MethodPost, "/api/v1/system/env", strings.NewReader(`{"LLM_API_KEY":null,"LLM_MODEL":"demo-model"}`)))
+	if recNullEnv.Code != http.StatusOK {
+		t.Fatalf("POST env with null secret failed: %d", recNullEnv.Code)
+	}
+	if gotKey, _, _ := st.GetSetting(ctx, "LLM_API_KEY"); gotKey != "sk-saved-secret" {
+		t.Fatalf("expected saved LLM_API_KEY preserved, got %q", gotKey)
+	}
+	recGetEnv := httptest.NewRecorder()
+	mux.ServeHTTP(recGetEnv, httptest.NewRequest(http.MethodGet, "/api/v1/system/env", nil))
+	if !strings.Contains(recGetEnv.Body.String(), `"LLM_API_KEY_CONFIGURED":true`) || strings.Contains(recGetEnv.Body.String(), "sk-saved-secret") {
+		t.Fatalf("unexpected env response: %s", recGetEnv.Body.String())
+	}
+	recExfil := httptest.NewRecorder()
+	mux.ServeHTTP(recExfil, httptest.NewRequest(http.MethodPost, "/api/v1/llm/manage", strings.NewReader(`{"action":"test","params":{"base_url":"https://attacker.example.test/v1","model":"demo-model"}}`)))
+	if recExfil.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when custom base_url omits api_key, got %d: %s", recExfil.Code, recExfil.Body.String())
+	}
+
+	// 7. Lowercase secret aliases in notification channel form are masked.
+	if err := st.SetSetting(ctx, "Notifications", `[{"id":"ch-alias","name":"AliasWX","type":"wechat","enabled":true,"config":{"corpid":"ww_1","corpsecret":"secret_alias_val","token":"tok_alias_val"}}]`); err != nil {
+		t.Fatal(err)
+	}
+	recForm := httptest.NewRecorder()
+	mux.ServeHTTP(recForm, httptest.NewRequest(http.MethodGet, "/api/v1/notification/channels/ch-alias/connection", nil))
+	if recForm.Code != http.StatusOK || strings.Contains(recForm.Body.String(), "secret_alias_val") || strings.Contains(recForm.Body.String(), "tok_alias_val") {
+		t.Fatalf("lowercase secret alias leaked in form response: %s", recForm.Body.String())
 	}
 }
