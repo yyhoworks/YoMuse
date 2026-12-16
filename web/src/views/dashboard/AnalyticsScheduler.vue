@@ -180,8 +180,7 @@ useDataRefresh(
   display: flex;
   flex-direction: column;
   block-size: 100%;
-  max-block-size: 350px;
-  min-block-size: 350px;
+  min-block-size: 0;
 }
 
 .card-list {

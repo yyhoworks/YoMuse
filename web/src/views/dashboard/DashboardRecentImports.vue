@@ -1,7 +1,6 @@
 <script setup lang="ts">
+import { useWindowSize } from '@vueuse/core'
 import { isMusicEnabled } from '@/utils/musicFeature'
-const musicEnabled = computed(isMusicEnabled)
-
 import api from '@/api'
 import type { TransferHistory } from '@/api/types'
 import noImage from '@images/no-image.jpeg'
@@ -11,15 +10,36 @@ import { formatMusicAudioSpecs } from '@/utils/music'
 import { useKeepAliveRefresh } from '@/composables/useKeepAliveRefresh'
 import { getProxyImageUrl } from '@/utils/imageUtils'
 
+const props = withDefaults(defineProps<{ failedCount?: number }>(), { failedCount: 0 })
+const musicEnabled = computed(isMusicEnabled)
 const { t } = useI18n()
+const { width: viewportWidth } = useWindowSize()
 
-// 仪表板最多展示十条记录，超出部分通过列表滚动查看。
+// 拉取最新 10 条入库记录，按视口宽度自适应单行 10 / 8 / 6 列紧凑海报墙。
 const RECENT_IMPORT_LIMIT = 10
 
-// 最近成功整理入库的记录。
 const recentImports = ref<TransferHistory[]>([])
 
-/** 查询最近成功整理的媒体记录。 */
+const gridColumns = computed(() => {
+  const w = viewportWidth.value
+  if (w >= 1280) return 8
+  if (w >= 900) return 6
+  if (w >= 600) return 3
+  return 2
+})
+
+const displayLimit = computed(() => (viewportWidth.value >= 900 ? gridColumns.value : 6))
+
+const visibleImports = computed(() =>
+  recentImports.value
+    .filter(item => musicEnabled.value || item.type !== '音乐')
+    .slice(0, displayLimit.value),
+)
+
+const posterGridStyle = computed(() => ({
+  gridTemplateColumns: `repeat(${gridColumns.value}, minmax(0, 1fr))`,
+}))
+
 async function loadRecentImports() {
   try {
     const response = await api.get<{ list?: TransferHistory[] }>('history/transfer', {
@@ -31,14 +51,12 @@ async function loadRecentImports() {
   }
 }
 
-/** 返回经过后端图片代理的海报地址。 */
 function getPosterUrl(item: TransferHistory) {
   if (!item.image) return noImage
 
-  return getProxyImageUrl(item.image, { maxWidth: 185, quality: 80 })
+  return getProxyImageUrl(item.image, { maxWidth: 260, quality: 82 })
 }
 
-/** 组合媒体类型、季集和文件大小作为记录副标题。 */
 function getImportMeta(item: TransferHistory) {
   const values = [item.type, item.seasons, item.episodes]
   if (item.type === '音乐') values.push(formatMusicAudioSpecs(item))
@@ -54,132 +72,202 @@ onMounted(refreshRecentImports)
 </script>
 
 <template>
-  <VCard class="dashboard-list-card dashboard-work-card dashboard-grid-fill">
-    <VCardItem class="dashboard-card-heading">
-      <VCardTitle>{{ t('dashboard.recentImports') }}</VCardTitle>
-      <template #append>
-        <VBtn size="small" variant="outlined" to="/history">{{ t('dashboard.viewAll') }}</VBtn>
-      </template>
-    </VCardItem>
+  <VCard class="ym-recent-wall">
+    <div class="ym-recent-head">
+      <div class="ym-recent-title-wrap">
+        <span class="ym-recent-title">{{ t('dashboard.recentImports') }}</span>
+        <span v-if="visibleImports.length > 0" class="ym-recent-count tabular-nums">{{ visibleImports.length }}</span>
+        <RouterLink v-if="props.failedCount > 0" to="/history" class="ym-recent-alert tabular-nums">
+          {{ props.failedCount }} 失败待处理
+        </RouterLink>
+      </div>
+      <VBtn size="x-small" variant="text" color="primary" to="/history">{{ t('dashboard.viewAll') }}</VBtn>
+    </div>
 
-    <VCardText class="recent-import-list">
-      <!-- 非空列表作为自然内容尺寸源；超过卡片可用高度时由列表容器滚动。 -->
-      <div v-if="recentImports.length > 0" data-layout-size-source>
-        <div
-          v-for="item in recentImports.filter(item => musicEnabled || item.type !== '音乐')"
+    <div class="ym-recent-body">
+      <div v-if="visibleImports.length > 0" class="ym-poster-grid" :style="posterGridStyle">
+        <RouterLink
+          v-for="item in visibleImports"
           :key="item.id"
-          class="recent-import-item"
+          to="/history"
+          class="ym-poster-card"
         >
-          <VImg :src="getPosterUrl(item)" :alt="item.title" class="recent-import-poster" cover />
-          <div class="recent-import-copy">
-            <div class="recent-import-title">
+          <div class="ym-poster-frame">
+            <VImg :src="getPosterUrl(item)" :alt="item.title" class="ym-poster-img" cover />
+            <span v-if="item.episodes || item.seasons" class="ym-poster-badge mono">
+              {{ [item.seasons, item.episodes].filter(Boolean).join('') }}
+            </span>
+          </div>
+          <div class="ym-poster-info">
+            <div class="ym-poster-name" :title="item.title">
               {{ item.title }}<span v-if="item.year"> ({{ item.year }})</span>
             </div>
-            <div class="recent-import-meta">{{ getImportMeta(item) }}</div>
+            <div class="ym-poster-meta">{{ getImportMeta(item) }}</div>
+            <div class="ym-poster-time">
+              <span>{{ item.date ? formatDateDifference(item.date) : '' }}</span>
+              <VIcon icon="mdi-check-circle" color="success" size="12" />
+            </div>
           </div>
-          <div class="recent-import-time">
-            {{ item.date ? formatDateDifference(item.date) : '' }}
-            <VIcon icon="mdi-check-circle" color="success" size="16" />
-          </div>
-        </div>
+        </RouterLink>
       </div>
 
-      <div v-if="recentImports.length === 0" class="recent-import-empty text-medium-emphasis">
-        <VIcon icon="mdi-movie-open-plus-outline" size="32" />
+      <div v-else class="ym-recent-empty">
+        <VIcon icon="mdi-movie-open-plus-outline" size="26" />
         <span>{{ t('dashboard.noRecentImports') }}</span>
       </div>
-    </VCardText>
+    </div>
   </VCard>
 </template>
 
-<style scoped>
-.dashboard-list-card {
+<style lang="scss" scoped>
+.ym-recent-wall {
   display: flex;
   flex-direction: column;
-  block-size: 100%;
-  max-block-size: 350px;
-  min-block-size: 350px;
-}
-
-.dashboard-card-heading {
-  padding-block: 0.9rem 0.55rem;
-}
-
-.recent-import-list {
-  display: flex;
-  overflow: hidden auto;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-block-size: 0;
-  overscroll-behavior: contain;
-  padding-block-start: 0.25rem;
-  scrollbar-width: none;
-}
-
-.recent-import-item {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0.75rem;
-  min-block-size: 62px;
-  padding-block: 0.4rem;
-}
-
-.recent-import-item + .recent-import-item {
-  border-block-start: 1px solid rgba(var(--v-border-color), calc(var(--v-border-opacity) * 0.7));
-}
-
-.recent-import-poster {
-  border-radius: 6px;
-  block-size: 54px;
-  inline-size: 40px;
-}
-
-.recent-import-copy {
+  border: 1px solid var(--ym-border);
+  border-radius: var(--ym-radius-card, 14px);
+  background: var(--ym-surface);
+  overflow: hidden;
   min-inline-size: 0;
 }
 
-.recent-import-title {
-  overflow: hidden;
-  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
-  font-size: 0.875rem;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.recent-import-meta,
-.recent-import-time {
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  font-size: 0.72rem;
-}
-
-.recent-import-meta {
-  overflow: hidden;
-  margin-block-start: 0.2rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.recent-import-time {
+.ym-recent-head {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  justify-content: space-between;
+  padding: 11px 16px 9px;
+  border-block-end: 1px solid var(--ym-border);
+}
+
+.ym-recent-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ym-recent-title {
+  color: var(--ym-ink);
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.ym-recent-count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--ym-surface-2);
+  color: var(--ym-ink-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ym-recent-alert {
+  padding: 1.5px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ym-warning) 16%, transparent);
+  color: var(--ym-warning);
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 140ms ease;
+
+  &:hover {
+    background: color-mix(in srgb, var(--ym-warning) 24%, transparent);
+  }
+}
+
+.ym-recent-body {
+  padding: 12px 16px 14px;
+}
+
+.ym-poster-grid {
+  display: grid;
+  gap: 12px;
+}
+
+.ym-poster-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: inherit;
+  text-decoration: none;
+  min-inline-size: 0;
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+
+  &:hover {
+    transform: translateY(-2px);
+
+    .ym-poster-frame {
+      border-color: var(--ym-primary);
+    }
+  }
+}
+
+.ym-poster-frame {
+  position: relative;
+  aspect-ratio: 2 / 3;
+  border: 1px solid var(--ym-border);
+  border-radius: 9px;
+  background: var(--ym-surface-2);
+  overflow: hidden;
+  transition: border-color 150ms ease;
+}
+
+.ym-poster-img {
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.ym-poster-badge {
+  position: absolute;
+  inset-inline-end: 5px;
+  inset-block-end: 5px;
+  padding: 1.5px 5px;
+  border-radius: 5px;
+  background: var(--ym-glass);
+  color: var(--ym-ink);
+  font-size: 10px;
+  font-weight: 650;
+  backdrop-filter: blur(8px);
+}
+
+.ym-poster-info {
+  min-inline-size: 0;
+}
+
+.ym-poster-name {
+  overflow: hidden;
+  color: var(--ym-ink);
+  font-size: 12px;
+  font-weight: 650;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.recent-import-empty {
+.ym-poster-meta {
+  overflow: hidden;
+  margin-block-start: 1px;
+  color: var(--ym-ink-muted);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ym-poster-time {
   display: flex;
-  flex: 1 1 auto;
+  align-items: center;
+  justify-content: space-between;
+  margin-block-start: 2px;
+  color: var(--ym-ink-muted);
+  font-size: 10.5px;
+}
+
+.ym-recent-empty {
+  display: flex;
   align-items: center;
   justify-content: center;
   flex-direction: column;
-  gap: 0.5rem;
-}
-
-@supports not (scrollbar-width: none) {
-  .recent-import-list::-webkit-scrollbar {
-    display: none;
-  }
+  gap: 8px;
+  min-block-size: 120px;
+  color: var(--ym-ink-muted);
+  font-size: 12.5px;
 }
 </style>

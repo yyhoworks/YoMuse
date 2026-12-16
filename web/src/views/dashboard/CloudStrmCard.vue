@@ -1,70 +1,296 @@
 <script setup lang="ts">
 import api from '@/api'
+import { formatFileSize } from '@/@core/utils/formatters'
+import { useBackground } from '@/composables/useBackground'
 
 interface CloudSummary {
   id: string
-  name: string
-  provider: string
-  allow_proxy?: boolean
+  name?: string
+  provider?: string
   disabled?: boolean
 }
 
-const loading = ref(false)
-const clouds = ref<CloudSummary[]>([])
-const strmTotal = ref(0)
-const pendingLinkedDelete = ref(0)
+interface CloudQuota {
+  total?: number
+  used?: number
+}
+
+interface StrmOverviewResp {
+  total_strm?: number
+  strm_total?: number
+  accounts?: CloudSummary[]
+  quotas?: Record<string, CloudQuota>
+  cache?: { hits?: number; misses?: number }
+  linked_delete_pending?: number
+}
+
+const props = withDefaults(defineProps<{ allowRefresh?: boolean }>(), { allowRefresh: true })
+const { useDataRefresh } = useBackground()
+
+const overview = ref<StrmOverviewResp>({})
+
+const clouds = computed(() => overview.value.accounts ?? [])
+const onlineCount = computed(() => clouds.value.filter(c => !c.disabled).length)
+const strmTotal = computed(() => overview.value.total_strm ?? overview.value.strm_total ?? 0)
+const pendingDelete = computed(() => overview.value.linked_delete_pending ?? 0)
+const hitRateText = computed(() => {
+  const hits = overview.value.cache?.hits ?? 0
+  const misses = overview.value.cache?.misses ?? 0
+  const sum = hits + misses
+  if (sum === 0) return '待命中'
+  return `${((hits / sum) * 100).toFixed(1)}%`
+})
+
+const cloudTiles = computed(() => {
+  const quotas = overview.value.quotas ?? {}
+  return clouds.value.slice(0, 2).map((acc, idx) => {
+    const q = acc.id ? quotas[acc.id] : undefined
+    const total = Number(q?.total ?? 0)
+    const used = Number(q?.used ?? 0)
+    const free = Math.max(0, total - used)
+    const hasQuota = total > 0
+    const percent = hasQuota ? Math.min(100, Math.round((used / total) * 100)) : 0
+    return {
+      key: acc.id || `${acc.name}-${idx}`,
+      label: formatCloudName(acc),
+      online: !acc.disabled,
+      hasQuota,
+      free,
+      total,
+      percent,
+      tone: percent >= 95 ? 'danger' : percent >= 82 ? 'warn' : 'primary',
+    }
+  })
+})
+
+function formatCloudName(c: CloudSummary) {
+  if (c.name?.trim()) return c.name.trim()
+  const p = (c.provider ?? '').toLowerCase()
+  if (p.includes('quark')) return '夸克网盘'
+  if (p.includes('139') || p.includes('cmcc') || p.includes('mobile')) return '移动云盘'
+  if (p.includes('115')) return '115 网盘'
+  if (p.includes('ali')) return '阿里云盘'
+  return c.provider || '网盘'
+}
 
 async function loadCloudSummary() {
-  loading.value = true
+  if (!props.allowRefresh) return
   try {
-    // api.get already unwraps the strict {success, message, data} envelope.
-    const data = (await api.get('strm/overview')) as any
+    const data = await api.get<StrmOverviewResp>('strm/overview', { feedback: 'silent' })
     if (data && typeof data === 'object') {
-      clouds.value = data.accounts ?? []
-      strmTotal.value = data.total_strm ?? data.strm_total ?? 0
-      pendingLinkedDelete.value = data.linked_delete_pending ?? 0
+      overview.value = data
     }
   } catch {
-    // Keep safe empty state on offline/unauthenticated startup.
-  } finally {
-    loading.value = false
+    // Keep last known snapshot on transient error.
   }
 }
 
-onMounted(() => {
-  void loadCloudSummary()
-})
+useDataRefresh('dashboard-cloud-strm', loadCloudSummary, 30000, true)
 </script>
 
 <template>
-  <VCard class="h-100">
-    <VCardItem>
-      <VCardTitle class="d-flex align-center justify-space-between">
-        <span>网盘与 302 健康</span>
-        <VBtn size="x-small" variant="tonal" to="/strm">管理 STRM</VBtn>
+  <VCard class="ym-strm-card dashboard-grid-fill">
+    <VCardItem class="pb-1">
+      <VCardTitle class="d-flex align-center justify-space-between gap-2">
+        <span class="text-h6 font-weight-semibold">网盘空间与 302</span>
+        <VBtn size="x-small" variant="text" color="primary" to="/strm" class="tabular-nums">
+          STRM {{ strmTotal.toLocaleString() }} · {{ hitRateText }} →
+        </VBtn>
       </VCardTitle>
-      <VCardSubtitle>STRM 总数：{{ strmTotal }} · 联动删除待处理：{{ pendingLinkedDelete }}</VCardSubtitle>
     </VCardItem>
-    <VCardText>
-      <VProgressLinear v-if="loading" indeterminate color="primary" class="mb-3" />
-      <VRow v-if="clouds.length > 0" dense>
-        <VCol v-for="c in clouds" :key="c.id" cols="12" sm="6">
-          <VSheet border rounded class="pa-3">
-            <div class="d-flex justify-space-between align-center mb-1">
-              <span class="text-body-2 font-weight-medium">{{ c.name }}</span>
-              <VChip size="x-small" :color="c.disabled ? 'warning' : 'success'" variant="tonal">
-                {{ c.disabled ? '已停用' : '在线' }}
-              </VChip>
-            </div>
-            <div class="text-caption text-medium-emphasis">
-              {{ c.provider }} · {{ c.allow_proxy ? '服务器中转' : '302 直连' }}
-            </div>
-          </VSheet>
-        </VCol>
-      </VRow>
-      <div v-else class="text-caption text-medium-emphasis">
-        暂未配置网盘账号；点击右上角「管理 STRM」添加 115 / 移动 / 夸克 / 阿里 账号并创建目录规则。
+
+    <VCardText class="ym-strm-body">
+      <!-- Zero-Bar Pure Typographic Cloud Quota Tiles -->
+      <div v-if="cloudTiles.length > 0" class="ym-cloud-grid tabular-nums" :class="{ 'is-single': cloudTiles.length === 1 }">
+        <div v-for="tile in cloudTiles" :key="tile.key" class="ym-cloud-tile">
+          <div class="ym-cloud-tile-top">
+            <span class="ym-cloud-name">
+              <i class="ym-strm-dot" :class="{ 'ym-strm-dot--on': tile.online }" />
+              {{ tile.label }}
+            </span>
+            <span v-if="tile.hasQuota" class="ym-pct-pill" :class="`ym-pct-pill--${tile.tone}`">
+              {{ tile.percent }}%
+            </span>
+            <span v-else class="ym-pct-pill ym-pct-pill--muted">{{ tile.online ? '在线' : '停用' }}</span>
+          </div>
+
+          <div v-if="tile.hasQuota" class="ym-cloud-main">
+            <strong :class="{ 'is-warn': tile.tone === 'danger' || tile.tone === 'warn' }">
+              {{ formatFileSize(tile.free) }}
+            </strong>
+            <span>可用</span>
+          </div>
+          <div v-else class="ym-cloud-main">
+            <strong>302</strong>
+            <span>直连就绪</span>
+          </div>
+
+          <div class="ym-cloud-sub">
+            <template v-if="tile.hasQuota">总计 {{ formatFileSize(tile.total) }}</template>
+            <template v-else>{{ tile.online ? '通道在线' : '已停用' }}</template>
+          </div>
+        </div>
+      </div>
+
+      <div v-else class="ym-strm-empty">
+        暂未配置网盘账号，前往工作台接入 115 / 移动 / 夸克 / 阿里网盘。
+      </div>
+
+      <div class="ym-strm-footer tabular-nums">
+        <span>通道 {{ onlineCount }} / {{ clouds.length }} 在线</span>
+        <span :class="{ 'ym-strm-pending--warn': pendingDelete > 0 }">待删 {{ pendingDelete }}</span>
       </div>
     </VCardText>
   </VCard>
 </template>
+
+<style lang="scss" scoped>
+.ym-strm-card {
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+  min-block-size: 160px;
+}
+
+.ym-strm-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 4px 12px;
+}
+
+.ym-cloud-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  flex: 1 1 auto;
+
+  &.is-single {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ym-cloud-tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 9px 11px;
+  border: 1px solid var(--ym-border);
+  border-radius: 11px;
+  background: var(--ym-surface-2);
+  min-inline-size: 0;
+}
+
+.ym-cloud-tile-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ym-cloud-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ym-ink);
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ym-pct-pill {
+  padding: 1.5px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  flex-shrink: 0;
+
+  &--primary {
+    background: var(--ym-primary-soft);
+    color: var(--ym-primary);
+  }
+
+  &--warn {
+    background: color-mix(in srgb, var(--ym-warning) 16%, transparent);
+    color: var(--ym-warning);
+  }
+
+  &--danger {
+    background: color-mix(in srgb, var(--ym-danger) 16%, transparent);
+    color: var(--ym-danger);
+  }
+
+  &--muted {
+    background: var(--ym-surface);
+    color: var(--ym-ink-muted);
+  }
+}
+
+.ym-cloud-main {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+
+  strong {
+    color: var(--ym-ink);
+    font-size: 18px;
+    font-weight: 780;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+
+    &.is-warn {
+      color: var(--ym-warning);
+    }
+  }
+
+  span {
+    color: var(--ym-ink-muted);
+    font-size: 11px;
+  }
+}
+
+.ym-cloud-sub {
+  color: var(--ym-ink-muted);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ym-strm-dot {
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: 999px;
+  background: var(--ym-ink-muted);
+  flex-shrink: 0;
+
+  &--on {
+    background: var(--ym-success);
+  }
+}
+
+.ym-strm-empty {
+  color: var(--ym-ink-muted);
+  font-size: 12px;
+  padding-block: 8px;
+}
+
+.ym-strm-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--ym-ink-muted);
+  font-size: 11px;
+}
+
+.ym-strm-pending--warn {
+  color: var(--ym-warning);
+  font-weight: 600;
+}
+</style>

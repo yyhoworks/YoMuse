@@ -991,7 +991,7 @@ onUnmounted(() => {
 
         <!-- 卡片页脚：版权 + 版本 -->
         <div class="login-foot">
-          <span>© {{ copyrightYear }} YoMuse</span>
+          <span>© {{ copyrightYear }} YOMUSE</span>
           <span v-if="appVersion" class="login-version ym-mono">{{ appVersion }}</span>
         </div>
       </VCard>

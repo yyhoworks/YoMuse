@@ -1,2204 +1,866 @@
 <script setup lang="ts">
-import { GridStack } from 'gridstack'
-import type { ColumnOptions, GridItemHTMLElement, GridStackWidget } from 'gridstack'
-import 'gridstack/dist/gridstack.min.css'
 import api from '@/api'
-import { isNullOrEmptyObject } from '@/@core/utils'
-import type { DashboardItem } from '@/api/types'
-import DashboardElement from '@/components/misc/DashboardElement.vue'
-import { useDynamicButton, type DynamicButtonMenuItem } from '@/composables/useDynamicButton'
-import { useI18n } from 'vue-i18n'
-import { usePWA } from '@/composables/usePWA'
-import { openSharedDialog } from '@/composables/useSharedDialog'
-import { usePluginRuntimeStore, useUserStore } from '@/stores'
-import { buildUserPermissionContext, hasPermission } from '@/utils/permission'
+import AnalyticsCpu from '@/views/dashboard/AnalyticsCpu.vue'
+import AnalyticsMediaStatistic from '@/views/dashboard/AnalyticsMediaStatistic.vue'
+import AnalyticsMemory from '@/views/dashboard/AnalyticsMemory.vue'
+import AnalyticsNetwork from '@/views/dashboard/AnalyticsNetwork.vue'
+import AnalyticsProcesses from '@/views/dashboard/AnalyticsProcesses.vue'
+import AnalyticsScheduler from '@/views/dashboard/AnalyticsScheduler.vue'
+import AnalyticsSpeed from '@/views/dashboard/AnalyticsSpeed.vue'
+import AnalyticsStorage from '@/views/dashboard/AnalyticsStorage.vue'
+import AnalyticsWeeklyOverview from '@/views/dashboard/AnalyticsWeeklyOverview.vue'
+import CloudStrmCard from '@/views/dashboard/CloudStrmCard.vue'
+import DashboardQuickActions from '@/views/dashboard/DashboardQuickActions.vue'
+import DashboardRecentImports from '@/views/dashboard/DashboardRecentImports.vue'
+import DashboardSubscribeProgress from '@/views/dashboard/DashboardSubscribeProgress.vue'
+import DashboardSystemInfo from '@/views/dashboard/DashboardSystemInfo.vue'
+import MediaRecommend from '@/views/dashboard/MediaRecommend.vue'
+import MediaServerLatest from '@/views/dashboard/MediaServerLatest.vue'
+import MediaServerLibrary from '@/views/dashboard/MediaServerLibrary.vue'
+import MediaServerPlaying from '@/views/dashboard/MediaServerPlaying.vue'
+import {
+  createDefaultDashboardConfig,
+  DASHBOARD_CONFIG_REMOTE_KEY,
+  DASHBOARD_CONFIG_STORAGE_KEY,
+  DASHBOARD_PRESETS,
+  DASHBOARD_ROWS,
+  DASHBOARD_WIDGETS,
+  normalizeDashboardConfig,
+  type AdaptiveDashboardConfig,
+  type DashboardPresetId,
+  type DashboardRowId,
+  type DashboardWidgetId,
+} from '@/views/dashboard/dashboardGridConfig'
 import { globalLoadingStateManager } from '@/utils/loadingStateManager'
-import { useDisplay, useTheme } from 'vuetify'
-import { onBeforeRouteLeave } from 'vue-router'
 
-const ContentToggleSettingsDialog = defineAsyncComponent(
-  () => import('@/components/dialog/ContentToggleSettingsDialog.vue'),
-)
-
-// 国际化
-const { t } = useI18n()
-
-// PWA模式检测
-const { appMode } = usePWA()
-const display = useDisplay()
-const vuetifyTheme = useTheme()
-const userStore = useUserStore()
-const pluginRuntimeStore = usePluginRuntimeStore()
-const userPermissionContext = computed(() => buildUserPermissionContext(userStore.superUser, userStore.permissions))
-const canAdmin = computed(() => hasPermission(userPermissionContext.value, 'admin'))
-const canDiscovery = computed(() => hasPermission(userPermissionContext.value, 'discovery'))
-
-// 路由
-const route = useRoute()
-
-const DASHBOARD_GRID_COLUMNS = 12
-const DASHBOARD_GRID_DESKTOP_BREAKPOINT = 1280
-const DASHBOARD_GRID_TABLET_BREAKPOINT = 960
-const DASHBOARD_GRID_MOBILE_BREAKPOINT = 640
-const DASHBOARD_GRID_CELL_HEIGHT = 16
-const DASHBOARD_GRID_FALLBACK_ROWS = 4
-const DASHBOARD_GRID_MARGIN = 8
-const DASHBOARD_GRID_CONTENT_RESIZE_THRESHOLD = 4
-const DASHBOARD_GRID_ANIMATION_STABLE_FRAMES = 2
-const DASHBOARD_GRID_ANIMATION_MAX_WAIT_FRAMES = 12
-const DASHBOARD_GRID_SIZE_SOURCE_SELECTOR = '[data-layout-size-source]'
-const DASHBOARD_ENABLE_STORAGE_KEY = 'MP_DASHBOARD'
-const DASHBOARD_ORDER_STORAGE_KEY = 'MP_DASHBOARD_ORDER'
-const DASHBOARD_GRID_LAYOUT_STORAGE_KEY_PREFIX = 'YM_DASHBOARD_GRID_LAYOUT_V2'
-const DASHBOARD_GRID_AUTO_HEIGHT_STORAGE_KEY_PREFIX = 'YM_DASHBOARD_GRID_AUTO_HEIGHTS_V2'
-const DASHBOARD_ENABLE_CONFIG_KEY = 'Dashboard'
-const DASHBOARD_ORDER_CONFIG_KEY = 'DashboardOrder'
-const DASHBOARD_GRID_LAYOUT_CONFIG_KEY = 'DashboardGridLayoutV2'
-const DASHBOARD_GRID_LAYOUT_CONFIG_KEY_PREFIX = 'DashboardGridLayoutV2'
-const DASHBOARD_INITIAL_CONTENT_LOADING_KEY = 'dashboard-initial-content'
-
-type DashboardEnableConfig = Record<string, boolean>
-type DashboardOrderConfig = { id: string; key: string }[]
-type DashboardGridLayoutConfig = Record<string, DashboardGridLayoutItem>
-type DashboardGridAutoHeightConfig = Record<string, number>
-type DashboardConfigNormalizer<T> = (value: unknown) => T | undefined
-type DashboardConfigRemoteValueBuilder<T> = (value: T) => unknown
-type DashboardLayoutProfile = 'desktop' | 'tablet' | 'mobile'
-
-// CPU 与内存组件共用默认行高，确保两张资源趋势卡片始终等高。
-const DASHBOARD_RESOURCE_CHART_ROWS = 11
-
-interface DashboardGridLayoutItem {
-  x?: number
-  y?: number
-  w?: number
-  h?: number
+const COMPONENT_MAP: Record<DashboardWidgetId, Component> = {
+  storage: AnalyticsStorage,
+  mediaStatistic: AnalyticsMediaStatistic,
+  cloudStrm: CloudStrmCard,
+  mediaRecommend: MediaRecommend,
+  subscribeProgress: DashboardSubscribeProgress,
+  library: MediaServerLibrary,
+  latest: MediaServerLatest,
+  playing: MediaServerPlaying,
+  recentImports: DashboardRecentImports,
+  speed: AnalyticsSpeed,
+  weeklyOverview: AnalyticsWeeklyOverview,
+  scheduler: AnalyticsScheduler,
+  cpu: AnalyticsCpu,
+  memory: AnalyticsMemory,
+  systemInfo: DashboardSystemInfo,
+  network: AnalyticsNetwork,
+  quickActions: DashboardQuickActions,
+  processes: AnalyticsProcesses,
 }
 
-// 方案 A：瑞士三层精密总控台（12 列严丝合缝，首行 h:10 防顶栏裁切，中层左右底部齐平 y:38，底层三列等高）。
-const DASHBOARD_DESKTOP_DEFAULT_LAYOUT: DashboardGridLayoutConfig = {
-  mediaStatistic: { x: 0, y: 0, w: 5, h: 10 },
-  cloudStrm: { x: 5, y: 0, w: 4, h: 10 },
-  storage: { x: 9, y: 0, w: 3, h: 10 },
-  mediaRecommend: { x: 0, y: 10, w: 8, h: 15 },
-  speed: { x: 8, y: 10, w: 4, h: 12 },
-  quickActions: { x: 8, y: 22, w: 4, h: 8 },
-  recentImports: { x: 0, y: 25, w: 8, h: 13 },
-  systemInfo: { x: 8, y: 30, w: 4, h: 8 },
-  cpu: { x: 0, y: 38, w: 4, h: DASHBOARD_RESOURCE_CHART_ROWS },
-  memory: { x: 4, y: 38, w: 4, h: DASHBOARD_RESOURCE_CHART_ROWS },
-  scheduler: { x: 8, y: 38, w: 4, h: DASHBOARD_RESOURCE_CHART_ROWS },
-}
-
-// 单个设备档位的仪表盘配置，将布局与显示项绑定到同一份持久化数据。
-interface DashboardProfileConfig {
-  enabled?: DashboardEnableConfig
-  items: DashboardGridLayoutConfig
-  updatedAt?: number
-}
-
-interface DashboardGridItem {
-  config: DashboardItem
-  id: string
-  widget: GridStackWidget
-}
-
-interface PluginDashboardMetaItem {
-  /** 插件稳定 ID。 */
-  id: string
-  /** 多仪表板入口键；空值表示插件唯一仪表板。 */
-  key?: string
-  /** 插件声明的仪表板显示名称。 */
-  name?: string
-}
-
-// 是否处于仪表板布局编辑模式
-const isLayoutEditing = ref(false)
-
-// 是否发送请求的总开关
-const isRequest = ref(true)
-
-// GridStack 容器引用
-const dashboardGridRef = ref<HTMLElement | null>(null)
-
-// GridStack 实例
-const dashboardGrid = shallowRef<GridStack | null>(null)
-
-// 仪表板配置是否已完成首次加载，包含插件仪表板配置。
-const isDashboardConfigLoaded = ref(false)
-
-// 已完成组件模块加载的仪表板项目 ID。
-const loadedDashboardGridItemIds = ref<Set<string>>(new Set())
-
-// 是否正在由 Vue 同步 GridStack，避免初始化写入覆盖用户布局
-const isSyncingDashboardGrid = ref(false)
-
-// 是否正在把 GridStack 当前布局写回 Vue 状态，避免同源变更再次反向同步到 GridStack。
-const isPersistingDashboardGridLayoutFromGrid = ref(false)
-
-// 仪表板本地布局覆盖配置
-const dashboardGridLayout = ref<DashboardGridLayoutConfig>({})
-
-// 当前设备档位最近一次测得的自动行高，仅作为下次首屏预排提示，不改变手动高度语义。
-const dashboardGridAutoHeights = shallowRef<DashboardGridAutoHeightConfig>({})
-
-// 最近一次已确认持久化的仪表板布局，用于编辑模式下避开临时布局草稿。
-let persistedDashboardGridLayout: DashboardGridLayoutConfig = {}
-
-// 是否处于“恢复默认布局”的临时草稿，确认前保持清空布局覆盖的语义。
-const isDashboardGridLayoutResetDraft = ref(false)
-
-// 当前仪表板布局档位，按 GridStack 响应式列数拆分跨端配置。
-const dashboardLayoutProfile = ref<DashboardLayoutProfile>('desktop')
-
-// 旧版跨设备显示项配置，仅用于首次迁移到按设备拆分的仪表盘配置。
-let legacyDashboardEnableConfig: DashboardEnableConfig | undefined
-let isLegacyDashboardEnableConfigLoaded = false
-
-const dashboardGridResizeStartHeights = new Map<string, number | undefined>()
-const dashboardGridPendingContentResize = new Set<GridItemHTMLElement>()
-const dashboardGridObservedContentHeights = new Map<string, number>()
-const dashboardGridObservedSizeSources = new Set<Element>()
-
-let dashboardGridContentObserver: ResizeObserver | null = null
-let dashboardGridContentMutationObserver: MutationObserver | null = null
-let dashboardGridContentResizeFrame: number | null = null
-let dashboardGridResizeRefreshFrame: number | null = null
-let dashboardGridAnimationResumeFrame: number | null = null
-let dashboardGridGeometryTransactionDepth = 0
-let dashboardGridGeometryGeneration = 0
-let isDashboardPageActive = true
-let dashboardRevealFrame: number | null = null
-let isDashboardRevealPending = false
-let dashboardProfileSaveQueue = Promise.resolve()
-const isInitialLaunchContentLoading =
-  typeof document !== 'undefined' &&
-  (document.documentElement.dataset.launchLoading === 'true' || Boolean(document.getElementById('loading-bg')))
-let isDashboardLaunchGateActive = false
-// 档位切换必须等目标配置就绪后一次性重建，避免响应式列变化与 Vue 深度监听交叉改写节点。
-let isSwitchingDashboardLayoutProfile = false
-// 应用档位配置后的首次同步必须恢复缺失覆盖项的默认位置，不能沿用上一份配置的节点坐标。
-let shouldRestoreDashboardGridProfileDefaults = false
-// 标记最近一次响应式档位切换，避免快速缩放时较早的异步配置覆盖最新档位。
-let dashboardLayoutProfileSwitchId = 0
-
-// 是否正在手动缩放组件，避免自动测高抢回用户拖动中的高度。
-const isDashboardGridResizing = ref(false)
-
-// 所有组件刷新定时器的句柄
-const refreshTimers = ref<{ [key: string]: NodeJS.Timeout }>({})
-
-// 仪表板启用配置
-const enableConfig = ref<DashboardEnableConfig>(getDefaultDashboardEnableConfig())
-
-// 仪表板顺序配置
-const orderConfig = ref<DashboardOrderConfig>([])
-
-// 仪表板配置
-const dashboardConfigs = ref<DashboardItem[]>([
-  {
-    id: 'storage',
-    name: t('dashboard.storage'),
-    key: '',
-    attrs: {},
-    cols: { cols: 12, md: 4 },
-    rows: 7,
-    elements: [],
-  },
-  {
-    id: 'mediaStatistic',
-    name: t('dashboard.mediaStatistic'),
-    key: '',
-    attrs: {},
-    cols: { cols: 12, md: 8 },
-    rows: 7,
-    elements: [],
-  },
-  {
-    id: 'mediaRecommend',
-    name: t('dashboard.recommendedMedia'),
-    key: '',
-    attrs: {},
-    cols: { cols: 12, md: 8 },
-    rows: 17,
-    elements: [],
-  },
-  {
-    id: 'weeklyOverview',
-    name: t('dashboard.weeklyOverview'),
-    key: '',
-    attrs: {},
-    cols: { cols: 12, md: 4 },
-    rows: 23,
-    elements: [],
-  },
-  {
-    id: 'speed',
-    name: t('dashboard.realTimeSpeed'),
-    key: '',
-    attrs: {},
-    cols: { cols: 12, md: 4 },
-    rows: 12,
-    elements: [],
-  },
-  {
-    id: 'scheduler',
-    name: t('dashboard.scheduler'),
-    key: '',
-    attrs: {},
-    cols: { cols: 12, md: 4 },
-    rows: 15,
-    elements: [],
-  },
-  {
-    id: 'cpu',
-    name: t('dashboard.cpu'),
-    key: '',
-    attrs: {},
-    cols: { cols: 12, sm: 3, md: 4 },
-    rows: DASHBOARD_RESOURCE_CHART_ROWS,
-    elements: [],
-  },
-  {
-    id: 'memory',
-    name: t('dashboard.memory'),
-    key: '',
-    attrs: {},
-    cols: { cols: 12, sm: 3, md: 4 },
-    rows: DASHBOARD_RESOURCE_CHART_ROWS,
-    elements: [],
-  },
-  {
-    id: 'network',
-    name: t('dashboard.network'),
-    key: '',
-    attrs: {},
-    cols: { cols: 12, sm: 3, md: 4 },
-    rows: DASHBOARD_RESOURCE_CHART_ROWS,
-    elements: [],
-  },
-  {
-    id: 'library',
-    name: t('dashboard.library'),
-    key: '',
-    attrs: {},
-    cols: { cols: 12 },
-    elements: [],
-  },
-  {
-    id: 'playing',
-    name: t('dashboard.playing'),
-    key: '',
-    attrs: {},
-    cols: { cols: 12 },
-    elements: [],
-  },
-  {
-    id: 'latest',
-    name: t('dashboard.latest'),
-    key: '',
-    attrs: {},
-    cols: { cols: 12 },
-    elements: [],
-  },
-  {
-    id: 'recentImports',
-    name: t('dashboard.recentImports'),
-    key: '',
-    attrs: {},
-    cols: { cols: 12, sm: 2, md: 4 },
-    rows: 15,
-    elements: [],
-  },
-  {
-    id: 'quickActions',
-    name: t('dashboard.quickActions.title'),
-    key: '',
-    attrs: {},
-    cols: { cols: 12, sm: 3, md: 4 },
-    rows: 5,
-    elements: [],
-  },
-  {
-    id: 'systemInfo',
-    name: t('dashboard.systemInfo.title'),
-    key: '',
-    attrs: {},
-    cols: { cols: 12, sm: 3, md: 4 },
-    rows: 6,
-    elements: [],
-  },
-  {
-    id: 'cloudStrm',
-    name: '网盘与 STRM',
-    key: '',
-    attrs: {},
-    cols: { cols: 12, md: 4 },
-    rows: 12,
-    elements: [],
-  },
+const REFRESH_PROP_WIDGETS = new Set<DashboardWidgetId>([
+  'cloudStrm',
+  'speed',
+  'weeklyOverview',
+  'scheduler',
+  'cpu',
+  'memory',
+  'systemInfo',
+  'network',
+  'processes',
 ])
 
-// 插件的仪表板元信息
-const pluginDashboardMeta = ref<PluginDashboardMetaItem[]>([])
+const config = ref<AdaptiveDashboardConfig>(loadLocalConfig())
+const isSorting = ref(false)
+const configDialogOpen = ref(false)
+const pageActive = ref(true)
+const topbarReady = ref(false)
 
-// 插件仪表板的刷新状态
-const pluginDashboardRefreshStatus = ref<{ [key: string]: boolean }>({})
+const dragRowId = ref<DashboardRowId | null>(null)
+const dragOverRowId = ref<DashboardRowId | null>(null)
+const dragCard = ref<{ rowId: DashboardRowId; cardId: DashboardWidgetId } | null>(null)
+const dragOverCard = ref<DashboardWidgetId | null>(null)
 
-const acceptedPluginDashboardMetaGeneration = 0
+let remoteSaveTimer: ReturnType<typeof setTimeout> | null = null
 
-// 当前启用且可渲染的仪表板 Grid 项。
-const dashboardGridItems = computed<DashboardGridItem[]>(() =>
-  dashboardConfigs.value
-    .filter(
-      item =>
-        enableConfig.value[buildPluginDashboardId(item.id, item.key)] &&
-        item.cols &&
-        (item.id !== 'mediaRecommend' || canDiscovery.value),
-    )
-    .map(item => {
-      const id = buildPluginDashboardId(item.id, item.key)
-
-      return {
-        config: item,
-        id,
-        widget: buildDashboardGridWidget(item, id),
-      }
-    }),
+const visibleRows = computed(() =>
+  config.value.rowOrder
+    .map(rowId => {
+      const meta = DASHBOARD_ROWS[rowId]
+      const cards = (config.value.rowCardOrder[rowId] ?? meta.defaultCards).filter(cid => config.value.enabled[cid])
+      return { meta, cards }
+    })
+    .filter(entry => entry.cards.length > 0),
 )
 
-// 标记仪表板首屏仍在准备中，让 App 在页面实际可见前继续保留启动层。
-function beginDashboardLaunchGate() {
-  if (!isInitialLaunchContentLoading || isDashboardLaunchGateActive) return
-
-  isDashboardLaunchGateActive = true
-  globalLoadingStateManager.setLoadingState(DASHBOARD_INITIAL_CONTENT_LOADING_KEY, true)
-}
-
-// 在仪表板配置、GridStack 和所有首屏组件完成一轮渲染后释放启动层。
-function completeDashboardLaunchGate() {
-  if (!isDashboardLaunchGateActive) return
-
-  isDashboardLaunchGateActive = false
-  globalLoadingStateManager.setLoadingState(DASHBOARD_INITIAL_CONTENT_LOADING_KEY, false)
-}
-
-// 获取当前可渲染仪表板项目 ID 列表。
-function getDashboardGridItemIds() {
-  return dashboardGridItems.value.map(item => item.id)
-}
-
-// 清理已经不在当前仪表板列表中的加载完成标记。
-function syncDashboardLoadedItemIds() {
-  const currentIds = new Set(getDashboardGridItemIds())
-  const nextLoadedIds = new Set([...loadedDashboardGridItemIds.value].filter(id => currentIds.has(id)))
-
-  if (nextLoadedIds.size !== loadedDashboardGridItemIds.value.size) {
-    loadedDashboardGridItemIds.value = nextLoadedIds
+function loadLocalConfig(): AdaptiveDashboardConfig {
+  try {
+    const raw = localStorage.getItem(DASHBOARD_CONFIG_STORAGE_KEY)
+    if (!raw) return createDefaultDashboardConfig('balanced')
+    return normalizeDashboardConfig(JSON.parse(raw))
+  } catch {
+    return createDefaultDashboardConfig('balanced')
   }
 }
 
-// 判断当前启用的仪表板项目是否都已经完成组件加载。
-function areDashboardGridItemsLoaded() {
-  return getDashboardGridItemIds().every(id => loadedDashboardGridItemIds.value.has(id))
-}
-
-// 判断 GridStack 是否已经可承载当前仪表板项目。
-function isDashboardGridReadyForReveal() {
-  return getDashboardGridItemIds().length === 0 || !!dashboardGrid.value
-}
-
-// 在配置、组件和 GridStack 都就绪后安排仪表板整体渐现。
-function scheduleDashboardReveal() {
-  if (
-    isDashboardRevealPending ||
-    dashboardRevealFrame !== null ||
-    !isDashboardConfigLoaded.value ||
-    !isDashboardGridReadyForReveal() ||
-    !areDashboardGridItemsLoaded()
-  ) {
-    return
+function persistConfig(next: AdaptiveDashboardConfig) {
+  try {
+    localStorage.setItem(DASHBOARD_CONFIG_STORAGE_KEY, JSON.stringify(next))
+  } catch {
+    // Ignore localStorage quota errors.
   }
+  if (remoteSaveTimer) clearTimeout(remoteSaveTimer)
+  remoteSaveTimer = setTimeout(() => {
+    void api.post(`user/config/${DASHBOARD_CONFIG_REMOTE_KEY}`, next, { feedback: 'silent' }).catch(() => {})
+  }, 450)
+}
 
-  isDashboardRevealPending = true
-  void nextTick(() => {
-    isDashboardRevealPending = false
-    if (!isDashboardConfigLoaded.value || !isDashboardGridReadyForReveal() || !areDashboardGridItemsLoaded()) {
-      return
-    }
-
-    syncDashboardFillContentState()
-    resizeAutoDashboardItemsToContent()
-
-    if (typeof window === 'undefined') return
-
-    dashboardRevealFrame = window.requestAnimationFrame(() => {
-      dashboardRevealFrame = null
-      notifyDashboardContentResize()
-      completeDashboardLaunchGate()
+async function hydrateRemoteConfig() {
+  try {
+    const res = await api.get<{ value?: unknown }>(`user/config/${DASHBOARD_CONFIG_REMOTE_KEY}`, {
+      feedback: 'silent',
     })
-  })
-}
-
-// 玻璃浏览态直接提交自动布局，普通主题和显式编辑交互保留 GridStack 过渡。
-function shouldAnimateDashboardGrid(editable = isLayoutEditing.value) {
-  const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
-
-  return !reduceMotion && (editable || vuetifyTheme.global.name.value !== 'glass')
-}
-
-// 动画状态只由此函数写入，避免结构同步、主题和编辑状态各自提前恢复过渡。
-function applyDashboardGridAnimationPolicy(forceDisabled = false) {
-  const shouldAnimate =
-    !forceDisabled &&
-    isDashboardPageActive &&
-    dashboardGridGeometryTransactionDepth === 0 &&
-    shouldAnimateDashboardGrid()
-
-  dashboardGrid.value?.setAnimation(shouldAnimate)
-}
-
-function refreshDashboardGridAnimationPolicy() {
-  applyDashboardGridAnimationPolicy(
-    dashboardGridGeometryTransactionDepth > 0 || dashboardGridAnimationResumeFrame !== null,
-  )
-}
-
-function cancelDashboardGridAnimationResume() {
-  if (dashboardGridAnimationResumeFrame === null) return
-
-  cancelAnimationFrame(dashboardGridAnimationResumeFrame)
-  dashboardGridAnimationResumeFrame = null
-}
-
-// 只比较 GridStack 几何属性；业务内容变化只有真正改变网格时才延长稳定期。
-function getDashboardGridGeometryFingerprint() {
-  return Array.from(dashboardGridRef.value?.querySelectorAll<GridItemHTMLElement>('.dashboard-grid-item') ?? [])
-    .map(element =>
-      ['gs-id', 'gs-x', 'gs-y', 'gs-w', 'gs-h'].map(attribute => element.getAttribute(attribute) ?? '').join(':'),
-    )
-    .sort()
-    .join('|')
-}
-
-// 连续稳定帧后恢复交互动画；有限等待上限避免异常内容让动画策略永久停留在禁用态。
-function scheduleDashboardGridAnimationResume() {
-  if (typeof window === 'undefined') return
-
-  cancelDashboardGridAnimationResume()
-  const generation = dashboardGridGeometryGeneration
-  let previousFingerprint = getDashboardGridGeometryFingerprint()
-  let stableFrames = 0
-  let waitedFrames = 0
-
-  const checkStability = () => {
-    dashboardGridAnimationResumeFrame = null
-    if (generation !== dashboardGridGeometryGeneration || dashboardGridGeometryTransactionDepth > 0) return
-    if (!isDashboardPageActive) {
-      applyDashboardGridAnimationPolicy(true)
-      return
-    }
-
-    waitedFrames += 1
-    const fingerprint = getDashboardGridGeometryFingerprint()
-    const hasPendingResize = dashboardGridContentResizeFrame !== null || dashboardGridPendingContentResize.size > 0
-    stableFrames = !hasPendingResize && fingerprint === previousFingerprint ? stableFrames + 1 : 0
-    previousFingerprint = fingerprint
-
-    if (
-      stableFrames >= DASHBOARD_GRID_ANIMATION_STABLE_FRAMES ||
-      waitedFrames >= DASHBOARD_GRID_ANIMATION_MAX_WAIT_FRAMES
-    ) {
-      applyDashboardGridAnimationPolicy()
-      return
-    }
-
-    dashboardGridAnimationResumeFrame = requestAnimationFrame(checkStability)
-  }
-
-  dashboardGridAnimationResumeFrame = requestAnimationFrame(checkStability)
-}
-
-// 可嵌套的程序化几何事务统一暂停过渡，最后一个事务结束后进入稳定帧检查。
-function beginDashboardGridGeometryTransaction() {
-  dashboardGridGeometryTransactionDepth += 1
-  dashboardGridGeometryGeneration += 1
-  cancelDashboardGridAnimationResume()
-  applyDashboardGridAnimationPolicy(true)
-  let ended = false
-
-  return () => {
-    if (ended) return
-    ended = true
-    dashboardGridGeometryTransactionDepth = Math.max(0, dashboardGridGeometryTransactionDepth - 1)
-    if (dashboardGridGeometryTransactionDepth === 0) scheduleDashboardGridAnimationResume()
-  }
-}
-
-// 标记单个仪表板项目已经完成首次组件加载。
-function markDashboardGridItemLoaded(id: string) {
-  if (loadedDashboardGridItemIds.value.has(id)) return
-
-  loadedDashboardGridItemIds.value = new Set([...loadedDashboardGridItemIds.value, id])
-  scheduleDashboardReveal()
-  void nextTick(syncDashboardFillContentState)
-}
-
-// 将未知数值限制到 GridStack 可接受的整数区间。
-function clampGridNumber(value: unknown, min: number, max: number, fallback: number) {
-  const numericValue = Number(value)
-  if (!Number.isFinite(numericValue)) return fallback
-
-  return Math.min(max, Math.max(min, Math.round(numericValue)))
-}
-
-// 获取仪表盘内置组件的默认显示配置。
-function getDefaultDashboardEnableConfig(): DashboardEnableConfig {
-  return {
-    mediaStatistic: true,
-    mediaRecommend: true,
-    scheduler: true,
-    speed: true,
-    storage: true,
-    weeklyOverview: false,
-    cpu: true,
-    memory: true,
-    network: false,
-    library: false,
-    playing: false,
-    latest: false,
-    recentImports: true,
-    quickActions: true,
-    systemInfo: true,
-    cloudStrm: true,
-  }
-}
-
-// 用默认开关补齐旧配置中新出现的组件，同时保留用户已有选择。
-function mergeDashboardEnableConfig(config?: DashboardEnableConfig): DashboardEnableConfig {
-  return {
-    ...getDefaultDashboardEnableConfig(),
-    ...config,
-  }
-}
-
-// 校验并归一化仪表板显示配置，避免异常用户配置影响页面渲染。
-function normalizeDashboardEnableConfig(value: unknown): DashboardEnableConfig | undefined {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
-
-  return Object.entries(value).reduce<DashboardEnableConfig>((config, [key, enabled]) => {
-    config[key] = Boolean(enabled)
-
-    return config
-  }, {})
-}
-
-// 校验并归一化仪表板顺序配置，只保留具备组件 ID 的项目。
-function normalizeDashboardOrderConfig(value: unknown): DashboardOrderConfig | undefined {
-  if (!Array.isArray(value)) return undefined
-
-  return value.reduce<DashboardOrderConfig>((config, item) => {
-    if (!item || typeof item !== 'object') return config
-
-    const rawItem = item as { id?: unknown; key?: unknown }
-    if (typeof rawItem.id !== 'string' || !rawItem.id) return config
-
-    config.push({
-      id: rawItem.id,
-      key: typeof rawItem.key === 'string' ? rawItem.key : '',
-    })
-
-    return config
-  }, [])
-}
-
-// 校验并归一化仪表板 Grid 布局覆盖配置，兼容旧版裸布局和新版 profile 包装结构。
-function normalizeDashboardGridLayout(value: unknown): DashboardGridLayoutConfig | undefined {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
-
-  const configValue = value as { items?: unknown }
-  const hasWrappedLayout = Object.prototype.hasOwnProperty.call(configValue, 'items')
-  const layoutValue = hasWrappedLayout ? configValue.items : value
-  if (!layoutValue || typeof layoutValue !== 'object' || Array.isArray(layoutValue)) {
-    return hasWrappedLayout ? {} : undefined
-  }
-
-  const normalizedLayout: DashboardGridLayoutConfig = {}
-
-  Object.entries(layoutValue).forEach(([id, layout]) => {
-    if (!layout || typeof layout !== 'object') return
-
-    const rawLayout = layout as DashboardGridLayoutItem
-    const width = clampGridNumber(rawLayout.w, 1, DASHBOARD_GRID_COLUMNS, DASHBOARD_GRID_COLUMNS)
-    const normalizedItemLayout: DashboardGridLayoutItem = {
-      x: clampGridNumber(rawLayout.x, 0, DASHBOARD_GRID_COLUMNS - width, 0),
-      y: clampGridNumber(rawLayout.y, 0, 999, 0),
-      w: width,
-    }
-
-    if (rawLayout.h !== undefined) {
-      normalizedItemLayout.h = clampGridNumber(rawLayout.h, 1, 96, getDefaultDashboardGridRows())
-    }
-
-    normalizedLayout[id] = normalizedItemLayout
-  })
-
-  return normalizedLayout
-}
-
-// 校验本地自动行高提示，异常或过期字段不得进入 GridStack 首屏配置。
-function normalizeDashboardGridAutoHeightConfig(value: unknown): DashboardGridAutoHeightConfig | undefined {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
-
-  return Object.entries(value).reduce<DashboardGridAutoHeightConfig>((config, [id, height]) => {
-    if (!id || !Number.isFinite(Number(height))) return config
-
-    config[id] = clampGridNumber(height, 1, 96, DASHBOARD_GRID_FALLBACK_ROWS)
-
-    return config
-  }, {})
-}
-
-// 校验并归一化单个设备档位的仪表盘配置，兼容旧版只保存 Grid 布局的数据。
-function normalizeDashboardProfileConfig(value: unknown): DashboardProfileConfig | undefined {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
-
-  const configValue = value as { enabled?: unknown; items?: unknown; updatedAt?: unknown }
-  const hasProfileField =
-    Object.prototype.hasOwnProperty.call(configValue, 'items') ||
-    Object.prototype.hasOwnProperty.call(configValue, 'enabled')
-  const items = normalizeDashboardGridLayout(hasProfileField ? { items: configValue.items ?? {} } : value)
-  if (items === undefined) return undefined
-
-  const enabled = normalizeDashboardEnableConfig(configValue.enabled)
-  const profileConfig: DashboardProfileConfig = { items }
-
-  if (enabled !== undefined) {
-    profileConfig.enabled = enabled
-  }
-
-  const updatedAt = Number(configValue.updatedAt)
-  if (Number.isFinite(updatedAt) && updatedAt > 0) {
-    profileConfig.updatedAt = updatedAt
-  }
-
-  return profileConfig
-}
-
-// 构造设备档位仪表盘配置，让显示项和 Grid 布局始终作为一个整体持久化。
-function buildDashboardProfileConfig(
-  layout: DashboardGridLayoutConfig = dashboardGridLayout.value,
-  enabled: DashboardEnableConfig = enableConfig.value,
-  updatedAt = Date.now(),
-): DashboardProfileConfig {
-  return {
-    enabled,
-    items: layout,
-    updatedAt,
-  }
-}
-
-// 构造服务端设备档位配置，避免空布局被后端按空值删除后又被其他浏览器旧缓存回填。
-function buildRemoteDashboardProfileConfig(config: DashboardProfileConfig) {
-  const remoteConfig: DashboardProfileConfig = { items: config.items }
-
-  if (config.enabled !== undefined) {
-    remoteConfig.enabled = config.enabled
-  }
-
-  if (config.updatedAt !== undefined) {
-    remoteConfig.updatedAt = config.updatedAt
-  }
-
-  return remoteConfig
-}
-
-// 判断本地仪表盘配置是否比服务端配置更新，用于保护刚保存但尚未同步成功的布局。
-function isLocalDashboardProfileConfigNewer(
-  localConfig: DashboardProfileConfig | undefined,
-  remoteConfig: DashboardProfileConfig | undefined,
-) {
-  return (
-    localConfig?.updatedAt !== undefined &&
-    (remoteConfig?.updatedAt === undefined || localConfig.updatedAt > remoteConfig.updatedAt)
-  )
-}
-
-// 串行写入仪表盘布局配置，避免较早的异步保存请求后完成并覆盖较新的布局。
-function queueDashboardProfileRemoteSave(configKey: string, profileConfig: DashboardProfileConfig) {
-  const remoteConfig = buildRemoteDashboardProfileConfig(profileConfig)
-
-  dashboardProfileSaveQueue = dashboardProfileSaveQueue
-    .catch(error => console.error(error))
-    .then(() => saveUserDashboardConfig(configKey, remoteConfig))
-
-  return dashboardProfileSaveQueue
-}
-
-// 根据当前视口判断仪表板布局档位，避免手机和桌面共用 Grid 坐标。
-function resolveDashboardLayoutProfile(): DashboardLayoutProfile {
-  const width =
-    display.width.value || (typeof window === 'undefined' ? DASHBOARD_GRID_DESKTOP_BREAKPOINT : window.innerWidth)
-
-  if (width <= DASHBOARD_GRID_MOBILE_BREAKPOINT) return 'mobile'
-  if (width <= DASHBOARD_GRID_TABLET_BREAKPOINT) return 'tablet'
-
-  return 'desktop'
-}
-
-// 获取当前布局档位对应的 GridStack 列数。
-function getDashboardGridColumnsForProfile(profile: DashboardLayoutProfile) {
-  if (profile === 'mobile') return 1
-  if (profile === 'tablet') return 6
-
-  return DASHBOARD_GRID_COLUMNS
-}
-
-// 获取当前 Grid 实际列数，用于按布局档位保存当前坐标。
-function getCurrentDashboardGridColumns() {
-  return dashboardGrid.value?.getColumn() ?? getDashboardGridColumnsForProfile(dashboardLayoutProfile.value)
-}
-
-// 获取当前布局档位的 GridStack 列变化策略。
-function getDashboardGridColumnLayout(profile: DashboardLayoutProfile): ColumnOptions {
-  return profile === 'mobile' ? 'list' : 'moveScale'
-}
-
-// 获取布局档位对应的本地存储键，桌面沿用旧键以兼容已有配置。
-function getDashboardGridLayoutStorageKey(profile: DashboardLayoutProfile) {
-  if (profile === 'desktop') return DASHBOARD_GRID_LAYOUT_STORAGE_KEY_PREFIX
-
-  return `${DASHBOARD_GRID_LAYOUT_STORAGE_KEY_PREFIX}_${profile.toUpperCase()}`
-}
-
-// 自动行高提示按设备档位隔离，避免桌面内容密度覆盖手机和平板的首屏尺寸。
-function getDashboardGridAutoHeightStorageKey(profile: DashboardLayoutProfile) {
-  if (profile === 'desktop') return DASHBOARD_GRID_AUTO_HEIGHT_STORAGE_KEY_PREFIX
-
-  return `${DASHBOARD_GRID_AUTO_HEIGHT_STORAGE_KEY_PREFIX}_${profile.toUpperCase()}`
-}
-
-// 获取布局档位对应的用户配置键，桌面沿用旧键以兼容已同步配置。
-function getDashboardGridLayoutConfigKey(profile: DashboardLayoutProfile) {
-  if (profile === 'desktop') return DASHBOARD_GRID_LAYOUT_CONFIG_KEY
-
-  return `${DASHBOARD_GRID_LAYOUT_CONFIG_KEY_PREFIX}${profile === 'mobile' ? 'Mobile' : 'Tablet'}`
-}
-
-const LEGACY_DASHBOARD_GRID_LAYOUT_STORAGE_KEY_PREFIX = 'MP_DASHBOARD_GRID_LAYOUT'
-const LEGACY_DASHBOARD_GRID_LAYOUT_CONFIG_KEY_PREFIX = 'DashboardGridLayout'
-
-function getLegacyDashboardGridLayoutStorageKey(profile: DashboardLayoutProfile) {
-  if (profile === 'desktop') return LEGACY_DASHBOARD_GRID_LAYOUT_STORAGE_KEY_PREFIX
-
-  return `${LEGACY_DASHBOARD_GRID_LAYOUT_STORAGE_KEY_PREFIX}_${profile.toUpperCase()}`
-}
-
-function getLegacyDashboardGridLayoutConfigKey(profile: DashboardLayoutProfile) {
-  if (profile === 'desktop') return LEGACY_DASHBOARD_GRID_LAYOUT_CONFIG_KEY_PREFIX
-
-  return `${LEGACY_DASHBOARD_GRID_LAYOUT_CONFIG_KEY_PREFIX}${profile === 'mobile' ? 'Mobile' : 'Tablet'}`
-}
-
-// 升级至 V2 齐平默认布局时，仅迁移旧档位中的卡片显示偏好（enabled），重置旧坐标 items。
-async function migrateLegacyDashboardProfileEnabled(
-  profile: DashboardLayoutProfile,
-  targetConfigKey: string,
-  targetStorageKey: string,
-): Promise<DashboardProfileConfig | undefined> {
-  const legacyLocal = readLocalDashboardConfig(
-    getLegacyDashboardGridLayoutStorageKey(profile),
-    normalizeDashboardProfileConfig,
-  )
-  let legacyEnabled = legacyLocal?.enabled
-  if (legacyEnabled === undefined) {
-    try {
-      const legacyRemoteResp = await api.get<{ value?: unknown }>(
-        `/user/config/${getLegacyDashboardGridLayoutConfigKey(profile)}`,
-        { feedback: 'silent' },
-      )
-      legacyEnabled = normalizeDashboardProfileConfig(legacyRemoteResp.value)?.enabled
-    } catch {
-      // 忽略旧配置读取失败
-    }
-  }
-  if (legacyEnabled === undefined) return undefined
-  const migrated: DashboardProfileConfig = {
-    enabled: legacyEnabled,
-    items: {},
-    updatedAt: Date.now(),
-  }
-  saveLocalDashboardConfig(targetStorageKey, migrated)
-  void queueDashboardProfileRemoteSave(targetConfigKey, migrated).catch(error => console.error(error))
-  return migrated
-}
-
-// 加载指定设备档位的仪表盘配置，远端旧布局缺少显示项时保留本地新版显示项。
-async function loadDashboardProfileConfig(profile: DashboardLayoutProfile) {
-  const configKey = getDashboardGridLayoutConfigKey(profile)
-  const storageKey = getDashboardGridLayoutStorageKey(profile)
-  const localConfig = readLocalDashboardConfig(storageKey, normalizeDashboardProfileConfig)
-
-  try {
-    const response = await api.get<{ value?: unknown }>(`/user/config/${configKey}`)
-    const remoteConfig = normalizeDashboardProfileConfig(response.value)
-
-    if (remoteConfig !== undefined) {
-      if (localConfig && isLocalDashboardProfileConfigNewer(localConfig, remoteConfig)) {
-        await queueDashboardProfileRemoteSave(configKey, localConfig)
-
-        return localConfig
-      }
-
-      const profileConfig: DashboardProfileConfig = { items: remoteConfig.items, updatedAt: remoteConfig.updatedAt }
-      const enabled = remoteConfig.enabled ?? localConfig?.enabled
-
-      if (enabled !== undefined) {
-        profileConfig.enabled = enabled
-      }
-
-      saveLocalDashboardConfig(storageKey, profileConfig)
-
-      if (remoteConfig.enabled === undefined && localConfig?.enabled !== undefined) {
-        // 远端布局已是当前权威结果；兼容字段回填失败不能让本次加载退回旧的本地布局。
-        void queueDashboardProfileRemoteSave(configKey, profileConfig).catch(error => console.error(error))
-      }
-
-      return profileConfig
-    }
-
-    if (localConfig !== undefined) {
-      await queueDashboardProfileRemoteSave(configKey, localConfig)
-      return localConfig
-    }
-  } catch (error) {
-    console.error(error)
-  }
-
-  if (localConfig !== undefined) return localConfig
-  return migrateLegacyDashboardProfileEnabled(profile, configKey, storageKey)
-}
-
-// 从本地存储读取并归一化指定的仪表板配置。
-function readLocalDashboardConfig<T>(storageKey: string, normalize: DashboardConfigNormalizer<T>) {
-  const rawConfig = localStorage.getItem(storageKey)
-  if (!rawConfig) return undefined
-
-  try {
-    return normalize(JSON.parse(rawConfig))
-  } catch (error) {
-    console.error(error)
-
-    return undefined
-  }
-}
-
-// 将仪表板配置写入本地存储，保留离线和接口失败时的兜底能力。
-function saveLocalDashboardConfig(storageKey: string, value: unknown) {
-  localStorage.setItem(storageKey, JSON.stringify(value))
-}
-
-// 将同一份配置状态应用到首屏预水合和远端校验结果，保证两条路径的排序与迁移语义一致。
-function applyDashboardConfig(
-  profileConfig: DashboardProfileConfig | undefined,
-  legacyEnable: DashboardEnableConfig | undefined,
-  order: DashboardOrderConfig | undefined,
-) {
-  shouldRestoreDashboardGridProfileDefaults = true
-  if (order !== undefined) {
-    orderConfig.value = order
-  }
-
-  const loadedLayout = profileConfig?.items ?? {}
-  dashboardGridLayout.value = loadedLayout
-  persistedDashboardGridLayout = cloneDashboardGridLayout(loadedLayout)
-  isDashboardGridLayoutResetDraft.value = false
-  enableConfig.value = mergeDashboardEnableConfig(profileConfig?.enabled ?? legacyEnable)
-  sortDashboardConfigs()
-}
-
-// setup 阶段同步恢复当前设备档位，缓存命中时第一帧直接使用用户实际布局和显示项。
-function hydrateDashboardConfigFromLocal() {
-  dashboardLayoutProfile.value = resolveDashboardLayoutProfile()
-  const profileConfig = readLocalDashboardConfig(
-    getDashboardGridLayoutStorageKey(dashboardLayoutProfile.value),
-    normalizeDashboardProfileConfig,
-  )
-  const legacyEnable =
-    profileConfig?.enabled === undefined
-      ? readLocalDashboardConfig(DASHBOARD_ENABLE_STORAGE_KEY, normalizeDashboardEnableConfig)
-      : undefined
-  const order = readLocalDashboardConfig(DASHBOARD_ORDER_STORAGE_KEY, normalizeDashboardOrderConfig)
-  dashboardGridAutoHeights.value =
-    readLocalDashboardConfig(
-      getDashboardGridAutoHeightStorageKey(dashboardLayoutProfile.value),
-      normalizeDashboardGridAutoHeightConfig,
-    ) ?? {}
-  applyDashboardConfig(profileConfig, legacyEnable, order)
-
-  return profileConfig !== undefined
-}
-
-// 将仪表板配置写入用户配置，用于跨浏览器共享。
-async function saveUserDashboardConfig(configKey: string, value: unknown) {
-  await api.post(`/user/config/${configKey}`, value)
-}
-
-// 读取旧版全局显示项配置，用于设备档位配置还没有 enabled 字段时迁移。
-async function loadLegacyDashboardEnableConfig() {
-  if (isLegacyDashboardEnableConfigLoaded) return legacyDashboardEnableConfig
-
-  const localConfig = readLocalDashboardConfig(DASHBOARD_ENABLE_STORAGE_KEY, normalizeDashboardEnableConfig)
-
-  try {
-    const response = await api.get<{ value?: unknown }>(`/user/config/${DASHBOARD_ENABLE_CONFIG_KEY}`)
-    legacyDashboardEnableConfig = normalizeDashboardEnableConfig(response.value) ?? localConfig
-  } catch (error) {
-    console.error(error)
-    legacyDashboardEnableConfig = localConfig
-  }
-
-  isLegacyDashboardEnableConfigLoaded = true
-
-  return legacyDashboardEnableConfig
-}
-
-// 优先加载用户配置；服务端缺失时使用本地历史配置并回填到用户配置。
-async function loadSharedDashboardConfig<T>(
-  configKey: string,
-  storageKey: string,
-  normalize: DashboardConfigNormalizer<T>,
-  buildRemoteValue: DashboardConfigRemoteValueBuilder<T> = value => value,
-) {
-  const localConfig = readLocalDashboardConfig(storageKey, normalize)
-
-  try {
-    const response = await api.get<{ value?: unknown }>(`/user/config/${configKey}`)
-    const remoteConfig = normalize(response.value)
-
-    if (remoteConfig !== undefined) {
-      saveLocalDashboardConfig(storageKey, remoteConfig)
-
-      return remoteConfig
-    }
-
-    if (localConfig !== undefined) {
-      await saveUserDashboardConfig(configKey, buildRemoteValue(localConfig))
-    }
-  } catch (error) {
-    console.error(error)
-  }
-
-  return localConfig
-}
-
-// 保存指定布局或当前已确认布局到本地和用户配置。
-function saveDashboardProfileConfig(layout?: DashboardGridLayoutConfig, enabled = enableConfig.value) {
-  const profile = dashboardLayoutProfile.value
-  const layoutToPersist = layout ?? (isLayoutEditing.value ? persistedDashboardGridLayout : dashboardGridLayout.value)
-  const profileConfig = buildDashboardProfileConfig(layoutToPersist, enabled)
-
-  saveLocalDashboardConfig(getDashboardGridLayoutStorageKey(profile), profileConfig)
-  persistedDashboardGridLayout = cloneDashboardGridLayout(layoutToPersist)
-
-  return queueDashboardProfileRemoteSave(getDashboardGridLayoutConfigKey(profile), profileConfig).catch(error =>
-    console.error(error),
-  )
-}
-
-// 持久化指定的仪表板布局覆盖配置。
-function saveDashboardGridLayout(layout: DashboardGridLayoutConfig) {
-  return saveDashboardProfileConfig(layout)
-}
-
-// 克隆仪表板布局配置，避免临时编辑草稿和已确认布局共用对象引用。
-function cloneDashboardGridLayout(layout: DashboardGridLayoutConfig): DashboardGridLayoutConfig {
-  return Object.entries(layout).reduce<DashboardGridLayoutConfig>((clonedLayout, [id, itemLayout]) => {
-    clonedLayout[id] = { ...itemLayout }
-
-    return clonedLayout
-  }, {})
-}
-
-// 获取仪表板组件的默认宽度，优先兼容插件旧版 cols.md / cols.cols 配置。
-function getDefaultDashboardGridWidth(item: DashboardItem) {
-  const profile = dashboardLayoutProfile.value
-  if (profile === 'mobile') return 1
-
-  const columns = getDashboardGridColumnsForProfile(profile)
-  const requestedWidth = profile === 'tablet' ? (item.cols?.sm ?? item.cols?.md) : (item.cols?.md ?? item.cols?.cols)
-
-  return clampGridNumber(requestedWidth, 1, columns, columns)
-}
-
-// 获取仪表板组件测量前的兜底高度，兼容未来 rows 字段和插件 attrs.rows。
-function getDefaultDashboardGridRows(item?: DashboardItem) {
-  return clampGridNumber(item?.rows ?? item?.attrs?.rows, 1, 96, DASHBOARD_GRID_FALLBACK_ROWS)
-}
-
-// 合并插件/内置组件默认尺寸与用户本地布局覆盖。
-function buildDashboardGridWidget(item: DashboardItem, id: string): GridStackWidget {
-  const savedLayout = dashboardGridLayout.value[id]
-  const defaultLayout = dashboardLayoutProfile.value === 'desktop' ? DASHBOARD_DESKTOP_DEFAULT_LAYOUT[id] : undefined
-  const gridColumns = getDashboardGridColumnsForProfile(dashboardLayoutProfile.value)
-  const width = savedLayout?.w ?? defaultLayout?.w ?? getDefaultDashboardGridWidth(item)
-  const height =
-    savedLayout?.h ?? dashboardGridAutoHeights.value[id] ?? defaultLayout?.h ?? getDefaultDashboardGridRows(item)
-  const normalizedWidth = clampGridNumber(width, 1, gridColumns, gridColumns)
-  const widget: GridStackWidget = {
-    id,
-    w: normalizedWidth,
-    h: clampGridNumber(height, 1, 96, getDefaultDashboardGridRows(item)),
-    minW: 1,
-    minH: 1,
-  }
-
-  const x = savedLayout?.x ?? defaultLayout?.x
-  const y = savedLayout?.y ?? defaultLayout?.y
-  if (x !== undefined && y !== undefined) {
-    widget.x = clampGridNumber(x, 0, gridColumns - normalizedWidth, 0)
-    widget.y = clampGridNumber(y, 0, 999, 0)
-  } else {
-    widget.autoPosition = true
-  }
-
-  return widget
-}
-
-// 使用动态按钮钩子
-let settingsDialogController: ReturnType<typeof openSharedDialog> | null = null
-
-// 打开仪表板共享设置弹窗。
-function openDashboardSettings() {
-  settingsDialogController?.close()
-  settingsDialogController = openSharedDialog(
-    ContentToggleSettingsDialog,
-    {
-      enabled: enableConfig.value,
-      hint: t('dashboard.chooseContent'),
-      items: dashboardConfigs.value,
-      labelGetter: (item: DashboardItem) => item.attrs?.title ?? item.name,
-      title: t('dashboard.settings'),
-      valueGetter: (item: DashboardItem) => buildPluginDashboardId(item.id, item.key),
-    },
-    {
-      close: () => {
-        settingsDialogController = null
-      },
-      save: saveDashboardConfig,
-      'update:modelValue': (value: boolean) => {
-        if (!value) settingsDialogController = null
-      },
-    },
-    { closeOn: ['close', 'update:modelValue'] },
-  )
-}
-
-// 同步已打开的仪表盘设置弹窗，避免设备档位切换后继续显示旧档位的开关副本。
-function updateDashboardSettingsDialog() {
-  settingsDialogController?.updateProps({
-    enabled: enableConfig.value,
-    items: dashboardConfigs.value,
-  })
-}
-
-// 退出仪表板布局编辑模式；用户点击确认时才把临时布局草稿持久化。
-async function exitDashboardLayoutEditing() {
-  if (isDashboardGridLayoutResetDraft.value) {
-    await saveDashboardGridLayout(dashboardGridLayout.value)
-    isDashboardGridLayoutResetDraft.value = false
-  } else {
-    await persistCurrentDashboardGridLayout()
-  }
-
-  const endGeometryTransaction = beginDashboardGridGeometryTransaction()
-  try {
-    isLayoutEditing.value = false
-    await nextTick()
-    await reloadDashboardGridWidgetsFromLayout()
-    syncDashboardFillContentState()
-    resizeAutoDashboardItemsToContent()
-    notifyDashboardContentResize()
-  } finally {
-    endGeometryTransaction()
-  }
-}
-
-// 清除用户布局覆盖并恢复默认占位；编辑中仅写入临时草稿并等待确认持久化。
-async function resetDashboardGridLayout() {
-  const endGeometryTransaction = beginDashboardGridGeometryTransaction()
-  const shouldPersistImmediately = !isLayoutEditing.value
-  try {
-    dashboardGridLayout.value = {}
-    if (shouldPersistImmediately) {
-      await saveDashboardGridLayout({})
-    }
-    isDashboardGridLayoutResetDraft.value = isLayoutEditing.value
-    dashboardGrid.value?.removeAll(false, false)
-    await syncDashboardGrid()
-    await nextTick()
-    syncDashboardFillContentState()
-    resizeAutoDashboardItemsToContent()
-    notifyDashboardContentResize()
-  } finally {
-    endGeometryTransaction()
-  }
-}
-
-// 生成 appMode 底部动态按钮菜单，普通 Web 模式由页面内 FAB 承接。
-const dashboardDynamicButtonMenuItems = computed<DynamicButtonMenuItem[] | undefined>(() => {
-  if (!appMode.value) return undefined
-
-  const items: DynamicButtonMenuItem[] = [
-    {
-      title: isLayoutEditing.value ? t('dashboard.exitEditMode') : t('dashboard.editLayout'),
-      icon: isLayoutEditing.value ? 'mdi-check' : 'mdi-view-dashboard-edit',
-      color: 'primary',
-      permission: 'admin',
-      action: toggleDashboardLayoutEditing,
-    },
-  ]
-
-  if (isLayoutEditing.value) {
-    items.push({
-      title: t('dashboard.resetLayout'),
-      icon: 'mdi-restore',
-      color: 'warning',
-      permission: 'admin',
-      action: resetDashboardGridLayout,
-    })
-  }
-
-  items.push({
-    title: t('dashboard.settings'),
-    icon: 'mdi-tune',
-    color: 'info',
-    permission: 'admin',
-    action: openDashboardSettings,
-  })
-
-  return items
-})
-
-useDynamicButton({
-  icon: 'mdi-view-dashboard-edit',
-  menuItems: dashboardDynamicButtonMenuItems,
-  permission: 'admin',
-  show: computed(() => appMode.value && route.path === '/dashboard'),
-})
-
-// 切换仪表板布局编辑模式，点击确认退出时持久化当前布局草稿。
-function toggleDashboardLayoutEditing() {
-  if (isLayoutEditing.value) {
-    void exitDashboardLayoutEditing()
-    return
-  }
-
-  const endGeometryTransaction = beginDashboardGridGeometryTransaction()
-  isDashboardGridLayoutResetDraft.value = false
-  isLayoutEditing.value = true
-  void nextTick(async () => {
-    try {
-      await syncDashboardGrid()
-    } finally {
-      endGeometryTransaction()
-    }
-  })
-}
-
-// 加载用户监控面板配置，优先使用服务端用户配置以支持跨浏览器同步。
-async function loadDashboardConfig() {
-  const profile = resolveDashboardLayoutProfile()
-  const profileSwitchId = dashboardLayoutProfileSwitchId
-  dashboardLayoutProfile.value = profile
-  // 顺序和当前设备档位互不依赖，并行校验可缩短无本地缓存时的首屏等待时间。
-  const orderPromise = loadSharedDashboardConfig(
-    DASHBOARD_ORDER_CONFIG_KEY,
-    DASHBOARD_ORDER_STORAGE_KEY,
-    normalizeDashboardOrderConfig,
-  )
-  const profileConfigPromise = loadDashboardProfileConfig(profile)
-  // 共享顺序不得等待单个档位请求，否则设置保存可能把尚未应用的旧顺序写回服务端。
-  void orderPromise.then(order => {
-    if (order === undefined) return
-
-    orderConfig.value = order
-    sortDashboardConfigs()
-  })
-  const profileConfig = await profileConfigPromise
-  if (profileSwitchId !== dashboardLayoutProfileSwitchId || dashboardLayoutProfile.value !== profile) {
-    return
-  }
-
-  const legacyEnable = profileConfig?.enabled === undefined ? await loadLegacyDashboardEnableConfig() : undefined
-  if (profileSwitchId !== dashboardLayoutProfileSwitchId || dashboardLayoutProfile.value !== profile) return
-
-  applyDashboardConfig(profileConfig, legacyEnable, undefined)
-  if (profileConfig?.enabled === undefined && legacyEnable !== undefined) {
-    await saveDashboardProfileConfig()
-  }
-}
-
-// 按order的顺序对dashboardConfigs进行排序
-function sortDashboardConfigs() {
-  dashboardConfigs.value.sort((a, b) => {
-    const aIndex = orderConfig.value.findIndex(
-      (item: { id: string; key: string }) => item.id === a.id && item.key === a.key,
-    )
-    const bIndex = orderConfig.value.findIndex(
-      (item: { id: string; key: string }) => item.id === b.id && item.key === b.key,
-    )
-    return (aIndex === -1 ? 999 : aIndex) - (bIndex === -1 ? 999 : bIndex)
-  })
-}
-
-// 设置项目
-async function saveDashboardConfig(payload?: { enabled?: Record<string, boolean> }) {
-  if (payload?.enabled) {
-    enableConfig.value = payload.enabled
-  }
-
-  // 顺序配置，从dashboardConfigs中提取
-  const orderObj = dashboardConfigs.value.map(item => ({ id: item.id, key: item.key }))
-  saveLocalDashboardConfig(DASHBOARD_ORDER_STORAGE_KEY, orderObj)
-  await saveDashboardProfileConfig()
-
-  // 保存到服务端
-  try {
-    await saveUserDashboardConfig(DASHBOARD_ORDER_CONFIG_KEY, orderObj)
-  } catch (error) {
-    console.error(error)
-  }
-  // 保存后重新获取插件仪表板
-  void getPluginDashboardMeta()
-  settingsDialogController?.close()
-  settingsDialogController = null
-}
-
-// 构造插件仪表板主ID
-function buildPluginDashboardId(plugin_id: string, key?: string) {
-  if (!key) return plugin_id
-  return plugin_id + ':' + key
-}
-
-// YoMuse 已剪枝 Python 插件体系，仪表盘不再请求 /plugin/dashboard/meta。
-async function getPluginDashboardMeta() {
-  pluginDashboardMeta.value = []
-}
-
-// 清理指定插件仪表板的定时刷新任务。
-function clearPluginDashboardTimer(pluginDashboardId: string) {
-  if (!refreshTimers.value[pluginDashboardId]) return
-
-  clearTimeout(refreshTimers.value[pluginDashboardId])
-  delete refreshTimers.value[pluginDashboardId]
-}
-
-// 根据插件刷新配置安排下一次仪表板数据刷新。
-function schedulePluginDashboardRefresh(item: DashboardItem) {
-  const pluginDashboardId = buildPluginDashboardId(item.id, item.key)
-  clearPluginDashboardTimer(pluginDashboardId)
-
-  if (
-    item.attrs?.refresh &&
-    pluginDashboardRefreshStatus.value[pluginDashboardId] &&
-    enableConfig.value[pluginDashboardId] &&
-    isRequest.value
-  ) {
-    refreshTimers.value[pluginDashboardId] = setTimeout(() => {
-      void getPluginDashboard(item.id, item.key, acceptedPluginDashboardMetaGeneration)
-    }, item.attrs.refresh * 1000)
-  }
-}
-
-// 并发刷新失败或过期时，沿用当前已渲染配置保证仍有且仅有一个后续刷新任务。
-function ensurePluginDashboardRefresh(id: string, key: string) {
-  const isCurrentPluginDashboard = pluginDashboardMeta.value.some(item => item.id === id && (item.key ?? '') === key)
-  if (!isCurrentPluginDashboard) return
-
-  const currentDashboard = dashboardConfigs.value.find(item => item.id === id && item.key === key)
-  if (currentDashboard) schedulePluginDashboardRefresh(currentDashboard)
-}
-
-// 重新拉取当前启用的插件仪表板数据。
-function refreshEnabledPluginDashboards() {
-  if (isNullOrEmptyObject(pluginDashboardMeta.value)) return
-
-  pluginDashboardMeta.value.forEach(pluginDashboard => {
-    const pluginDashboardId = buildPluginDashboardId(pluginDashboard.id, pluginDashboard.key)
-    if (enableConfig.value[pluginDashboardId]) {
-      void getPluginDashboard(pluginDashboard.id, pluginDashboard.key ?? '', acceptedPluginDashboardMetaGeneration)
-    }
-  })
-}
-
-// 获取一个插件的仪表板配置项
-async function getPluginDashboard(id: string, key: string, metaGeneration: number) {
-  let refreshScheduled = false
-
-  try {
-    const url = key ? `/plugin/dashboard/${id}/${key}` : `/plugin/dashboard/${id}`
-    const res: DashboardItem | undefined = await api.get(url)
-    if (res) {
-      if (metaGeneration !== acceptedPluginDashboardMetaGeneration) return
-
-      // 名称替换为元信息的名称
-      const meta = pluginDashboardMeta.value.find(item => item.id === id && (item.key ?? '') === key)
-      if (!meta) return
-      if (meta.name) res.name = meta.name
-      // 保存到仪表板配置中，如果已经存在则替换
-      const index = dashboardConfigs.value.findIndex(
-        (item: { id: string; key: string }) => item.id === id && item.key === key,
-      )
-      if (index !== -1) {
-        dashboardConfigs.value[index] = res
-      } else {
-        dashboardConfigs.value.push(res)
-        // 排序
-        sortDashboardConfigs()
-      }
-      // 定时刷新
-      schedulePluginDashboardRefresh(res)
-      refreshScheduled = true
-    }
-  } catch (error) {
-    console.error(error)
-  } finally {
-    if (!refreshScheduled) ensurePluginDashboardRefresh(id, key)
-  }
-}
-
-// 初始化 GridStack 仪表板实例。
-function initializeDashboardGrid() {
-  if (!dashboardGridRef.value || dashboardGrid.value) return
-
-  dashboardGrid.value = GridStack.init(
-    {
-      animate: false,
-      cellHeight: DASHBOARD_GRID_CELL_HEIGHT,
-      column: getDashboardGridColumnsForProfile(dashboardLayoutProfile.value),
-      draggable: {
-        cancel: 'input,textarea,button,select,option,a,.dashboard-grid-no-drag',
-        handle: '.dashboard-grid-drag-handle',
-      },
-      float: false,
-      margin: DASHBOARD_GRID_MARGIN,
-      resizable: {
-        handles: 'e,s,se',
-      },
-      staticGrid: !isLayoutEditing.value,
-    },
-    dashboardGridRef.value,
-  )
-
-  dashboardGrid.value.on('dragstop', handleDashboardGridDragStop)
-  dashboardGrid.value.on('resizestart', handleDashboardGridResizeStart)
-  dashboardGrid.value.on('resize', handleDashboardGridResize)
-  dashboardGrid.value.on('resizestop', handleDashboardGridResizeStop)
-  updateDashboardGridEditableState(isLayoutEditing.value)
-  syncDashboardGrid()
-}
-
-// 根据编辑状态启用或禁用 GridStack 拖拽和缩放能力。
-function updateDashboardGridEditableState(editable: boolean) {
-  if (!dashboardGrid.value) return
-
-  dashboardGrid.value.setStatic(!editable)
-  if (editable) {
-    dashboardGrid.value.enableMove(true)
-    dashboardGrid.value.enableResize(true)
-  }
-}
-
-// 将 Vue 渲染出的仪表板节点同步注册到 GridStack。
-async function syncDashboardGrid() {
-  const grid = dashboardGrid.value
-  const gridElement = dashboardGridRef.value
-  if (!grid || !gridElement) return
-
-  const restoreProfileDefaults = shouldRestoreDashboardGridProfileDefaults
-  shouldRestoreDashboardGridProfileDefaults = false
-  const endGeometryTransaction = beginDashboardGridGeometryTransaction()
-  isSyncingDashboardGrid.value = true
-  let gridBatchOpen = false
-
-  try {
-    await nextTick()
-    syncDashboardFillContentState()
-
-    const items = dashboardGridItems.value
-    const itemMap = new Map(items.map(item => [item.id, item]))
-    const synchronizedWidgets = new Map<string, GridStackWidget>()
-    const elements = Array.from(gridElement.querySelectorAll<GridItemHTMLElement>('.dashboard-grid-item')).sort(
-      (a, b) => {
-        const aWidget = itemMap.get(a.getAttribute('gs-id') ?? '')?.widget
-        const bWidget = itemMap.get(b.getAttribute('gs-id') ?? '')?.widget
-
-        return (
-          (aWidget?.y ?? Number.MAX_SAFE_INTEGER) - (bWidget?.y ?? Number.MAX_SAFE_INTEGER) ||
-          (aWidget?.x ?? Number.MAX_SAFE_INTEGER) - (bWidget?.x ?? Number.MAX_SAFE_INTEGER)
-        )
-      },
-    )
-
-    grid.batchUpdate()
-    gridBatchOpen = true
-
-    grid.engine.nodes
-      .filter(node => {
-        const nodeId = String(node.id ?? node.el?.getAttribute('gs-id') ?? '')
-
-        return Boolean(node.el) && !itemMap.has(nodeId)
-      })
-      .forEach(node => {
-        if (node.el) grid.removeWidget(node.el, false, false)
-      })
-
-    elements.forEach(element => {
-      const id = element.getAttribute('gs-id') ?? ''
-      const item = itemMap.get(id)
-      if (!item) return
-
-      const widget = { ...item.widget }
-      if (element.gridstackNode && !dashboardGridLayout.value[id] && !restoreProfileDefaults) {
-        delete widget.autoPosition
-        widget.x = element.gridstackNode.x
-        widget.y = element.gridstackNode.y
-      }
-      if (element.gridstackNode && !hasManualDashboardGridHeight(id)) {
-        widget.h = element.gridstackNode.h
-      }
-      synchronizedWidgets.set(id, widget)
-
-      if (element.gridstackNode) {
-        grid.update(element, widget)
-      } else {
-        grid.makeWidget(element, widget)
-      }
-    })
-
-    grid.batchUpdate(false)
-    gridBatchOpen = false
-    // 完整档位布局由 GridStack 按坐标统一恢复，避免逐个注册时的页面节点顺序污染跨列和响应式布局。
-    grid.load(
-      items.map(item => ({ ...(synchronizedWidgets.get(item.id) ?? item.widget) })),
-      false,
-    )
-    updateDashboardGridEditableState(isLayoutEditing.value)
-    syncDashboardFillContentState()
-    observeDashboardGridContent()
-    await nextTick()
-    if (isDashboardPageActive) {
-      syncDashboardFillContentState()
-      resizeAutoDashboardItemsToContent()
-      scheduleDashboardReveal()
-    }
-  } finally {
-    try {
-      if (gridBatchOpen) grid.batchUpdate(false)
-    } finally {
-      isSyncingDashboardGrid.value = false
-      endGeometryTransaction()
-    }
-  }
-}
-
-// 判断仪表板组件高度是否已被用户手动固定。
-function hasManualDashboardGridHeight(id: string) {
-  return dashboardGridLayout.value[id]?.h !== undefined
-}
-
-// 根据子组件声明的填充标记，同步 GridStack 外层测高节点的填充状态。
-function syncDashboardFillContentState(element?: GridItemHTMLElement) {
-  const gridElement = dashboardGridRef.value
-  const itemElements = element
-    ? [element]
-    : Array.from(gridElement?.querySelectorAll<GridItemHTMLElement>('.dashboard-grid-item') ?? [])
-
-  itemElements.forEach(itemElement => {
-    itemElement.classList.toggle('has-fill-content', Boolean(itemElement.querySelector('.dashboard-grid-fill')))
-  })
-}
-
-// 监听仪表板组件内容尺寸变化，让未手动调高的组件按内容高度自适应。
-function observeDashboardGridContent() {
-  const gridElement = dashboardGridRef.value
-  dashboardGridContentMutationObserver?.disconnect()
-  dashboardGridContentMutationObserver = null
-  dashboardGridContentObserver?.disconnect()
-  dashboardGridContentObserver = null
-  dashboardGridPendingContentResize.clear()
-  dashboardGridObservedContentHeights.clear()
-  dashboardGridObservedSizeSources.clear()
-  if (!gridElement || typeof ResizeObserver === 'undefined') return
-
-  syncDashboardFillContentState()
-  dashboardGridContentObserver = new ResizeObserver(entries => {
-    entries.forEach(entry => {
-      const itemElement = entry.target.closest('.dashboard-grid-item') as GridItemHTMLElement | null
-      const isSizeSource = entry.target.matches(DASHBOARD_GRID_SIZE_SOURCE_SELECTOR)
-      if (
-        itemElement &&
-        (isSizeSource || shouldScheduleDashboardContentResize(itemElement, entry.contentRect.height))
-      ) {
-        scheduleDashboardItemContentResize(itemElement)
-      }
-    })
-  })
-
-  gridElement.querySelectorAll<HTMLElement>('.dashboard-grid-auto-size').forEach(element => {
-    dashboardGridContentObserver?.observe(element)
-  })
-  gridElement.querySelectorAll<HTMLElement>(DASHBOARD_GRID_SIZE_SOURCE_SELECTOR).forEach(observeDashboardGridSizeSource)
-
-  if (typeof MutationObserver === 'undefined') return
-
-  dashboardGridContentMutationObserver = new MutationObserver(mutations => {
-    mutations.forEach(mutation => {
-      if (mutation.type === 'attributes') {
-        const source = mutation.target as Element
-        if (source.matches(DASHBOARD_GRID_SIZE_SOURCE_SELECTOR)) observeDashboardGridSizeSource(source)
-        else unobserveDashboardGridSizeSource(source)
-        return
-      }
-
-      mutation.removedNodes.forEach(node => {
-        findDashboardGridSizeSources(node).forEach(unobserveDashboardGridSizeSource)
-      })
-      mutation.addedNodes.forEach(node => {
-        findDashboardGridSizeSources(node).forEach(observeDashboardGridSizeSource)
-      })
-    })
-  })
-  dashboardGridContentMutationObserver.observe(gridElement, {
-    attributeFilter: ['data-layout-size-source'],
-    attributes: true,
-    childList: true,
-    subtree: true,
-  })
-}
-
-// 返回节点自身及后代声明的真实尺寸源，普通子节点变化不进入测高路径。
-function findDashboardGridSizeSources(node: Node) {
-  if (!(node instanceof Element)) return []
-
-  const sources = Array.from(node.querySelectorAll<Element>(DASHBOARD_GRID_SIZE_SOURCE_SELECTOR))
-  if (node.matches(DASHBOARD_GRID_SIZE_SOURCE_SELECTOR)) sources.unshift(node)
-
-  return sources
-}
-
-// 注册异步挂载的尺寸源；ResizeObserver 的首次回调负责触发实际测高。
-function observeDashboardGridSizeSource(element: Element) {
-  if (!dashboardGridContentObserver || dashboardGridObservedSizeSources.has(element)) return
-
-  dashboardGridObservedSizeSources.add(element)
-  dashboardGridContentObserver.observe(element)
-}
-
-// 节点卸载后同步解除观察，避免 KeepAlive 与布局重建保留失效引用。
-function unobserveDashboardGridSizeSource(element: Element) {
-  if (!dashboardGridContentObserver || !dashboardGridObservedSizeSources.delete(element)) return
-
-  dashboardGridContentObserver.unobserve(element)
-}
-
-// 判断内容高度变化是否足够触发 GridStack 行高重算，避免 hover 级微小波动造成布局抖动。
-function shouldScheduleDashboardContentResize(element: GridItemHTMLElement, nextHeight: number) {
-  const id = element.getAttribute('gs-id') ?? ''
-  if (!id) return true
-
-  const previousHeight = dashboardGridObservedContentHeights.get(id)
-  dashboardGridObservedContentHeights.set(id, nextHeight)
-
-  return (
-    previousHeight === undefined || Math.abs(nextHeight - previousHeight) >= DASHBOARD_GRID_CONTENT_RESIZE_THRESHOLD
-  )
-}
-
-// 延迟执行单个组件内容测高，合并连续 ResizeObserver 回调。
-function scheduleDashboardItemContentResize(element: GridItemHTMLElement) {
-  dashboardGridPendingContentResize.add(element)
-  if (dashboardGridContentResizeFrame !== null) return
-
-  dashboardGridContentResizeFrame = requestAnimationFrame(() => {
-    dashboardGridContentResizeFrame = null
-    const elements = [...dashboardGridPendingContentResize]
-    dashboardGridPendingContentResize.clear()
-    resizeDashboardItemsToContent(elements)
-  })
-}
-
-// 判断当前项目是否允许自动测高；编辑、用户缩放和手动高度均保持用户几何优先。
-function canResizeDashboardItemToContent(element: GridItemHTMLElement) {
-  const id = element.getAttribute('gs-id') ?? ''
-  return (
-    Boolean(dashboardGrid.value) &&
-    Boolean(id) &&
-    !isSwitchingDashboardLayoutProfile &&
-    !isLayoutEditing.value &&
-    !isDashboardGridResizing.value &&
-    !hasManualDashboardGridHeight(id)
-  )
-}
-
-// 将未手动固定高度的单个组件高度调整到内容实际高度。
-function resizeDashboardItemToContent(element: GridItemHTMLElement) {
-  const grid = dashboardGrid.value
-  if (!grid || !canResizeDashboardItemToContent(element)) return
-
-  const id = element.getAttribute('gs-id') ?? ''
-
-  syncDashboardFillContentState(element)
-  const shouldMeasureFillContent = element.classList.contains('has-fill-content')
-  if (shouldMeasureFillContent) {
-    element.classList.add('is-measuring-content')
-  }
-
-  try {
-    grid.resizeToContent(element)
-    const measuredHeight = element.gridstackNode?.h
-    if (
-      measuredHeight !== undefined &&
-      measuredHeight !== dashboardGridAutoHeights.value[id] &&
-      Number.isFinite(measuredHeight)
-    ) {
-      dashboardGridAutoHeights.value[id] = clampGridNumber(measuredHeight, 1, 96, getDefaultDashboardGridRows())
-      saveLocalDashboardConfig(
-        getDashboardGridAutoHeightStorageKey(dashboardLayoutProfile.value),
-        dashboardGridAutoHeights.value,
-      )
-    }
-  } finally {
-    if (shouldMeasureFillContent) {
-      element.classList.remove('is-measuring-content')
-    }
-  }
-}
-
-// 同一绘制帧的自动测高在一个 GridStack batch 中提交，避免逐项 pack 产生中间几何。
-function resizeDashboardItemsToContent(elements: GridItemHTMLElement[]) {
-  const grid = dashboardGrid.value
-  if (!grid || elements.length === 0 || !isDashboardPageActive) return
-
-  const uniqueElements = [...new Set(elements)].filter(canResizeDashboardItemToContent)
-  if (uniqueElements.length === 0) return
-
-  const endGeometryTransaction = beginDashboardGridGeometryTransaction()
-  let gridBatchOpen = false
-  try {
-    grid.batchUpdate()
-    gridBatchOpen = true
-    uniqueElements.forEach(resizeDashboardItemToContent)
-  } finally {
-    try {
-      if (gridBatchOpen) grid.batchUpdate(false)
-    } finally {
-      endGeometryTransaction()
-    }
-  }
-}
-
-// 将所有未手动固定高度的组件高度调整到内容实际高度。
-function resizeAutoDashboardItemsToContent() {
-  const gridElement = dashboardGridRef.value
-  if (!gridElement) return
-
-  syncDashboardFillContentState()
-  resizeDashboardItemsToContent(Array.from(gridElement.querySelectorAll<GridItemHTMLElement>('.dashboard-grid-item')))
-}
-
-// 记录缩放开始前的高度，用于区分用户是否真的手动改过高度。
-function handleDashboardGridResizeStart(_event: Event, element: GridItemHTMLElement) {
-  const id = element.getAttribute('gs-id') ?? ''
-  if (!id) return
-
-  isDashboardGridResizing.value = true
-  dashboardGridResizeStartHeights.set(id, element.gridstackNode?.h)
-  notifyDashboardContentResize()
-}
-
-// 在用户缩放过程中通知图表、虚拟网格等内容重新读取容器尺寸。
-function handleDashboardGridResize() {
-  notifyDashboardContentResize()
-}
-
-// 缓存用户拖动后的位置，并保持未手动调高组件继续按内容自适应。
-function handleDashboardGridDragStop() {
-  void cacheCurrentDashboardGridLayout(false)
-}
-
-// 缓存用户缩放后的布局，只有高度发生变化时才把高度标记为手动固定。
-function handleDashboardGridResizeStop(_event: Event, element: GridItemHTMLElement) {
-  const id = element.getAttribute('gs-id') ?? ''
-  const previousHeight = dashboardGridResizeStartHeights.get(id)
-  const nextHeight = element.gridstackNode?.h
-  const heightChanged = previousHeight !== undefined && nextHeight !== undefined && previousHeight !== nextHeight
-
-  dashboardGridResizeStartHeights.delete(id)
-  isDashboardGridResizing.value = false
-  notifyDashboardContentResize()
-  void cacheCurrentDashboardGridLayout(heightChanged ? id : false)
-}
-
-// 合并连续 resize 通知，模拟浏览器窗口变化让组件内部内容自适配新尺寸。
-function notifyDashboardContentResize() {
-  if (typeof window === 'undefined' || dashboardGridResizeRefreshFrame !== null) return
-
-  dashboardGridResizeRefreshFrame = window.requestAnimationFrame(() => {
-    dashboardGridResizeRefreshFrame = null
-    window.dispatchEvent(new Event('resize'))
-  })
-}
-
-// 将 GridStack 保存结果归一化为临时布局草稿。
-function cacheDashboardGridLayoutDraft(manualHeightId: string | false = false) {
-  if (!dashboardGrid.value || isSyncingDashboardGrid.value) return undefined
-
-  const gridColumns = getCurrentDashboardGridColumns()
-  const savedWidgets = dashboardGrid.value.save(false, false, undefined, gridColumns)
-  const widgets = Array.isArray(savedWidgets) ? savedWidgets : (savedWidgets.children ?? [])
-  const nextLayout = { ...dashboardGridLayout.value }
-
-  widgets.forEach(widget => {
-    if (!widget.id) return
-
-    const id = String(widget.id)
-    const width = clampGridNumber(widget.w, 1, gridColumns, getDefaultDashboardGridWidthById(id, gridColumns))
-    const previousLayout = dashboardGridLayout.value[id]
-    const nextItemLayout: DashboardGridLayoutItem = {
-      x: clampGridNumber(widget.x, 0, gridColumns - width, 0),
-      y: clampGridNumber(widget.y, 0, 999, 0),
-      w: width,
-    }
-
-    if (manualHeightId === id || previousLayout?.h !== undefined) {
-      nextItemLayout.h = clampGridNumber(widget.h, 1, 96, getDefaultDashboardGridRows())
-    }
-
-    nextLayout[id] = nextItemLayout
-  })
-
-  isPersistingDashboardGridLayoutFromGrid.value = true
-  dashboardGridLayout.value = nextLayout
-  isDashboardGridLayoutResetDraft.value = false
-  nextTick(() => {
-    isPersistingDashboardGridLayoutFromGrid.value = false
-    resizeAutoDashboardItemsToContent()
-  })
-
-  return nextLayout
-}
-
-// 根据组件 ID 查找默认宽度，保存布局时用于兜底。
-function getDefaultDashboardGridWidthById(id: string, maxColumns = DASHBOARD_GRID_COLUMNS) {
-  const item = dashboardConfigs.value.find(config => buildPluginDashboardId(config.id, config.key) === id)
-
-  return item ? Math.min(getDefaultDashboardGridWidth(item), maxColumns) : maxColumns
-}
-
-// 等待 GridStack 当前拖拽/缩放事件收尾后，把用户当前看到的布局写入临时草稿。
-async function cacheCurrentDashboardGridLayout(manualHeightId: string | false = false) {
-  if (!dashboardGrid.value || isSyncingDashboardGrid.value) return
-
-  await nextTick()
-  return cacheDashboardGridLayoutDraft(manualHeightId)
-}
-
-// 等待 GridStack 当前拖拽/缩放事件收尾后，持久化用户确认的临时布局草稿。
-async function persistCurrentDashboardGridLayout(manualHeightId: string | false = false) {
-  const nextLayout = await cacheCurrentDashboardGridLayout(manualHeightId)
-  if (!nextLayout) return
-
-  await saveDashboardGridLayout(nextLayout)
-}
-
-// 清理 GridStack 内部响应式布局缓存，并用当前 Vue 布局状态重新注册已有 DOM 节点。
-async function reloadDashboardGridWidgetsFromLayout() {
-  if (!dashboardGrid.value) return
-
-  dashboardGrid.value.removeAll(false, false)
-  await syncDashboardGrid()
-}
-
-watch(isLayoutEditing, value => {
-  updateDashboardGridEditableState(value)
-  refreshDashboardGridAnimationPolicy()
-})
-
-watch(
-  () => vuetifyTheme.global.name.value,
-  () => refreshDashboardGridAnimationPolicy(),
-)
-
-watch(
-  dashboardGridItems,
-  () => {
-    syncDashboardLoadedItemIds()
-    if (!isSwitchingDashboardLayoutProfile && !isPersistingDashboardGridLayoutFromGrid.value) {
-      syncDashboardGrid()
-    }
-    scheduleDashboardReveal()
-  },
-  { deep: true },
-)
-
-watch(
-  () => display.width.value,
-  async () => {
-    const nextProfile = resolveDashboardLayoutProfile()
-    if (nextProfile === dashboardLayoutProfile.value) return
-
-    // GridStack 可能已先完成列数压缩；档位切换只读取目标配置，不能保存当前自动重排结果。
-    const profileSwitchId = ++dashboardLayoutProfileSwitchId
-    isSwitchingDashboardLayoutProfile = true
-    dashboardLayoutProfile.value = nextProfile
-    try {
-      const localProfileConfig = readLocalDashboardConfig(
-        getDashboardGridLayoutStorageKey(nextProfile),
-        normalizeDashboardProfileConfig,
-      )
-      const localLegacyEnable =
-        localProfileConfig?.enabled === undefined
-          ? readLocalDashboardConfig(DASHBOARD_ENABLE_STORAGE_KEY, normalizeDashboardEnableConfig)
-          : undefined
-      const nextAutoHeights =
-        readLocalDashboardConfig(
-          getDashboardGridAutoHeightStorageKey(nextProfile),
-          normalizeDashboardGridAutoHeightConfig,
-        ) ?? {}
-      dashboardGridAutoHeights.value = nextAutoHeights
-      applyDashboardConfig(localProfileConfig, localLegacyEnable, undefined)
-      updateDashboardSettingsDialog()
-      const endLocalGeometryTransaction = beginDashboardGridGeometryTransaction()
+    if (res && res.value && typeof res.value === 'object') {
+      config.value = normalizeDashboardConfig(res.value)
       try {
-        dashboardGrid.value?.column(
-          getDashboardGridColumnsForProfile(nextProfile),
-          getDashboardGridColumnLayout(nextProfile),
-        )
-        dashboardGrid.value?.removeAll(false, false)
-        await syncDashboardGrid()
-      } finally {
-        endLocalGeometryTransaction()
-      }
-      if (profileSwitchId === dashboardLayoutProfileSwitchId) {
-        isSwitchingDashboardLayoutProfile = false
-        resizeAutoDashboardItemsToContent()
-      }
-
-      const profileConfig = await loadDashboardProfileConfig(nextProfile)
-      if (profileSwitchId !== dashboardLayoutProfileSwitchId || dashboardLayoutProfile.value !== nextProfile) return
-
-      const legacyEnable = profileConfig?.enabled === undefined ? await loadLegacyDashboardEnableConfig() : undefined
-      if (profileSwitchId !== dashboardLayoutProfileSwitchId || dashboardLayoutProfile.value !== nextProfile) return
-
-      isSwitchingDashboardLayoutProfile = true
-      applyDashboardConfig(profileConfig, legacyEnable, undefined)
-      if (profileConfig?.enabled === undefined && legacyEnable !== undefined) {
-        // 兼容配置的远端回填不得阻塞当前档位重建，否则慢请求会让 Vue 状态和 GridStack 节点暂时分离。
-        void saveDashboardProfileConfig()
-      }
-      updateDashboardSettingsDialog()
-      const endRemoteGeometryTransaction = beginDashboardGridGeometryTransaction()
-      try {
-        dashboardGrid.value?.removeAll(false, false)
-        await syncDashboardGrid()
-        notifyDashboardContentResize()
-      } finally {
-        endRemoteGeometryTransaction()
-      }
-    } finally {
-      if (profileSwitchId === dashboardLayoutProfileSwitchId) {
-        isSwitchingDashboardLayoutProfile = false
-        resizeAutoDashboardItemsToContent()
+        localStorage.setItem(DASHBOARD_CONFIG_STORAGE_KEY, JSON.stringify(config.value))
+      } catch {
+        // Ignore storage errors.
       }
     }
-  },
-)
+  } catch {
+    // Keep local snapshot if backend has no saved config yet.
+  }
+}
 
-watch(
-  () => pluginRuntimeStore.reconciliation,
-  reconciliation => {
-    if (reconciliation > 0 && isDashboardConfigLoaded.value && isRequest.value && route.path === '/dashboard') {
-      void getPluginDashboardMeta()
+function widgetProps(id: DashboardWidgetId): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  if (REFRESH_PROP_WIDGETS.has(id)) out.allowRefresh = pageActive.value
+  if (id === 'mediaRecommend') out.lockHeight = true
+  return out
+}
+
+function rowGridStyle(kind: string, cards: DashboardWidgetId[]): Record<string, string> {
+  if (kind === 'full' || cards.length <= 1) return { '--ym-row-cols': 'minmax(0, 1fr)' }
+  if (kind === 'stage' && cards.length === 2) {
+    const firstWide = cards[0] === 'mediaRecommend'
+    return {
+      '--ym-row-cols': firstWide ? 'minmax(0, 8fr) minmax(0, 4fr)' : 'minmax(0, 4fr) minmax(0, 8fr)',
     }
-  },
-)
+  }
+  return { '--ym-row-cols': `repeat(${Math.min(3, cards.length)}, minmax(0, 1fr))` }
+}
 
-hydrateDashboardConfigFromLocal()
-beginDashboardLaunchGate()
+function toggleWidget(id: DashboardWidgetId) {
+  config.value = {
+    ...config.value,
+    enabled: { ...config.value.enabled, [id]: !config.value.enabled[id] },
+  }
+  persistConfig(config.value)
+}
 
-onBeforeMount(async () => {
-  await loadDashboardConfig()
-  await getPluginDashboardMeta()
-  isDashboardConfigLoaded.value = true
-  scheduleDashboardReveal()
-})
+function applyPreset(presetId: DashboardPresetId) {
+  const preset = DASHBOARD_PRESETS.find(p => p.id === presetId) ?? DASHBOARD_PRESETS[0]
+  config.value = {
+    ...config.value,
+    preset: preset.id,
+    rowOrder: [...preset.rowOrder],
+  }
+  persistConfig(config.value)
+}
+
+function resetDefault() {
+  config.value = createDefaultDashboardConfig('balanced')
+  persistConfig(config.value)
+}
+
+function moveRowOrder(fromId: DashboardRowId, toId: DashboardRowId) {
+  if (fromId === toId) return
+  const arr = [...config.value.rowOrder]
+  const fromIdx = arr.indexOf(fromId)
+  const toIdx = arr.indexOf(toId)
+  if (fromIdx < 0 || toIdx < 0) return
+  const [moved] = arr.splice(fromIdx, 1)
+  arr.splice(toIdx, 0, moved)
+  config.value = { ...config.value, rowOrder: arr }
+  persistConfig(config.value)
+}
+
+function stepVisibleRow(rowId: DashboardRowId, delta: -1 | 1) {
+  const visibleIds = visibleRows.value.map(r => r.meta.id)
+  const pos = visibleIds.indexOf(rowId)
+  const targetPos = pos + delta
+  if (pos < 0 || targetPos < 0 || targetPos >= visibleIds.length) return
+  moveRowOrder(rowId, visibleIds[targetPos])
+}
+
+function swapRowCards(rowId: DashboardRowId, fromCard: DashboardWidgetId, toCard: DashboardWidgetId) {
+  if (fromCard === toCard) return
+  const list = [...(config.value.rowCardOrder[rowId] ?? DASHBOARD_ROWS[rowId].defaultCards)]
+  const i1 = list.indexOf(fromCard)
+  const i2 = list.indexOf(toCard)
+  if (i1 < 0 || i2 < 0) return
+  ;[list[i1], list[i2]] = [list[i2], list[i1]]
+  config.value = {
+    ...config.value,
+    rowCardOrder: { ...config.value.rowCardOrder, [rowId]: list },
+  }
+  persistConfig(config.value)
+}
+
+function onRowDragStart(rowId: DashboardRowId, e: DragEvent) {
+  if (dragCard.value) return
+  dragRowId.value = rowId
+  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
+}
+
+function onRowDrop(targetRowId: DashboardRowId) {
+  if (dragRowId.value && dragRowId.value !== targetRowId) {
+    moveRowOrder(dragRowId.value, targetRowId)
+  }
+  dragRowId.value = null
+  dragOverRowId.value = null
+}
+
+function onCardDragStart(rowId: DashboardRowId, cardId: DashboardWidgetId, e: DragEvent) {
+  e.stopPropagation()
+  dragCard.value = { rowId, cardId }
+  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
+}
+
+function onCardDrop(rowId: DashboardRowId, targetCardId: DashboardWidgetId, e: DragEvent) {
+  if (!dragCard.value || dragCard.value.rowId !== rowId || dragCard.value.cardId === targetCardId) return
+  e.preventDefault()
+  e.stopPropagation()
+  swapRowCards(rowId, dragCard.value.cardId, targetCardId)
+  dragCard.value = null
+  dragOverCard.value = null
+}
+
+function clearDragState() {
+  dragRowId.value = null
+  dragOverRowId.value = null
+  dragCard.value = null
+  dragOverCard.value = null
+}
 
 onMounted(() => {
-  initializeDashboardGrid()
-})
-
-// KeepAlive 会先移动页面 DOM 再触发 deactivated；图表必须在容器仍连接时完成卸载，避免异步 watcher 访问失效根节点。
-onBeforeRouteLeave(async () => {
-  isRequest.value = false
-  await nextTick()
+  topbarReady.value = Boolean(document.getElementById('ym-topbar-page-actions'))
+  globalLoadingStateManager.setLoadingState('dashboard-initial-content', false)
+  void hydrateRemoteConfig()
 })
 
 onActivated(() => {
-  isRequest.value = true
-  isDashboardPageActive = true
-  refreshEnabledPluginDashboards()
-  const endGeometryTransaction = beginDashboardGridGeometryTransaction()
-  void nextTick(async () => {
-    try {
-      resizeAutoDashboardItemsToContent()
-      notifyDashboardContentResize()
-    } finally {
-      endGeometryTransaction()
-    }
-  })
+  pageActive.value = true
+  topbarReady.value = Boolean(document.getElementById('ym-topbar-page-actions'))
 })
 
 onDeactivated(() => {
-  isRequest.value = false
-  isDashboardPageActive = false
-  dashboardGridGeometryGeneration += 1
-  cancelDashboardGridAnimationResume()
-  if (dashboardGridContentResizeFrame !== null) {
-    cancelAnimationFrame(dashboardGridContentResizeFrame)
-    dashboardGridContentResizeFrame = null
-  }
-  dashboardGridPendingContentResize.clear()
-  applyDashboardGridAnimationPolicy(true)
-  Object.keys(refreshTimers.value).forEach(clearPluginDashboardTimer)
+  pageActive.value = false
+  isSorting.value = false
 })
 
 onBeforeUnmount(() => {
-  completeDashboardLaunchGate()
-  Object.keys(refreshTimers.value).forEach(clearPluginDashboardTimer)
-  dashboardGridContentMutationObserver?.disconnect()
-  dashboardGridContentMutationObserver = null
-  dashboardGridContentObserver?.disconnect()
-  dashboardGridContentObserver = null
-  if (dashboardGridContentResizeFrame !== null) {
-    cancelAnimationFrame(dashboardGridContentResizeFrame)
-    dashboardGridContentResizeFrame = null
-  }
-  if (dashboardGridResizeRefreshFrame !== null) {
-    cancelAnimationFrame(dashboardGridResizeRefreshFrame)
-    dashboardGridResizeRefreshFrame = null
-  }
-  cancelDashboardGridAnimationResume()
-  if (dashboardRevealFrame !== null) {
-    cancelAnimationFrame(dashboardRevealFrame)
-    dashboardRevealFrame = null
-  }
-  dashboardGridPendingContentResize.clear()
-  dashboardGridObservedContentHeights.clear()
-  dashboardGridObservedSizeSources.clear()
-  dashboardGridResizeStartHeights.clear()
-  dashboardGrid.value?.destroy(false)
-  dashboardGrid.value = null
+  if (remoteSaveTimer) clearTimeout(remoteSaveTimer)
 })
 </script>
 
 <template>
-  <!-- 仪表板 -->
-  <div ref="dashboardGridRef" class="grid-stack dashboard-grid" :class="{ 'is-editing': isLayoutEditing }">
-    <div
-      v-for="gridItem in dashboardGridItems"
-      :key="gridItem.id"
-      class="grid-stack-item dashboard-grid-item"
-      :class="{ 'is-manual-height': hasManualDashboardGridHeight(gridItem.id) }"
-      :gs-id="gridItem.id"
-      :gs-x="gridItem.widget.x"
-      :gs-y="gridItem.widget.y"
-      :gs-w="gridItem.widget.w"
-      :gs-h="gridItem.widget.h"
-      :gs-auto-position="gridItem.widget.autoPosition ? 'true' : undefined"
-      :gs-min-w="gridItem.widget.minW"
-      :gs-min-h="gridItem.widget.minH"
+  <div class="ym-adaptive-dashboard">
+    <!-- Clean Icon-Only Topbar Actions (Zero Text Noise) -->
+    <Teleport v-if="topbarReady && pageActive" to="#ym-topbar-page-actions">
+      <button
+        type="button"
+        class="ym-top-dash-icon-btn"
+        :class="{ 'is-active': isSorting }"
+        :title="isSorting ? '完成排序' : '调整顺序'"
+        :aria-label="isSorting ? '完成排序' : '调整顺序'"
+        @click="isSorting = !isSorting"
+      >
+        <VIcon :icon="isSorting ? 'mdi-check' : 'mdi-swap-vertical'" size="17" />
+      </button>
+      <button
+        type="button"
+        class="ym-top-dash-icon-btn"
+        title="自定义仪表盘"
+        aria-label="自定义仪表盘"
+        @click="configDialogOpen = true"
+      >
+        <VIcon icon="mdi-tune-variant" size="17" />
+      </button>
+    </Teleport>
+
+    <!-- Adaptive Symmetric Rows -->
+    <section
+      v-for="(row, rowIdx) in visibleRows"
+      :key="row.meta.id"
+      class="ym-row-block"
+      :class="{ 'is-drag-over': dragOverRowId === row.meta.id && dragRowId !== row.meta.id }"
+      :draggable="isSorting"
+      @dragstart="onRowDragStart(row.meta.id, $event)"
+      @dragover.prevent="dragRowId && dragRowId !== row.meta.id && (dragOverRowId = row.meta.id)"
+      @dragleave="dragOverRowId === row.meta.id && (dragOverRowId = null)"
+      @drop.prevent="onRowDrop(row.meta.id)"
+      @dragend="clearDragState"
     >
-      <div class="grid-stack-item-content dashboard-grid-item-content">
-        <div class="dashboard-grid-auto-size">
-          <div class="dashboard-grid-content-measure">
-            <DashboardElement
-              :config="gridItem.config"
-              :allow-refresh="isRequest"
-              v-model:refreshStatus="pluginDashboardRefreshStatus[gridItem.id]"
-              @loaded="markDashboardGridItemLoaded(gridItem.id)"
-            />
-          </div>
-          <span v-if="isLayoutEditing" class="dashboard-grid-drag-handle" :aria-label="t('dashboard.dragHandle')">
-            <VIcon icon="mdi-drag" size="small" />
-          </span>
+      <div v-if="isSorting" class="ym-row-handle">
+        <span class="ym-row-handle-title">
+          <VIcon icon="mdi-drag" size="15" />
+          {{ row.meta.title }}
+        </span>
+        <div class="ym-row-handle-btns">
+          <button
+            type="button"
+            class="ym-step-btn"
+            title="上移"
+            aria-label="上移"
+            :disabled="rowIdx === 0"
+            @click="stepVisibleRow(row.meta.id, -1)"
+          >
+            <VIcon icon="mdi-arrow-up" size="13" />
+          </button>
+          <button
+            type="button"
+            class="ym-step-btn"
+            title="下移"
+            aria-label="下移"
+            :disabled="rowIdx === visibleRows.length - 1"
+            @click="stepVisibleRow(row.meta.id, 1)"
+          >
+            <VIcon icon="mdi-arrow-down" size="13" />
+          </button>
         </div>
       </div>
-    </div>
-  </div>
 
-  <Teleport to="body" v-if="!appMode && route.path === '/dashboard'">
-    <div v-if="canAdmin" class="compact-fab-stack">
-      <VFab
-        icon="mdi-tune"
-        color="info"
-        variant="tonal"
-        appear
-        class="compact-fab compact-fab--secondary"
-        @click="openDashboardSettings"
-      />
-      <VFab
-        v-if="isLayoutEditing"
-        icon="mdi-restore"
-        color="warning"
-        variant="tonal"
-        appear
-        class="compact-fab compact-fab--secondary"
-        @click="resetDashboardGridLayout"
-      />
-      <VFab
-        :icon="isLayoutEditing ? 'mdi-check' : 'mdi-view-dashboard-edit'"
-        color="primary"
-        appear
-        class="compact-fab compact-fab--primary"
-        @click="toggleDashboardLayoutEditing"
-      />
-    </div>
-  </Teleport>
+      <div
+        class="ym-row-grid"
+        :class="`ym-row-grid--${row.meta.kind}`"
+        :style="rowGridStyle(row.meta.kind, row.cards)"
+      >
+        <div
+          v-for="cid in row.cards"
+          :key="cid"
+          class="ym-card-cell"
+          :class="{
+            'is-swappable': isSorting && row.cards.length > 1,
+            'is-swap-target': dragOverCard === cid && dragCard?.cardId !== cid,
+          }"
+          :draggable="isSorting && row.cards.length > 1"
+          @dragstart="onCardDragStart(row.meta.id, cid, $event)"
+          @dragover.prevent="dragCard && dragCard.rowId === row.meta.id && dragCard.cardId !== cid && (dragOverCard = cid)"
+          @dragleave="dragOverCard === cid && (dragOverCard = null)"
+          @drop="onCardDrop(row.meta.id, cid, $event)"
+          @dragend="clearDragState"
+        >
+          <component :is="COMPONENT_MAP[cid]" v-bind="widgetProps(cid)" />
+        </div>
+      </div>
+    </section>
+
+    <!-- Centered Adaptive Dashboard Config Modal -->
+    <VDialog v-model="configDialogOpen" max-width="720" scrollable>
+      <VCard class="ym-config-modal">
+        <div class="ym-modal-head">
+          <h3>自定义仪表盘</h3>
+          <div class="ym-modal-head-actions">
+            <button type="button" class="ym-pill-btn" @click="resetDefault">恢复默认</button>
+            <button type="button" class="ym-pill-btn ym-pill-btn--primary" @click="configDialogOpen = false">完成</button>
+          </div>
+        </div>
+
+        <VCardText class="ym-modal-body">
+          <!-- 1-Click Curated Presets -->
+          <div class="ym-modal-section">
+            <div class="ym-modal-sec-title">布局预设</div>
+            <div class="ym-preset-grid">
+              <button
+                v-for="p in DASHBOARD_PRESETS"
+                :key="p.id"
+                type="button"
+                class="ym-preset-card"
+                :class="{ 'is-active': config.preset === p.id }"
+                @click="applyPreset(p.id)"
+              >
+                <strong>{{ p.title }}</strong>
+                <span>{{ p.desc }}</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Visible Row Order (Drag or Step ↑↓) -->
+          <div class="ym-modal-section">
+            <div class="ym-modal-sec-title">板块顺序</div>
+            <div class="ym-order-list">
+              <div
+                v-for="(row, idx) in visibleRows"
+                :key="row.meta.id"
+                class="ym-order-row"
+                draggable="true"
+                @dragstart="dragRowId = row.meta.id"
+                @dragover.prevent
+                @drop.prevent="onRowDrop(row.meta.id)"
+                @dragend="clearDragState"
+              >
+                <span class="ym-order-name">
+                  <VIcon icon="mdi-drag" size="16" class="text-medium-emphasis" />
+                  {{ row.meta.title }}
+                </span>
+                <div class="ym-row-handle-btns">
+                  <button type="button" class="ym-step-btn" aria-label="上移" :disabled="idx === 0" @click="stepVisibleRow(row.meta.id, -1)">
+                    <VIcon icon="mdi-arrow-up" size="13" />
+                  </button>
+                  <button
+                    type="button"
+                    class="ym-step-btn"
+                    aria-label="下移"
+                    :disabled="idx === visibleRows.length - 1"
+                    @click="stepVisibleRow(row.meta.id, 1)"
+                  >
+                    <VIcon icon="mdi-arrow-down" size="13" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2-Column Compact Card Toggles -->
+          <div class="ym-modal-section">
+            <div class="ym-modal-sec-title">卡片显示</div>
+            <div class="ym-modal-grid">
+              <div
+                v-for="item in DASHBOARD_WIDGETS"
+                :key="item.id"
+                class="ym-modal-row"
+                @click="toggleWidget(item.id)"
+              >
+                <div class="ym-modal-row-info">
+                  <span class="ym-modal-row-name">{{ item.label }}</span>
+                  <span class="ym-modal-row-group">{{ item.group }}</span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  :aria-checked="config.enabled[item.id]"
+                  :aria-label="item.label"
+                  class="ym-modal-switch"
+                  :class="{ 'is-on': config.enabled[item.id] }"
+                  @click.stop="toggleWidget(item.id)"
+                />
+              </div>
+            </div>
+          </div>
+        </VCardText>
+      </VCard>
+    </VDialog>
+  </div>
 </template>
 
-<style scoped>
-/* stylelint-disable selector-pseudo-class-no-unknown */
-
-.dashboard-grid {
-  pointer-events: auto;
-}
-
-.dashboard-grid :deep(.v-card) {
-  border: var(--app-surface-border);
-  border-radius: var(--app-surface-radius);
-  box-shadow: var(--app-surface-shadow);
-}
-
-.dashboard-grid :deep(.v-card-title) {
-  font-size: 0.92rem;
-  font-weight: 650;
-}
-
-/* 媒体卡片上浮 4px 时保留安全区，避免被标题栏或滚动容器顶边裁切。 */
-.dashboard-grid :deep(.dashboard-media-content) {
-  padding-block-start: 0.5rem;
-}
-
-.dashboard-grid-item.is-manual-height :deep(.v-card) {
-  block-size: 100%;
-}
-
-/* 需要默认尺寸约束的组件可挂载此类，用户编辑后统一解除比例和最小高度。 */
-.dashboard-grid-item.is-manual-height :deep(.dashboard-grid-adaptive-size),
-.dashboard-grid.is-editing :deep(.dashboard-grid-adaptive-size) {
-  aspect-ratio: auto;
-  min-block-size: 0;
-}
-
-.dashboard-grid-item.is-manual-height :deep(.dashboard-work-card),
-.dashboard-grid.is-editing :deep(.dashboard-work-card) {
-  max-block-size: none;
-}
-
-.dashboard-grid-item-content {
-  position: relative;
-}
-
-.dashboard-grid > .dashboard-grid-item > .dashboard-grid-item-content {
-  overflow: visible !important;
-}
-
-.dashboard-grid-auto-size {
-  position: relative;
+<style lang="scss" scoped>
+.ym-adaptive-dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
   inline-size: 100%;
+  max-inline-size: 1920px;
+  margin-inline: auto;
+  padding-block-end: 28px;
+  min-inline-size: 0;
 }
 
-.dashboard-grid-item.is-manual-height .dashboard-grid-auto-size,
-.dashboard-grid-item.is-manual-height .dashboard-grid-content-measure,
-.dashboard-grid.is-editing .dashboard-grid-auto-size,
-.dashboard-grid.is-editing .dashboard-grid-content-measure {
-  block-size: 100%;
+.ym-row-block {
+  min-inline-size: 0;
+  transition: outline-color 140ms ease;
+
+  &.is-drag-over {
+    outline: 2px dashed var(--ym-primary);
+    outline-offset: 4px;
+    border-radius: 16px;
+  }
 }
 
-.dashboard-grid-item.has-fill-content .dashboard-grid-auto-size,
-.dashboard-grid-item.has-fill-content .dashboard-grid-content-measure {
-  block-size: 100%;
-  min-block-size: 100%;
+.ym-row-handle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block-end: 6px;
+  padding: 5px 10px;
+  border: 1px solid color-mix(in srgb, var(--ym-primary) 38%, var(--ym-border));
+  border-radius: 9px;
+  background: var(--ym-primary-soft);
+  color: var(--ym-primary);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: grab;
+
+  &:active {
+    cursor: grabbing;
+  }
 }
 
-.dashboard-grid-item.has-fill-content.is-measuring-content .dashboard-grid-auto-size,
-.dashboard-grid-item.has-fill-content.is-measuring-content .dashboard-grid-content-measure {
-  block-size: auto;
-  min-block-size: 0;
+.ym-row-handle-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
-/* 自动测高时解除填充卡片的百分比高度，避免浏览器缩放取整后把当前格子高度继续写回内容高度。 */
-.dashboard-grid-item.has-fill-content.is-measuring-content :deep(.dashboard-grid-fill) {
-  block-size: auto;
+.ym-row-handle-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
-/* ApexCharts 会保留上一次容器高度；测高时只用最小绘图区参与计算，切断 resize 后高度逐轮放大的反馈。 */
-.dashboard-grid-item.has-fill-content.is-measuring-content :deep(.dashboard-chart-plot) {
-  flex: 0 0 auto;
-  block-size: 120px;
-  overflow: hidden;
-}
-
-.dashboard-grid.is-editing :deep(.v-card) {
-  block-size: 100%;
-  min-block-size: 0;
-}
-
-.dashboard-grid-item.is-manual-height :deep(.v-card) {
-  min-block-size: 0;
-}
-
-.dashboard-grid.is-editing :deep(.v-card-text),
-.dashboard-grid-item.is-manual-height :deep(.v-card-text) {
-  overflow: auto;
-}
-
-.dashboard-grid-drag-handle {
-  position: absolute;
-  z-index: 10;
+.ym-step-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 0;
-  border-radius: 4px;
-  block-size: 28px;
-  color: rgba(var(--v-theme-on-surface), 0.72);
-  cursor: move;
-  inline-size: 28px;
-  inset-block-start: 8px;
-  inset-inline-end: 8px;
-}
-
-.dashboard-grid-drag-handle:hover {
-  background: rgba(var(--v-theme-on-surface), 0.12);
-}
-
-.dashboard-grid :deep(.ui-resizable-handle) {
-  z-index: 11;
-  pointer-events: auto;
-}
-
-.dashboard-grid.is-editing :deep(.ui-resizable-s) {
-  block-size: 18px;
-  inset-block-end: -4px;
-}
-
-.dashboard-grid.is-editing :deep(.ui-resizable-se) {
-  block-size: 24px;
   inline-size: 24px;
-  inset-block-end: -4px;
-  inset-inline-end: -4px;
+  block-size: 22px;
+  padding: 0;
+  border: 1px solid var(--ym-border-strong);
+  border-radius: 6px;
+  background: var(--ym-surface);
+  color: var(--ym-ink);
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    border-color: var(--ym-primary);
+    color: var(--ym-primary);
+  }
+
+  &:disabled {
+    border-color: var(--ym-border);
+    background: var(--ym-surface-2);
+    color: var(--ym-ink-muted);
+    cursor: not-allowed;
+  }
+}
+
+.ym-row-grid {
+  display: grid;
+  grid-template-columns: var(--ym-row-cols, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+  min-inline-size: 0;
+
+  &--stage > .ym-card-cell {
+    block-size: 368px;
+  }
+
+  &--tri > .ym-card-cell {
+    block-size: 340px;
+  }
+
+  &--ops > .ym-card-cell {
+    block-size: 296px;
+  }
+}
+
+.ym-card-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 0;
+
+  > :not(.ym-swap-tag) {
+    flex: 1 1 auto;
+    inline-size: 100%;
+    block-size: 100%;
+    min-block-size: 0;
+  }
+
+  &.is-swappable {
+    cursor: grab;
+    outline: 1.5px dashed color-mix(in srgb, var(--ym-primary) 55%, transparent);
+    outline-offset: -1px;
+    border-radius: var(--ym-radius-card, 14px);
+  }
+
+  &.is-swap-target {
+    outline: 2px solid var(--ym-primary);
+  }
+}
+
+.ym-config-modal {
+  border: 1px solid var(--ym-border);
+  border-radius: 16px;
+  background: var(--ym-surface);
+  overflow: hidden;
+}
+
+.ym-modal-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px 14px;
+  border-block-end: 1px solid var(--ym-border);
+
+  h3 {
+    margin: 0;
+    color: var(--ym-ink);
+    font-size: 16px;
+    font-weight: 720;
+  }
+
+  p {
+    margin: 3px 0 0;
+    color: var(--ym-ink-muted);
+    font-size: 12px;
+  }
+}
+
+.ym-modal-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ym-pill-btn {
+  padding: 6px 12px;
+  border: 1px solid var(--ym-border-strong);
+  border-radius: 8px;
+  background: var(--ym-surface-2);
+  color: var(--ym-ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease;
+
+  &:hover {
+    border-color: var(--ym-primary);
+    color: var(--ym-primary);
+  }
+
+  &--primary {
+    border-color: var(--ym-primary);
+    background: var(--ym-primary);
+    color: var(--ym-primary-ink);
+
+    &:hover {
+      color: var(--ym-primary-ink);
+      filter: brightness(1.08);
+    }
+  }
+}
+
+.ym-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 16px 20px 20px;
+}
+
+.ym-modal-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ym-modal-sec-title {
+  color: var(--ym-ink-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.ym-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ym-preset-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--ym-border);
+  border-radius: 10px;
+  background: var(--ym-surface-2);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+
+  strong {
+    color: var(--ym-ink);
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+
+  span {
+    color: var(--ym-ink-muted);
+    font-size: 11px;
+    line-height: 1.4;
+  }
+
+  &:hover {
+    border-color: var(--ym-primary);
+  }
+
+  &.is-active {
+    border-color: var(--ym-primary);
+    background: var(--ym-primary-soft);
+  }
+}
+
+.ym-order-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ym-order-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 11px;
+  border: 1px solid var(--ym-border);
+  border-radius: 10px;
+  background: var(--ym-surface-2);
+  cursor: grab;
+}
+
+.ym-order-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ym-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.ym-modal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ym-modal-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--ym-border);
+  border-radius: 10px;
+  background: var(--ym-surface-2);
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--ym-border-strong);
+  }
+}
+
+.ym-modal-row-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-inline-size: 0;
+}
+
+.ym-modal-row-name {
+  overflow: hidden;
+  color: var(--ym-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ym-modal-row-group {
+  color: var(--ym-ink-muted);
+  font-size: 10.5px;
+}
+
+.ym-modal-switch {
+  position: relative;
+  flex-shrink: 0;
+  inline-size: 38px;
+  block-size: 21px;
+  padding: 0;
+  border: 1px solid var(--ym-border-strong);
+  border-radius: 999px;
+  background: var(--ym-surface);
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset-block-start: 2px;
+    inset-inline-start: 2px;
+    inline-size: 15px;
+    block-size: 15px;
+    border-radius: 999px;
+    background: var(--ym-ink);
+    transition: transform 150ms ease, background-color 150ms ease;
+  }
+
+  &.is-on {
+    border-color: var(--ym-primary);
+    background: var(--ym-primary);
+
+    &::after {
+      background: white;
+      transform: translateX(17px);
+    }
+  }
+}
+
+@media (max-width: 1279px) {
+  .ym-row-grid {
+    grid-template-columns: 1fr;
+
+    &--stage > .ym-card-cell,
+    &--tri > .ym-card-cell,
+    &--ops > .ym-card-cell {
+      block-size: auto;
+      min-block-size: 260px;
+    }
+  }
+}
+
+@media (max-width: 680px) {
+  .ym-preset-grid,
+  .ym-modal-grid {
+    grid-template-columns: 1fr;
+  }
+}
+</style>
+
+<style lang="scss">
+.ym-topbar-page-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+
+  &:empty {
+    display: none;
+  }
+}
+
+.ym-top-dash-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 34px;
+  block-size: 34px;
+  padding: 0;
+  border: 1px solid var(--ym-border);
+  border-radius: 10px;
+  background: var(--ym-surface-2);
+  color: var(--ym-ink-secondary);
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+
+  &:hover {
+    border-color: var(--ym-primary);
+    color: var(--ym-primary);
+  }
+
+  &.is-active {
+    border-color: var(--ym-primary);
+    background: var(--ym-primary);
+    color: var(--ym-primary-ink);
+  }
 }
 </style>

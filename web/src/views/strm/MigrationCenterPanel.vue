@@ -244,7 +244,7 @@ async function runMuvyoInplace(dryRun: boolean) {
         { label: '扫描 STRM', value: rep?.scanned ?? 0 },
         { label: '识别旧链接', value: rep?.matched ?? 0, tone: 'primary' },
         { label: dryRun ? '预计转换' : '已原地重写', value: rep?.converted ?? 0, tone: 'success' },
-        { label: '已是 YoMuse', value: rep?.already_yomuse ?? 0 },
+        { label: '已是 YOMUSE', value: rep?.already_yomuse ?? 0 },
       ],
       warnings: [
         ...(rep?.unmapped?.length ? [`未映射通道（请先导入 115_files.db）：${rep.unmapped.join(', ')}`] : []),
@@ -252,7 +252,7 @@ async function runMuvyoInplace(dryRun: boolean) {
       ],
       extraLines: storageLines,
     }
-    toast.success(dryRun ? 'Muvyo STRM 原地迁移预览完成' : 'Muvyo STRM 已原地切换为 YoMuse 签名链接')
+    toast.success(dryRun ? 'Muvyo STRM 原地迁移预览完成' : 'Muvyo STRM 已原地切换为 YOMUSE 签名链接')
     if (!dryRun) emit('migrated')
   } catch (err: unknown) {
     toast.error(getErr(err, 'Muvyo 原地迁移失败'))
@@ -386,7 +386,7 @@ onMounted(async () => {
         <div class="ym-migrate-head">
           <div class="ym-migrate-title">步骤 2：Muvyo 本地 .strm 原地无损转换</div>
           <div class="ym-migrate-desc">
-            扫描现有 STRM 目录中的 Muvyo /redirect?storage=...&amp;path=... 链接，关联已导入索引后原地重写为 YoMuse 签名 /play/{id}?k={sig} 302 链接（幂等跳过已转换文件）。
+            扫描现有 STRM 目录中的 Muvyo /redirect?storage=...&amp;path=... 链接，关联已导入索引后原地重写为 YOMUSE 签名 /play/{id}?k={sig} 302 链接（幂等跳过已转换文件）。
           </div>
         </div>
         <VTextField v-model="mvStrmDir" label="容器内本地 STRM 目录路径（如 /strm 或 /sata1/strm）" density="compact" class="mb-3" />

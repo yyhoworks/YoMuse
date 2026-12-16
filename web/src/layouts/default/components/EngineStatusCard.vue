@@ -1,88 +1,90 @@
 <script lang="ts" setup>
 import type { ShellTelemetry } from '@/composables/useShellTelemetry'
 
-defineProps<{
+const props = defineProps<{
   telemetry: ShellTelemetry
   collapsed?: boolean
 }>()
+
+const tooltipText = computed(() => {
+  const status = props.telemetry.online ? '运行正常' : '连接异常'
+  const ch = props.telemetry.channelsReady > 0 ? ` · ${props.telemetry.channelsReady} 个网盘通道在线` : ''
+  return `${status}${ch}`
+})
 </script>
 
 <template>
-  <RouterLink to="/strm" class="ym-engine-card" :class="{ 'is-collapsed': collapsed }">
-    <template v-if="collapsed">
+  <RouterLink
+    to="/strm"
+    class="ym-engine-bar"
+    :class="{ 'is-collapsed': collapsed }"
+    :title="tooltipText"
+  >
+    <span class="ym-engine-left">
       <span class="ym-engine-dot" :class="{ 'is-offline': !telemetry.online }" />
-    </template>
-    <template v-else>
-      <div class="ym-engine-row">
-        <span class="ym-engine-title">单容器引擎</span>
-        <span class="ym-engine-state ym-mono" :class="{ 'is-offline': !telemetry.online }">
-          {{ telemetry.online ? 'ONLINE' : 'OFFLINE' }}
-        </span>
-      </div>
-      <div class="ym-engine-meta ym-mono tabular-nums">
-        RAM {{ telemetry.ramMB > 0 ? `${telemetry.ramMB}MB` : '--' }} · {{ telemetry.channelsReady }} 通道
-      </div>
-    </template>
+      <span v-if="!collapsed" class="ym-engine-label">
+        {{ telemetry.online ? '运行正常' : '连接异常' }}
+      </span>
+    </span>
+    <span v-if="!collapsed && telemetry.version" class="ym-engine-ver ym-mono tabular-nums">
+      {{ telemetry.version }}
+    </span>
   </RouterLink>
 </template>
 
 <style lang="scss" scoped>
-.ym-engine-card {
-  display: block;
-  padding: 10px 11px;
-  border: 1px solid var(--ym-border);
-  border-radius: 12px;
-  background: var(--ym-surface-2);
-  color: var(--ym-ink);
-  font-size: 11.5px;
-  text-decoration: none;
-  transition: border-color var(--ym-duration) var(--ym-ease);
-
-  &:hover {
-    border-color: var(--ym-border-strong);
-  }
-
-  &.is-collapsed {
-    display: flex;
-    justify-content: center;
-    padding: 10px 0;
-  }
-}
-
-.ym-engine-row {
+.ym-engine-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-weight: 650;
-}
+  padding: 10px 6px 2px;
+  border-block-start: 1px solid var(--ym-border);
+  color: var(--ym-ink-muted);
+  font-size: 11.5px;
+  text-decoration: none;
+  transition: color 140ms ease;
 
-.ym-engine-state {
-  color: var(--ym-success);
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  &:hover {
+    color: var(--ym-ink);
+  }
 
-  &.is-offline {
-    color: var(--ym-danger);
+  &.is-collapsed {
+    justify-content: center;
+    padding: 10px 0 2px;
   }
 }
 
-.ym-engine-meta {
-  margin-block-start: 4px;
+.ym-engine-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-inline-size: 0;
+}
+
+.ym-engine-label {
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.ym-engine-ver {
   color: var(--ym-ink-muted);
   font-size: 11px;
+  opacity: 0.85;
 }
 
 .ym-engine-dot {
   display: inline-block;
+  flex-shrink: 0;
+  inline-size: 7px;
+  block-size: 7px;
   border-radius: 999px;
   background: var(--ym-success);
-  block-size: 8px;
-  inline-size: 8px;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ym-success) 20%, transparent);
 
   &.is-offline {
     background: var(--ym-danger);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ym-danger) 20%, transparent);
   }
 }
 </style>

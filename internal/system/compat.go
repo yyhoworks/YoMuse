@@ -17,10 +17,16 @@ func (s *Service) registerCompatRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/system/update/status", func(w http.ResponseWriter, _ *http.Request) {
 		httpx.OK(w, map[string]any{"updates": []any{}})
 	})
-	mux.HandleFunc("GET /api/v1/system/setting/public/{key}", s.handleGetPublicSetting)
-	mux.HandleFunc("GET /api/v1/github/auth/status", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, map[string]any{"authorized": false})
+	mux.HandleFunc("GET /api/v1/system/settings", s.handleQuerySystemSettings)
+	mux.HandleFunc("GET /api/v1/notification/channels", s.handleGetNotificationChannels)
+	mux.HandleFunc("GET /api/v1/notification/channels/notification-accounts", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, []map[string]string{{"name": "admin", "identity": "admin"}})
 	})
+	mux.HandleFunc("GET /api/v1/system/setting/public/{key}", s.handleGetPublicSetting)
+	mux.HandleFunc("GET /api/v1/github/auth/status", s.handleGithubAuthStatus)
+	mux.HandleFunc("GET /api/v1/login/github-auth/status", s.handleGithubAuthStatus)
+	mux.HandleFunc("POST /api/v1/github/auth/manual", s.handleGithubAuthManual)
+	mux.HandleFunc("DELETE /api/v1/github/auth/token", s.handleGithubAuthDelete)
 	mux.HandleFunc("GET /api/v1/github/community", func(w http.ResponseWriter, _ *http.Request) {
 		httpx.OK(w, nil)
 	})
@@ -43,6 +49,15 @@ func (s *Service) registerCompatRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /api/v1/system/usage/statistic", func(w http.ResponseWriter, _ *http.Request) {
 		httpx.OK(w, map[string]any{})
+	})
+	mux.HandleFunc("GET /api/v1/system/database/backups", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, []any{})
+	})
+	mux.HandleFunc("POST /api/v1/llm/manage", s.handleUnsupportedManageAction("providers"))
+	mux.HandleFunc("POST /api/v1/notification/manage", s.handleUnsupportedManageAction(""))
+	mux.HandleFunc("POST /api/v1/storage/manage", s.handleUnsupportedManageAction(""))
+	mux.HandleFunc("GET /api/v1/plugin/agent_pets", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.OK(w, []any{})
 	})
 	mux.HandleFunc("GET /api/v1/system/modulelist", func(w http.ResponseWriter, _ *http.Request) {
 		httpx.OK(w, []any{})
@@ -99,15 +114,9 @@ func (s *Service) registerCompatRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/media/mapping", func(w http.ResponseWriter, _ *http.Request) {
 		httpx.OK(w, []any{})
 	})
-	mux.HandleFunc("GET /api/v1/mediaserver/library", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, []any{})
-	})
-	mux.HandleFunc("GET /api/v1/mediaserver/latest", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, []any{})
-	})
-	mux.HandleFunc("GET /api/v1/mediaserver/playing", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, []any{})
-	})
+	mux.HandleFunc("GET /api/v1/mediaserver/library", s.handleMediaServerLibrary)
+	mux.HandleFunc("GET /api/v1/mediaserver/latest", s.handleMediaServerLatest)
+	mux.HandleFunc("GET /api/v1/mediaserver/playing", s.handleMediaServerPlaying)
 	mux.HandleFunc("GET /api/v1/mediaserver/episodes", func(w http.ResponseWriter, _ *http.Request) {
 		httpx.OK(w, map[string]any{})
 	})
@@ -341,4 +350,207 @@ func parseCategoryYAMLToClassification(raw string) []map[string]any {
 		}
 	}
 	return out
+}
+
+func maskSecretToken(tok string) string {
+	tok = strings.TrimSpace(tok)
+	if len(tok) <= 8 {
+		return "****"
+	}
+	return tok[:4] + "****" + tok[len(tok)-4:]
+}
+
+func (s *Service) buildGithubAuthStatus(r *http.Request) map[string]any {
+	tok, ok, _ := s.store.GetSetting(r.Context(), "GITHUB_TOKEN")
+	tok = strings.TrimSpace(tok)
+	if !ok || tok == "" {
+		return map[string]any{
+			"configured":            false,
+			"valid":                 nil,
+			"source":                nil,
+			"login":                 nil,
+			"masked_token":          nil,
+			"expires_at":            nil,
+			"needs_reauthorization": false,
+		}
+	}
+	return map[string]any{
+		"configured":            true,
+		"valid":                 nil,
+		"source":                "manual",
+		"login":                 nil,
+		"masked_token":          maskSecretToken(tok),
+		"expires_at":            nil,
+		"needs_reauthorization": false,
+	}
+}
+
+func (s *Service) handleGithubAuthStatus(w http.ResponseWriter, r *http.Request) {
+	httpx.OK(w, s.buildGithubAuthStatus(r))
+}
+
+func (s *Service) handleGithubAuthManual(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, "无效的 GitHub Token 请求")
+		return
+	}
+	tok := strings.TrimSpace(body.Token)
+	if tok == "" {
+		httpx.Fail(w, http.StatusBadRequest, "GitHub Token 不能为空")
+		return
+	}
+	if err := s.store.SetSetting(r.Context(), "GITHUB_TOKEN", tok); err != nil {
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httpx.OK(w, s.buildGithubAuthStatus(r))
+}
+
+func (s *Service) handleGithubAuthDelete(w http.ResponseWriter, r *http.Request) {
+	if err := s.store.SetSetting(r.Context(), "GITHUB_TOKEN", ""); err != nil {
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httpx.OK(w, map[string]any{"cleared": true})
+}
+
+func isSensitiveSettingKey(key string) bool {
+	u := strings.ToUpper(strings.TrimSpace(key))
+	for _, kw := range []string{"PASSWORD", "SECRET", "TOKEN", "API_KEY", "APIKEY", "COOKIE", "CREDENTIAL"} {
+		if strings.Contains(u, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+func redactNestedSecrets(v any) (any, bool) {
+	switch cur := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(cur))
+		redacted := false
+		for k, val := range cur {
+			if isSensitiveSettingKey(k) {
+				out[k] = "******"
+				redacted = true
+				continue
+			}
+			cleanVal, childRedacted := redactNestedSecrets(val)
+			out[k] = cleanVal
+			if childRedacted {
+				redacted = true
+			}
+		}
+		return out, redacted
+	case []any:
+		out := make([]any, len(cur))
+		redacted := false
+		for i, elem := range cur {
+			cleanElem, childRedacted := redactNestedSecrets(elem)
+			out[i] = cleanElem
+			if childRedacted {
+				redacted = true
+			}
+		}
+		return out, redacted
+	default:
+		return v, false
+	}
+}
+
+func (s *Service) handleUnsupportedManageAction(listField string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Action string `json:"action"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		act := strings.ToLower(strings.TrimSpace(body.Action))
+		if act == "" || act == "list" || act == "status" || act == "get" {
+			if listField != "" {
+				httpx.OK(w, map[string]any{listField: []any{}, "items": []any{}})
+				return
+			}
+			httpx.OK(w, map[string]any{})
+			return
+		}
+		httpx.Fail(w, http.StatusNotImplemented, "当前操作在 YOMUSE 轻量模式暂不支持")
+	}
+}
+
+func (s *Service) handleQuerySystemSettings(w http.ResponseWriter, r *http.Request) {
+	key := strings.TrimSpace(r.URL.Query().Get("setting_key"))
+	items := make([]map[string]any, 0, 1)
+	if key != "" {
+		raw, ok, err := s.store.GetSetting(r.Context(), key)
+		if err == nil && ok {
+			sensitive := isSensitiveSettingKey(key)
+			item := map[string]any{
+				"setting_key": key,
+				"group":       "system",
+				"label":       key,
+				"has_value":   strings.TrimSpace(raw) != "",
+				"redacted":    sensitive,
+				"source":      "store",
+				"value_type":  "string",
+				"definition": map[string]any{
+					"declared_type":     "string",
+					"nullable":          true,
+					"persistence":       "db",
+					"sensitive":         sensitive,
+					"update_operations": []string{"set"},
+					"value_shape":       "scalar",
+				},
+			}
+			if !sensitive {
+				var decoded any
+				if json.Unmarshal([]byte(raw), &decoded) == nil {
+					cleanVal, nestedRedacted := redactNestedSecrets(decoded)
+					item["value"] = cleanVal
+					if nestedRedacted {
+						item["redacted"] = true
+					}
+				} else {
+					item["value"] = decodeEnvValue(key, raw)
+				}
+			}
+			items = append(items, item)
+		}
+	}
+	httpx.OK(w, map[string]any{
+		"include_values": true,
+		"matched_count":  len(items),
+		"settings":       items,
+		"show_secrets":   false,
+	})
+}
+
+func (s *Service) handleGetNotificationChannels(w http.ResponseWriter, r *http.Request) {
+	raw, ok, _ := s.store.GetSetting(r.Context(), "ChannelSettings")
+	out := map[string]any{
+		"connections":              []any{},
+		"notifications":            []any{},
+		"interactions":             []any{},
+		"orders":                   map[string]any{"notification": []any{}, "interaction": []any{}},
+		"can_edit_provider_config": false,
+		"can_delete_connections":   false,
+	}
+	if ok && strings.TrimSpace(raw) != "" {
+		var parsed map[string]any
+		if json.Unmarshal([]byte(raw), &parsed) == nil && parsed != nil {
+			for k, v := range parsed {
+				if v != nil {
+					out[k] = v
+				}
+			}
+			for _, listKey := range []string{"connections", "notifications", "interactions"} {
+				if out[listKey] == nil {
+					out[listKey] = []any{}
+				}
+			}
+		}
+	}
+	httpx.OK(w, out)
 }

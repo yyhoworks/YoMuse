@@ -170,9 +170,15 @@ func (s *Service) fetchDoubanDetail(ctx context.Context, id, mediaType string) (
 			}
 		}
 		directors := make([]map[string]any, 0, len(d.Directors))
-		for _, dr := range d.Directors {
+		for i, dr := range d.Directors {
 			if strings.TrimSpace(dr.Name) != "" {
-				directors = append(directors, map[string]any{"name": dr.Name})
+				directors = append(directors, map[string]any{
+					"id":    i + 1,
+					"name":  dr.Name,
+					"job":   "导演",
+					"roles": []string{"导演"},
+					"url":   "",
+				})
 			}
 		}
 		genres := make([]map[string]any, 0, len(d.Genres))
@@ -209,6 +215,10 @@ func (s *Service) fetchDoubanDetail(ctx context.Context, id, mediaType string) (
 			"release_date":         releaseDate,
 			"names":                d.AKA,
 			"number_of_episodes":   d.EpisodesCount,
+			"runtime":              0,
+			"episode_run_time":     []int{},
+			"spoken_languages":     []map[string]any{},
+			"production_companies": []map[string]any{},
 		}
 		if label == "电视剧" {
 			epCount := d.EpisodesCount
@@ -285,12 +295,20 @@ func (s *Service) fetchBangumiDetail(ctx context.Context, id string) (map[string
 		"year":               year,
 		"type":               "电视剧",
 		"overview":           b.Summary,
-		"poster_path":        poster,
-		"backdrop_path":      poster,
-		"vote_average":       b.Rating.Score,
-		"release_date":       b.Date,
-		"number_of_episodes": b.Eps,
-		"number_of_seasons":  1,
+		"poster_path":          poster,
+		"backdrop_path":        poster,
+		"vote_average":         b.Rating.Score,
+		"release_date":         b.Date,
+		"number_of_episodes":   b.Eps,
+		"number_of_seasons":    1,
+		"runtime":              0,
+		"episode_run_time":     []int{},
+		"genres":               []map[string]any{},
+		"actors":               []map[string]any{},
+		"directors":            []map[string]any{},
+		"production_countries": []map[string]any{},
+		"spoken_languages":     []map[string]any{},
+		"production_companies": []map[string]any{},
 		"seasons": []map[string]any{
 			{"season_number": 1, "name": "第 1 季", "episode_count": max(b.Eps, 1), "poster_path": poster, "air_date": b.Date},
 		},

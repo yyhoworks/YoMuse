@@ -6,6 +6,10 @@ import "runtime"
 
 func readDiskUsage(_ string) (uint64, uint64) { return 0, 0 }
 
+func readStorageSummary(_ []string, _ string) StorageSummary {
+	return StorageSummary{Volumes: []StorageVolume{}}
+}
+
 func readHostMemory() (total, used, cached, available uint64, usage float64) {
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)

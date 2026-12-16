@@ -12,6 +12,8 @@ import noImage from '@images/no-image.jpeg'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
+const props = withDefaults(defineProps<{ lockHeight?: boolean }>(), { lockHeight: false })
+
 const { t } = useI18n()
 const router = useRouter()
 const globalSettingsStore = useGlobalSettingsStore()
@@ -123,6 +125,12 @@ function selectSource(source: RecommendViewSource) {
   selectedSourcePath.value = source.apipath
   localStorage.setItem(RECOMMEND_SOURCE_STORAGE_KEY, source.apipath)
   void loadMedia(source.apipath)
+}
+
+/** 判断当前条目是否只有竖版海报而无独立横版剧照（如豆瓣片单）。 */
+function isPosterOnly(item?: MediaInfo | null) {
+  if (!item) return false
+  return !item.backdrop_path || item.backdrop_path === item.poster_path
 }
 
 /** 返回经过全局图片缓存与代理设置处理的背景图地址。 */
@@ -268,7 +276,12 @@ const nativeSourceMenu = computed<NativeStandaloneMenuBinding>(() => ({
   <VCard
     :data-glass-optical-mode="hasMedia ? 'excluded' : undefined"
     class="dashboard-recommend dashboard-grid-adaptive-size dashboard-grid-fill dashboard-grid-no-drag"
-    :class="{ 'is-loading': loading, 'dashboard-recommend--has-media': hasMedia }"
+    :class="{
+      'is-loading': loading,
+      'dashboard-recommend--has-media': hasMedia,
+      'dashboard-recommend--locked': props.lockHeight,
+      'dashboard-recommend--poster-only': isPosterOnly(activeMedia),
+    }"
     @mouseenter="isHovered = true"
     @mouseleave="isHovered = false"
     @focusin="isFocusWithin = true"
@@ -287,10 +300,19 @@ const nativeSourceMenu = computed<NativeStandaloneMenuBinding>(() => ({
             :src="getBackdropUrl(item)"
             :alt="item.title"
             class="dashboard-recommend-image"
+            :class="{ 'dashboard-recommend-image--ambient': isPosterOnly(item) }"
             cover
             eager
             @click="goToMediaDetail"
           />
+          <div
+            v-if="isPosterOnly(item)"
+            class="dashboard-recommend-poster-stage"
+            aria-hidden="true"
+            @click="goToMediaDetail"
+          >
+            <img :src="getBackdropUrl(item)" alt="" class="dashboard-recommend-poster-img" />
+          </div>
         </VWindowItem>
       </VWindow>
 
@@ -424,6 +446,12 @@ const nativeSourceMenu = computed<NativeStandaloneMenuBinding>(() => ({
   isolation: isolate;
 }
 
+.dashboard-recommend--locked {
+  aspect-ratio: auto;
+  block-size: 100%;
+  min-block-size: 360px;
+}
+
 .dashboard-recommend--has-media {
   background: rgb(8, 18, 28);
   color: var(--mp-on-media);
@@ -444,6 +472,53 @@ const nativeSourceMenu = computed<NativeStandaloneMenuBinding>(() => ({
 
 .dashboard-recommend-image {
   cursor: pointer;
+}
+
+.dashboard-recommend-image--ambient {
+  filter: blur(14px) saturate(1.4) brightness(0.54);
+  transform: scale(1.1);
+}
+
+.dashboard-recommend-poster-stage {
+  position: absolute;
+  z-index: 2;
+  inset-block: 44px 52px;
+  inset-inline-end: 2rem;
+  aspect-ratio: 2 / 3;
+  border: 1px solid var(--ym-border-strong);
+  border-radius: 12px;
+  background: var(--ym-surface-2);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.56);
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.dashboard-recommend--poster-only .dashboard-recommend-content {
+  inset-block-end: 7.4rem;
+  max-inline-size: calc(100% - 255px);
+}
+
+.dashboard-recommend--poster-only .dashboard-recommend-detail {
+  inset-inline-start: 1.9rem;
+  inset-inline-end: auto;
+  inset-block-end: 4.1rem;
+}
+
+@media (max-width: 640px) {
+  .dashboard-recommend-poster-stage {
+    display: none;
+  }
+
+  .dashboard-recommend--poster-only .dashboard-recommend-content {
+    max-inline-size: 100%;
+  }
+}
+
+.dashboard-recommend-poster-img {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
 }
 
 .dashboard-recommend-image :deep(.v-img__img) {

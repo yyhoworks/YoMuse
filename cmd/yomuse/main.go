@@ -30,13 +30,39 @@ import (
 	"github.com/yyhoworks/YoMuse/internal/transfer"
 )
 
-var Version = "v0.2.2"
+var Version = "v0.2.3"
 
 func envOr(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
 	}
 	return fallback
+}
+
+type statusCaptureWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusCaptureWriter) WriteHeader(code int) {
+	w.status = code
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusCaptureWriter) Flush() {
+	if fl, ok := w.ResponseWriter.(http.Flusher); ok {
+		fl.Flush()
+	}
+}
+
+func logErrorResponses(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sw := &statusCaptureWriter{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(sw, r)
+		if sw.status >= 400 && sw.status != http.StatusUnauthorized {
+			log.Printf("http %d %s %s", sw.status, r.Method, r.URL.Path)
+		}
+	})
 }
 
 func spaHandler(distDir string) http.Handler {
@@ -50,16 +76,26 @@ func spaHandler(distDir string) http.Handler {
 		}
 		clean := filepath.Clean(strings.TrimPrefix(r.URL.Path, "/"))
 		if clean == "." || clean == "" || strings.HasPrefix(clean, "..") {
+			w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 			http.ServeFile(w, r, indexPath)
 			return
 		}
 		target := filepath.Join(absDist, clean)
 		if rel, err := filepath.Rel(absDist, target); err == nil && !strings.HasPrefix(rel, "..") {
 			if info, err := os.Stat(target); err == nil && !info.IsDir() {
+				switch filepath.Base(clean) {
+				case "index.html", "service-worker.js", "manifest.webmanifest":
+					w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+				default:
+					if strings.HasPrefix(filepath.ToSlash(clean), "assets/") {
+						w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+					}
+				}
 				fs.ServeHTTP(w, r)
 				return
 			}
 		}
+		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 		http.ServeFile(w, r, indexPath)
 	})
 }
@@ -160,27 +196,27 @@ func main() {
 
 	// Register built-in scheduled jobs replacing MP3 plugins & cron services.
 	sysSvc.RegisterJob(system.JobSpec{
-		ID: "rss_poll", Name: "直连 RSS 订阅轮询与自动推种", Provider: "YoMuse", Interval: 15 * time.Minute,
+		ID: "rss_poll", Name: "直连 RSS 订阅轮询与自动推种", Provider: "YOMUSE", Interval: 15 * time.Minute,
 		Run: func(c context.Context) error { _, err := subSvc.RunRSSMatchCycle(c); return err },
 	})
 	sysSvc.RegisterJob(system.JobSpec{
-		ID: "auto_transfer", Name: "下载完成自动整理与 Emby 刷新", Provider: "YoMuse", Interval: 2 * time.Minute,
+		ID: "auto_transfer", Name: "下载完成自动整理与 Emby 刷新", Provider: "YOMUSE", Interval: 2 * time.Minute,
 		Run: func(c context.Context) error { _, err := trSvc.AutoTransferCompleted(c); return err },
 	})
 	sysSvc.RegisterJob(system.JobSpec{
-		ID: "linked_delete_queue", Name: "延迟回收站联动删除巡检", Provider: "YoMuse", Interval: 1 * time.Minute,
+		ID: "linked_delete_queue", Name: "延迟回收站联动删除巡检", Provider: "YOMUSE", Interval: 1 * time.Minute,
 		Run: func(c context.Context) error { _, err := cloudSvc.ProcessDueLinkedDeletes(c); return err },
 	})
 	sysSvc.RegisterJob(system.JobSpec{
-		ID: "subscribe_guards", Name: "追剧订阅巡检与换源保护", Provider: "YoMuse", Interval: 30 * time.Minute,
+		ID: "subscribe_guards", Name: "追剧订阅巡检与换源保护", Provider: "YOMUSE", Interval: 30 * time.Minute,
 		Run: subSvc.RunGuardCycle,
 	})
 	sysSvc.RegisterJob(system.JobSpec{
-		ID: "site_signin", Name: "标准 NexusPHP 自动签到", Provider: "YoMuse", Interval: 12 * time.Hour,
+		ID: "site_signin", Name: "标准 NexusPHP 自动签到", Provider: "YOMUSE", Interval: 12 * time.Hour,
 		Run: func(c context.Context) error { _, err := siteSvc.AutoSignIn(c); return err },
 	})
 	sysSvc.RegisterJob(system.JobSpec{
-		ID: "remote_identifiers", Name: "远程识别词同步", Provider: "YoMuse", Interval: 24 * time.Hour,
+		ID: "remote_identifiers", Name: "远程识别词同步", Provider: "YOMUSE", Interval: 24 * time.Hour,
 		Run: sysSvc.SyncRemoteIdentifiers,
 	})
 	sysSvc.StartScheduler(ctx)
@@ -218,7 +254,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           authSvc.Middleware(mux),
+		Handler:           logErrorResponses(authSvc.Middleware(mux)),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       5 * time.Minute,
 	}

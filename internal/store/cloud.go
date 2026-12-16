@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/yyhoworks/YoMuse/pkg/cloud"
 	"github.com/yyhoworks/YoMuse/pkg/strm"
@@ -114,18 +115,36 @@ func (s *Store) Account(id string) (cloud.Account, error) {
 }
 
 // SaveAccount implements cloud.AccountStore and persists encrypted credentials.
-// When a.Secrets is empty for an existing account, existing encrypted credentials are preserved
-// so metadata-only edits from the UI never wipe stored tokens/cookies.
+// When updating an existing account:
+//   - empty a.Secrets preserves existing encrypted credentials;
+//   - non-empty a.Secrets merges supplied non-empty keys into existing decrypted secrets
+//     so single-field updates (e.g. Ali refresh_token) never wipe sibling fields like client_id/client_secret.
 func (s *Store) SaveAccount(a cloud.Account) error {
 	var enc string
 	var err error
+	var existingEnc string
+	_ = s.db.QueryRow(`SELECT credentials_enc FROM cloud_accounts WHERE id = ?`, a.ID).Scan(&existingEnc)
+
 	if len(a.Secrets) > 0 {
-		enc, err = s.sealSecrets(a.Secrets)
+		merged := map[string]string{}
+		if existingEnc != "" {
+			if prev, oerr := s.openSecrets(existingEnc); oerr == nil {
+				for k, v := range prev {
+					merged[k] = v
+				}
+			}
+		}
+		for k, v := range a.Secrets {
+			if strings.TrimSpace(v) != "" {
+				merged[k] = v
+			}
+		}
+		enc, err = s.sealSecrets(merged)
 		if err != nil {
 			return err
 		}
 	} else {
-		_ = s.db.QueryRow(`SELECT credentials_enc FROM cloud_accounts WHERE id = ?`, a.ID).Scan(&enc)
+		enc = existingEnc
 	}
 	mode := "302"
 	if a.AllowProxy {
@@ -274,6 +293,12 @@ func (s *Store) UpdateStrmRuleLastRun(ctx context.Context, ruleID string, ts int
 	return err
 }
 
+// DeleteStrmRule deletes a STRM rule configuration without touching generated local or cloud files.
+func (s *Store) DeleteStrmRule(ctx context.Context, id string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM strm_rules WHERE id = ?`, id)
+	return err
+}
+
 // DeleteCloudMedia removes an indexed cloud_media entry (e.g. after linked delete) so repair won't recreate it.
 func (s *Store) DeleteCloudMedia(ctx context.Context, mediaID string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM cloud_media WHERE id = ?`, mediaID)
@@ -368,6 +393,25 @@ func (s *Store) CountCloudMedia(ctx context.Context) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM cloud_media`).Scan(&n)
 	return n, err
+}
+
+// CountCloudMediaByRule returns per-rule indexed STRM counts for UI display.
+func (s *Store) CountCloudMediaByRule(ctx context.Context) (map[string]int, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT rule_id, COUNT(*) FROM cloud_media GROUP BY rule_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var rid string
+		var cnt int
+		if err := rows.Scan(&rid, &cnt); err != nil {
+			return nil, err
+		}
+		out[rid] = cnt
+	}
+	return out, rows.Err()
 }
 
 // StrmJobRecord captures persisted STRM job status.

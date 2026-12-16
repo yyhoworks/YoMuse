@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"path"
 	"strings"
 	"time"
 
@@ -74,6 +75,17 @@ func resolveImageProxyURL(proxyHost string) *url.URL {
 
 // handleImageProxy serves GET /api/v1/system/img/{cache}?imgurl=... and /api/v1/system/cache/image?url=...
 // with host allowlist and SSRF protection.
+// isAllowedEmbyImagePath permits only Emby/Jellyfin item image paths to prevent
+// using the image proxy to make authenticated requests to arbitrary Emby APIs.
+func isAllowedEmbyImagePath(rawPath string) bool {
+	cleaned := path.Clean("/" + strings.TrimSpace(rawPath))
+	lower := strings.ToLower(cleaned)
+	lower = strings.TrimPrefix(lower, "/emby")
+	parts := strings.Split(strings.TrimPrefix(lower, "/"), "/")
+	// Expected: Items/<itemID>/Images/<imageType>[/<index>]
+	return len(parts) >= 4 && parts[0] == "items" && parts[1] != "" && parts[2] == "images" && parts[3] != ""
+}
+
 func (s *Service) handleImageProxy(w http.ResponseWriter, r *http.Request) {
 	rawURL := strings.TrimSpace(r.URL.Query().Get("imgurl"))
 	if rawURL == "" {
@@ -101,32 +113,34 @@ func (s *Service) handleImageProxy(w http.ResponseWriter, r *http.Request) {
 
 	embyHost, _, _ := s.store.GetSetting(r.Context(), "EMBY_HOST")
 	host := u.Hostname()
-	if !isAllowedImageHost(host, embyHost, tmdbDomain) {
+	matchedMediaServer, isConfiguredEmby := s.matchConfiguredMediaServerByURL(r.Context(), u)
+	if isConfiguredEmby {
+		if !isAllowedEmbyImagePath(u.Path) {
+			http.Error(w, "emby path not allowed", http.StatusForbidden)
+			return
+		}
+	} else if !isAllowedImageHost(host, "", tmdbDomain) {
 		http.Error(w, "image host not allowed", http.StatusForbidden)
 		return
 	}
 	// img9.doubanio.com serves EdgeOne JS challenges to non-browser TLS stacks;
 	// img1.doubanio.com mirrors identical Douban paths cleanly.
-	if strings.EqualFold(host, "img9.doubanio.com") {
+	if !isConfiguredEmby && strings.EqualFold(host, "img9.doubanio.com") {
 		u.Host = "img1.doubanio.com"
 		host = "img1.doubanio.com"
 	}
 
-	isConfiguredEmby := false
-	if embyHost != "" {
-		if eu, perr := url.Parse(embyHost); perr == nil && strings.EqualFold(eu.Hostname(), host) {
-			isConfiguredEmby = true
-		}
-	}
-
+	initialOrigin := normalizedOrigin(u)
 	proxyHost, _, _ := s.store.GetSetting(r.Context(), "PROXY_HOST")
 	configuredProxy := resolveImageProxyURL(proxyHost)
 	proxyFunc := http.ProxyFromEnvironment
 	usingProxy := false
-	if configuredProxy != nil && !isConfiguredEmby {
+	if isConfiguredEmby {
+		proxyFunc = nil
+	} else if configuredProxy != nil {
 		proxyFunc = http.ProxyURL(configuredProxy)
 		usingProxy = true
-	} else if !isConfiguredEmby {
+	} else {
 		if envProxy, perr := http.ProxyFromEnvironment(&http.Request{URL: u}); perr == nil && envProxy != nil {
 			usingProxy = true
 		}
@@ -159,12 +173,26 @@ func (s *Service) handleImageProxy(w http.ResponseWriter, r *http.Request) {
 		Timeout:   15 * time.Second,
 		Transport: transport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 4 || !isAllowedImageHost(req.URL.Hostname(), embyHost, tmdbDomain) {
+			if len(via) >= 4 {
+				return http.ErrUseLastResponse
+			}
+			if isConfiguredEmby {
+				// Credentialed media-server image fetches must never follow cross-origin
+				// or non-image redirects, preventing X-Emby-Token disclosure and SSRF pivot.
+				if normalizedOrigin(req.URL) != initialOrigin || !isAllowedEmbyImagePath(req.URL.Path) {
+					req.Header.Del("X-Emby-Token")
+					return http.ErrUseLastResponse
+				}
+				return nil
+			}
+			req.Header.Del("X-Emby-Token")
+			if !isAllowedImageHost(req.URL.Hostname(), "", tmdbDomain) {
 				return http.ErrUseLastResponse
 			}
 			return nil
 		},
 	}
+	_ = embyHost
 
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, u.String(), nil)
 	if err != nil {
@@ -177,6 +205,9 @@ func (s *Service) handleImageProxy(w http.ResponseWriter, r *http.Request) {
 		req.Header.Set("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
 	} else {
 		req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36")
+	}
+	if isConfiguredEmby && matchedMediaServer.APIKey != "" {
+		req.Header.Set("X-Emby-Token", matchedMediaServer.APIKey)
 	}
 
 	resp, err := client.Do(req)

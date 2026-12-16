@@ -1,5 +1,5 @@
 <script setup lang="ts">
-defineProps<{
+const props = defineProps<{
   totalStrmCount: number
   cacheHits: number
   cacheMisses: number
@@ -7,38 +7,67 @@ defineProps<{
   totalChannels: number
   pendingDeletes: number
 }>()
+
+const emit = defineEmits<{
+  'open-accounts': []
+  'open-ops': []
+}>()
+
+const hitRateText = computed(() => {
+  const sum = props.cacheHits + props.cacheMisses
+  if (sum <= 0) return '0 / 0'
+  return `${((props.cacheHits / sum) * 100).toFixed(1)}%`
+})
 </script>
 
 <template>
   <div class="ym-strm-kpis">
     <div class="ym-strm-kpi">
-      <div class="ym-strm-kpi__label">
-        <span>STRM 索引总计</span>
-        <span class="ym-dot" style="background: var(--ym-col-3)" />
+      <div>
+        <div class="ym-strm-kpi__label">
+          <span class="ym-dot ym-dot--c3" />
+          <span>STRM 索引</span>
+        </div>
+        <div class="ym-strm-kpi__val tabular-nums">{{ totalStrmCount.toLocaleString() }}</div>
       </div>
-      <div class="ym-strm-kpi__val tabular-nums">{{ totalStrmCount }}</div>
     </div>
+
     <div class="ym-strm-kpi">
-      <div class="ym-strm-kpi__label">
-        <span>302 缓存命中</span>
-        <span class="ym-dot" style="background: var(--ym-col-4)" />
+      <div>
+        <div class="ym-strm-kpi__label">
+          <span class="ym-dot ym-dot--c4" />
+          <span>302 命中</span>
+        </div>
+        <div class="ym-strm-kpi__val tabular-nums">{{ hitRateText }}</div>
       </div>
-      <div class="ym-strm-kpi__val tabular-nums">{{ cacheHits }} / {{ cacheHits + cacheMisses }}</div>
+      <span class="ym-strm-kpi__sub mono tabular-nums">{{ cacheHits }} / {{ cacheHits + cacheMisses }}</span>
     </div>
-    <div class="ym-strm-kpi">
-      <div class="ym-strm-kpi__label">
-        <span>接入网盘通道</span>
-        <span class="ym-dot" style="background: var(--ym-col-2)" />
+
+    <button type="button" class="ym-strm-kpi ym-strm-kpi--click" @click="emit('open-accounts')">
+      <div>
+        <div class="ym-strm-kpi__label">
+          <span class="ym-dot ym-dot--c2" />
+          <span>在线网盘</span>
+        </div>
+        <div class="ym-strm-kpi__val tabular-nums">{{ readyChannels }} / {{ totalChannels }}</div>
       </div>
-      <div class="ym-strm-kpi__val tabular-nums">{{ readyChannels }} / {{ totalChannels }}</div>
-    </div>
-    <div class="ym-strm-kpi">
-      <div class="ym-strm-kpi__label">
-        <span>待执行联动删除</span>
-        <span class="ym-dot" style="background: var(--ym-col-1)" />
+      <span class="ym-strm-kpi__badge" :class="readyChannels > 0 ? 'ym-strm-kpi__badge--ok' : ''">
+        {{ readyChannels > 0 ? '就绪' : '待配置' }}
+      </span>
+    </button>
+
+    <button type="button" class="ym-strm-kpi ym-strm-kpi--click" @click="emit('open-ops')">
+      <div>
+        <div class="ym-strm-kpi__label">
+          <span class="ym-dot ym-dot--c1" />
+          <span>待删队列</span>
+        </div>
+        <div class="ym-strm-kpi__val tabular-nums">{{ pendingDeletes }}</div>
       </div>
-      <div class="ym-strm-kpi__val tabular-nums">{{ pendingDeletes }}</div>
-    </div>
+      <span class="ym-strm-kpi__badge" :class="pendingDeletes > 0 ? 'ym-strm-kpi__badge--warn' : ''">
+        {{ pendingDeletes > 0 ? '可撤销' : '空闲' }}
+      </span>
+    </button>
   </div>
 </template>
 
@@ -50,32 +79,84 @@ defineProps<{
 }
 
 .ym-strm-kpi {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
   padding: 14px 16px;
   border: 1px solid var(--ym-border);
   border-radius: var(--ym-radius-card, 14px);
   background: var(--ym-surface);
+  min-inline-size: 0;
+
+  &--click {
+    inline-size: 100%;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+    transition: border-color 140ms ease;
+
+    &:hover,
+    &:focus-visible {
+      border-color: var(--ym-border-strong);
+      outline: none;
+    }
+  }
 }
 
 .ym-strm-kpi__label {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 6px;
   color: var(--ym-ink-muted);
   font-size: 12px;
 }
 
 .ym-strm-kpi__val {
-  margin-block-start: 6px;
+  margin-block-start: 4px;
   color: var(--ym-ink);
   font-size: 22px;
   font-weight: 760;
   letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.ym-strm-kpi__sub {
+  color: var(--ym-ink-muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.ym-strm-kpi__badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ym-surface-2);
+  color: var(--ym-ink-muted);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+
+  &--ok {
+    background: color-mix(in srgb, var(--ym-success) 14%, transparent);
+    color: var(--ym-success);
+  }
+
+  &--warn {
+    background: color-mix(in srgb, var(--ym-warning) 14%, transparent);
+    color: var(--ym-warning);
+  }
 }
 
 .ym-dot {
   inline-size: 7px;
   block-size: 7px;
   border-radius: 999px;
+  flex-shrink: 0;
+
+  &--c1 { background: var(--ym-col-1, var(--ym-ink)); }
+  &--c2 { background: var(--ym-col-2, var(--ym-ink-muted)); }
+  &--c3 { background: var(--ym-col-3, var(--ym-success)); }
+  &--c4 { background: var(--ym-col-4, var(--ym-primary)); }
 }
 
 @media (max-width: 960px) {

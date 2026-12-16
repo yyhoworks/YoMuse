@@ -31,7 +31,7 @@ describe('service status page', () => {
     await nextTick()
     await Promise.resolve()
 
-    expect(screen.getByRole('heading', { name: 'YoMuse 正在启动' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'YOMUSE 正在启动' })).toBeInTheDocument()
     expect(screen.getByText('正在等待后端服务就绪，这不会影响你的账号和已有数据。')).toBeInTheDocument()
     expect(mocks.router.replace).not.toHaveBeenCalled()
 

@@ -2,7 +2,7 @@ import DashboardRecentImports from '@/views/dashboard/DashboardRecentImports.vue
 import noImage from '@images/no-image.jpeg'
 import { renderWithProviders } from '@tests/support/render'
 import { fireEvent, screen, waitFor } from '@testing-library/vue'
-import { defineComponent, h, ref } from 'vue'
+import { defineComponent, h, ref, type Component } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -48,7 +48,7 @@ const KeepAliveHarness = defineComponent({
   `,
 })
 
-function renderRecentImports(component = DashboardRecentImports) {
+function renderRecentImports(component: Component = DashboardRecentImports) {
   return renderWithProviders(component, {
     global: { stubs: { VImg: ImageStub } },
   })
@@ -60,7 +60,7 @@ describe('dashboard recent imports', () => {
     mocks.formatDateDifference.mockClear()
   })
 
-  it('loads ten successful records once on an ordinary mount', async () => {
+  it('loads successful records once on an ordinary mount', async () => {
     mocks.apiGet.mockResolvedValue({
       data: {
         list: [{ id: 1, title: '异步入库记录' }],
@@ -70,14 +70,14 @@ describe('dashboard recent imports', () => {
     const { container } = await renderRecentImports()
 
     const renderedItem = await screen.findByText('异步入库记录')
-    expect(container.querySelector('[data-layout-size-source]')).toContainElement(renderedItem)
+    expect(container.querySelector('.ym-poster-grid')).toContainElement(renderedItem)
     expect(mocks.apiGet).toHaveBeenCalledOnce()
     expect(mocks.apiGet).toHaveBeenCalledWith('history/transfer', {
       params: { page: 1, count: 10, status: true },
     })
   })
 
-  it('limits rendering to ten records when the response contains more items', async () => {
+  it('limits rendering to six poster cards when the response contains more items', async () => {
     mocks.apiGet.mockResolvedValue({
       data: {
         list: Array.from({ length: 11 }, (_, index) => ({ id: index + 1, title: `整理记录 ${index + 1}` })),
@@ -86,9 +86,9 @@ describe('dashboard recent imports', () => {
 
     const { container } = await renderRecentImports()
 
-    await screen.findByText('整理记录 10')
-    expect(container.querySelectorAll('.recent-import-item')).toHaveLength(10)
-    expect(screen.queryByText('整理记录 11')).not.toBeInTheDocument()
+    await screen.findByText('整理记录 6')
+    expect(container.querySelectorAll('.ym-poster-card')).toHaveLength(6)
+    expect(screen.queryByText('整理记录 7')).not.toBeInTheDocument()
   })
 
   it.each([
@@ -101,7 +101,7 @@ describe('dashboard recent imports', () => {
 
     await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledOnce())
     expect(screen.getByText('暂无近期整理记录')).toBeInTheDocument()
-    expect(container.querySelector('[data-layout-size-source]')).not.toBeInTheDocument()
+    expect(container.querySelector('.ym-poster-grid')).not.toBeInTheDocument()
   })
 
   it('uses the image proxy for posters and the local fallback when no poster exists', async () => {
@@ -119,7 +119,7 @@ describe('dashboard recent imports', () => {
 
     expect(await screen.findByRole('img', { name: '远端海报' })).toHaveAttribute(
       'src',
-      `${import.meta.env.VITE_API_BASE_URL}system/img/0?imgurl=${encodeURIComponent(remotePoster)}&maxWidth=185&quality=80`,
+      `${import.meta.env.VITE_API_BASE_URL}system/img/0?imgurl=${encodeURIComponent(remotePoster)}&maxWidth=260&quality=82`,
     )
     expect(screen.getByRole('img', { name: '默认海报' })).toHaveAttribute('src', noImage)
   })
@@ -151,7 +151,7 @@ describe('dashboard recent imports', () => {
     expect(mocks.formatDateDifference).toHaveBeenCalledWith(transferDate)
   })
 
-  it('shows normalized audio specs for recent music imports', async () => {
+  it('filters out disabled music imports in YoMuse', async () => {
     mocks.apiGet.mockResolvedValue({
       data: {
         list: [
@@ -160,9 +160,6 @@ describe('dashboard recent imports', () => {
             title: '晴天',
             type: '音乐',
             audio_format: 'FLAC',
-            bit_depth: 24,
-            sample_rate: 96_000,
-            bitrate: 2_304_000,
           },
         ],
       },
@@ -170,7 +167,9 @@ describe('dashboard recent imports', () => {
 
     await renderRecentImports()
 
-    expect(await screen.findByText(/FLAC · 24-bit · 96 kHz · 2,304 kbps/)).toBeInTheDocument()
+    await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledOnce())
+    expect(screen.queryByText('晴天')).not.toBeInTheDocument()
+    expect(screen.getByText('暂无近期整理记录')).toBeInTheDocument()
   })
 
   it('keeps the empty state when the request fails', async () => {
@@ -181,7 +180,7 @@ describe('dashboard recent imports', () => {
 
     await waitFor(() => expect(consoleError).toHaveBeenCalledOnce())
     expect(screen.getByText('暂无近期整理记录')).toBeInTheDocument()
-    expect(container.querySelector('[data-layout-size-source]')).not.toBeInTheDocument()
+    expect(container.querySelector('.ym-poster-grid')).not.toBeInTheDocument()
   })
 
   it('loads once initially and refreshes once after KeepAlive reactivation', async () => {

@@ -197,6 +197,8 @@ watch([userPermissions, mediaSourceCatalog, moduleCatalog], () => undefined, { d
         >
           <SearchBar />
 
+          <div id="ym-topbar-page-actions" class="ym-topbar-page-actions" />
+
           <button
             v-if="!nativeChromeActive"
             type="button"

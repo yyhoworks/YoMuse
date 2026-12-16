@@ -2,6 +2,20 @@
 
 All notable changes to **YoMuse** are documented in this file.
 
+## [v0.2.3] - 2026-12-16
+
+### Added
+- **首页自适应约束布局与方案 3 去条化视觉升级**（`web/src/pages/dashboard.vue`、`web/src/views/dashboard/dashboardGridConfig.ts`、`AnalyticsStorage.vue`、`CloudStrmCard.vue`、`DashboardSubscribeProgress.vue`）：退役自由拉伸的 GridStack（同步卸载 `gridstack` 依赖），改为「预设切换 + 整行拖拽排序 + 同行卡片互换 + 18 项模块开关」居中弹窗配置（顶栏收口为纯图标按钮）；本地存储改用 84px SVG 大圆环 + 分盘胶囊、网盘与 302 改为双列纯排版配额瓷砖、追剧进度改为极简海报缩略图 + 集数与百分比徽章，彻底消除首屏进度条视觉疲劳。
+- **多卷存储自动聚合与多云配额缓存**（`internal/dashboard/storage.go`、`internal/dashboard/metrics_linux.go`、`internal/cloudstrm/service.go`）：解析 `/proc/mounts` 与已配置媒体目录，按底层块设备自动合并 Btrfs 同卷多子卷并过滤虚拟/去重 FUSE 挂载（保留 `fuse.mergerfs` 等实体存储），准确聚合多盘总容量与分盘占比；`/api/v1/strm/overview` 接入 10 分钟有界并发多云配额缓存，并支持账号变更失效与取消不毒化缓存。
+- **Emby 实时媒体统计、海报墙与正在播放实连**（`internal/system/emby.go`、`internal/system/imgproxy.go`）：接入 Emby/Jellyfin `/Items/Counts`、`/Users/{id}/Views`、`/Items/Latest`、`/Sessions` 实时数据；图片代理支持本地 Emby 完整源站匹配、严格图片路径白名单（仅放行 `Items/*/Images/*`）与跨域重定向防令牌泄漏保护。
+- **STRM 统一工作台与多目录定向生成**（`web/src/pages/strm.vue`、`StrmDirPickerDialog.vue`、`StrmDrawer.vue`、`StrmOpsTab.vue`、`StrmKpiStrip.vue`、`internal/cloudstrm/service.go`）：重构为 3 分段工作台（规则与同步 / 网盘与 302 / 维护与回收站），支持网盘多目录单任务原子定向生成与试运行预览、全居中弹窗编辑（零右侧抽屉）、并发开关串行防覆写及完整展示全部待执行延迟删除记录。
+- **系统设置与 GitHub Token 兼容接口补齐**（`internal/system/system.go`、`internal/system/compat.go`）：扩展 `GET/POST /api/v1/system/env` 覆盖 CookieCloud、重命名模板、订阅间隔等已迁入环境键并按类型解码；新增 `GET /api/v1/github/auth/status`、`POST /api/v1/github/auth/manual`、`DELETE /api/v1/github/auth/token` 脱敏管理接口，以及 `GET /api/v1/system/settings`（含嵌套敏感字段递归脱敏）、`GET /api/v1/notification/channels` 与 `GET /api/v1/system/ruletest` 查询参数适配。
+
+### Fixed
+- **全站品牌大写统一与侧边栏极简状态**：将前端文案、标题、PWA 清单与后端展示字段统一为全大写 `YOMUSE`；侧边栏底部压缩为单行呼吸灯状态（`EngineStatusCard.vue`）。
+- **SPA 静态入口防缓存与 4xx/5xx 诊断日志**（`cmd/yomuse/main.go`、`web/src/utils/federationLoader.ts`）：对 `index.html`、`service-worker.js`、`manifest.webmanifest` 下发 `Cache-Control: no-cache, no-store, must-revalidate`；短路已剪枝的 `plugin/remotes` 幽灵请求并新增异常响应日志中间件。
+- **Codex 发版前审查安全与健壮性修复**：移除 `GET /api/v1/system/runscheduler` 防止跨站触发任务；`SaveAccount` 更新网盘单字段凭据时改为解密合并保留同级密钥（同时修正 `quark_tv` 映射为 `refresh_token`）；修复目录选择器空值搜索崩溃、乱序请求竞态与跨账号选目录丢账号 ID 问题；Emby 失败改返 502 不再伪装空库、全禁用时不再隐式回退旧 `EMBY_HOST`；不支持的 `*/manage` 写/测操作显式返回 501；补齐主按钮 `--ym-primary-ink` 对比度、移除全局 `VSwitch` 的 `!important` 并完善键盘无障碍语义。
+
 ## [v0.2.2] - 2026-12-16
 
 ### Added

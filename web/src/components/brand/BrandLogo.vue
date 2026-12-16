@@ -39,7 +39,7 @@ const rendersWordmark = computed(() => props.showWordmark && props.layout !== 'i
     :class="[`ym-brand-logo--${layout}`, `ym-brand-logo--${variant}`]"
     :style="{ gap: effectiveGap }"
     :role="decorative ? undefined : 'img'"
-    :aria-label="decorative ? undefined : 'YoMuse'"
+    :aria-label="decorative ? undefined : 'YOMUSE'"
     :aria-hidden="decorative ? 'true' : undefined"
   >
     <!-- Swiss Columns App Icon (64x64 Grid) -->

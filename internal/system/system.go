@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -348,6 +349,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/system/setting/{key}", s.handleSetSetting)
 	mux.HandleFunc("GET /api/v1/system/name_test", s.handleNameTest)
 	mux.HandleFunc("POST /api/v1/system/rule_test", s.handleRuleTest)
+	mux.HandleFunc("GET /api/v1/system/ruletest", s.handleRuleTest)
 	mux.HandleFunc("GET /api/v1/system/scheduler", s.handleScheduler)
 	mux.HandleFunc("POST /api/v1/system/runscheduler", s.handleRunScheduler)
 	mux.HandleFunc("GET /api/v1/system/logging", s.handleLogging)
@@ -356,7 +358,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 
 func (s *Service) handleGlobal(w http.ResponseWriter, _ *http.Request) {
 	httpx.OK(w, map[string]any{
-		"APP_NAME":         "YoMuse",
+		"APP_NAME":         "YOMUSE",
 		"FRONTEND_VERSION": s.version,
 		"BACKEND_DEV":      true,
 		"RECOGNIZE_SOURCE": "themoviedb",
@@ -372,24 +374,73 @@ func (s *Service) handleGlobalUser(w http.ResponseWriter, r *http.Request) {
 	s.handleGlobal(w, r)
 }
 
+var (
+	envBoolKeys = map[string]bool{
+		"COOKIECLOUD_ENABLE_LOCAL": true,
+		"DOWNLOAD_SUBTITLE":        true,
+		"SCRAP_FOLLOW_TMDB":        true,
+		"LOCAL_EXISTS_SEARCH":      true,
+		"DOH_ENABLE":               true,
+		"SUBSCRIBE_SEARCH":         true,
+		"BIG_MEMORY_MODE":          true,
+		"DEBUG":                    true,
+	}
+	envIntKeys = map[string]bool{
+		"COOKIECLOUD_INTERVAL":        true,
+		"SUBSCRIBE_RSS_INTERVAL":      true,
+		"SUBSCRIBE_SEARCH_INTERVAL":   true,
+		"WALLPAPER_ROTATION_INTERVAL": true,
+		"LINKED_DELETE_DELAY_SECONDS": true,
+	}
+	readableEnvKeys = []string{
+		"APP_DOMAIN", "API_TOKEN", "WALLPAPER", "WALLPAPER_ROTATION_INTERVAL", "WALLPAPER_IMAGE_URL", "CUSTOMIZE_WALLPAPER_API_URL",
+		"RECOGNIZE_SOURCE", "SEARCH_SOURCE", "TMDB_API_DOMAIN", "TMDB_IMAGE_DOMAIN", "PROXY_HOST", "GITHUB_PROXY",
+		"STRM_BASE_URL", "QB_HOST", "EMBY_HOST", "PROWLARR_HOST",
+		"COOKIECLOUD_HOST", "COOKIECLOUD_KEY", "COOKIECLOUD_PASSWORD", "COOKIECLOUD_AUTH_HEADER",
+		"COOKIECLOUD_INTERVAL", "COOKIECLOUD_ENABLE_LOCAL", "COOKIECLOUD_BLACKLIST",
+		"MOVIE_RENAME_FORMAT", "TV_RENAME_FORMAT", "ANIME_GENREIDS",
+		"SUBSCRIBE_MODE", "SUBSCRIBE_RSS_INTERVAL", "SUBSCRIBE_SEARCH", "SUBSCRIBE_SEARCH_INTERVAL",
+		"DOWNLOAD_SUBTITLE", "SCRAP_FOLLOW_TMDB", "LOCAL_EXISTS_SEARCH", "DOH_ENABLE",
+		"LLM_PROVIDER", "LLM_BASE_URL", "LLM_MODEL",
+	}
+)
+
+func decodeEnvValue(key, raw string) any {
+	trimmed := strings.TrimSpace(raw)
+	if envBoolKeys[key] {
+		return strings.EqualFold(trimmed, "true") || trimmed == "1"
+	}
+	if envIntKeys[key] {
+		if n, err := strconv.Atoi(trimmed); err == nil {
+			return n
+		}
+	}
+	return raw
+}
+
 func (s *Service) handleGetEnv(w http.ResponseWriter, r *http.Request) {
-	keys := []string{"RECOGNIZE_SOURCE", "SEARCH_SOURCE", "TMDB_API_DOMAIN", "STRM_BASE_URL", "QB_HOST", "EMBY_HOST", "PROWLARR_HOST", "LLM_BASE_URL", "LLM_MODEL"}
 	data := map[string]any{"APP_VERSION": s.version}
-	for _, k := range keys {
+	for _, k := range readableEnvKeys {
 		if v, ok, err := s.store.GetSetting(r.Context(), k); err == nil && ok {
-			data[k] = v
+			data[k] = decodeEnvValue(k, v)
 		}
 	}
 	httpx.OK(w, data)
 }
 
 var allowedEnvKeys = map[string]bool{
-	"RECOGNIZE_SOURCE": true, "SEARCH_SOURCE": true, "TMDB_API_DOMAIN": true, "TMDB_API_KEY": true,
+	"APP_DOMAIN": true, "API_TOKEN": true, "WALLPAPER": true, "WALLPAPER_ROTATION_INTERVAL": true, "WALLPAPER_IMAGE_URL": true, "CUSTOMIZE_WALLPAPER_API_URL": true,
+	"RECOGNIZE_SOURCE": true, "SEARCH_SOURCE": true, "TMDB_API_DOMAIN": true, "TMDB_IMAGE_DOMAIN": true, "TMDB_API_KEY": true, "PROXY_HOST": true, "GITHUB_PROXY": true,
 	"STRM_BASE_URL": true, "QB_HOST": true, "QB_USER": true, "QB_PASSWORD": true,
 	"EMBY_HOST": true, "EMBY_API_KEY": true, "PROWLARR_HOST": true, "PROWLARR_API_KEY": true,
-	"WEBHOOK_SECRET": true, "LINKED_DELETE_DELAY_SECONDS": true,
+	"COOKIECLOUD_HOST": true, "COOKIECLOUD_KEY": true, "COOKIECLOUD_PASSWORD": true, "COOKIECLOUD_AUTH_HEADER": true,
+	"COOKIECLOUD_INTERVAL": true, "COOKIECLOUD_ENABLE_LOCAL": true, "COOKIECLOUD_BLACKLIST": true,
+	"MOVIE_RENAME_FORMAT": true, "TV_RENAME_FORMAT": true, "ANIME_GENREIDS": true,
+	"SUBSCRIBE_MODE": true, "SUBSCRIBE_RSS_INTERVAL": true, "SUBSCRIBE_SEARCH": true, "SUBSCRIBE_SEARCH_INTERVAL": true,
+	"DOWNLOAD_SUBTITLE": true, "SCRAP_FOLLOW_TMDB": true, "LOCAL_EXISTS_SEARCH": true, "DOH_ENABLE": true,
+	"GITHUB_TOKEN": true, "WEBHOOK_SECRET": true, "LINKED_DELETE_DELAY_SECONDS": true,
 	"TELEGRAM_TOKEN": true, "TELEGRAM_CHAT_ID": true, "WECHAT_WEBHOOK_URL": true, "WEBHOOK_URL": true,
-	"LLM_BASE_URL": true, "LLM_API_KEY": true, "LLM_MODEL": true,
+	"LLM_PROVIDER": true, "LLM_BASE_URL": true, "LLM_API_KEY": true, "LLM_MODEL": true,
 }
 
 func (s *Service) handleSetEnv(w http.ResponseWriter, r *http.Request) {
@@ -487,11 +538,20 @@ func (s *Service) handleNameTest(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) handleRuleTest(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Title    string   `json:"title"`
-		Subtitle string   `json:"subtitle"`
-		Rules    []string `json:"rules"`
+		Title         string   `json:"title"`
+		Subtitle      string   `json:"subtitle"`
+		Rules         []string `json:"rules"`
+		RuleGroupName string   `json:"rulegroup_name"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Title == "" {
+	if r.Method == http.MethodGet {
+		body.Title = strings.TrimSpace(r.URL.Query().Get("title"))
+		body.Subtitle = strings.TrimSpace(r.URL.Query().Get("subtitle"))
+		body.RuleGroupName = strings.TrimSpace(r.URL.Query().Get("rulegroup_name"))
+	} else if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, "请输入标题与过滤规则")
+		return
+	}
+	if body.Title == "" {
 		httpx.Fail(w, http.StatusBadRequest, "请输入标题与过滤规则")
 		return
 	}
@@ -500,9 +560,27 @@ func (s *Service) handleRuleTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ruleStr := strings.Join(body.Rules, " > ")
+	groupName := "test"
+	if ruleStr == "" && body.RuleGroupName != "" {
+		groupName = body.RuleGroupName
+		if raw, ok, _ := s.store.GetSetting(r.Context(), "FilterRuleGroups"); ok && raw != "" {
+			var groups []struct {
+				Name       string `json:"name"`
+				RuleString string `json:"rule_string"`
+			}
+			if json.Unmarshal([]byte(raw), &groups) == nil {
+				for _, g := range groups {
+					if strings.EqualFold(strings.TrimSpace(g.Name), body.RuleGroupName) {
+						ruleStr = g.RuleString
+						break
+					}
+				}
+			}
+		}
+	}
 	res, err := s.pool.FilterTorrents(
 		r.Context(),
-		[]mpcore.FilterGroup{{Name: "test", RuleString: ruleStr}},
+		[]mpcore.FilterGroup{{Name: groupName, RuleString: ruleStr}},
 		map[string]mpcore.RuleSpec{},
 		[]mpcore.TorrentInput{{Title: body.Title, Description: body.Subtitle}},
 		nil,

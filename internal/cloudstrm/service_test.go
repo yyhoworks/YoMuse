@@ -144,4 +144,21 @@ func TestCloudStrmEndToEndGeneratePlayRepairAndLinkedDelete(t *testing.T) {
 	if _, err := os.Stat(item.DestPath); !os.IsNotExist(err) {
 		t.Fatalf("expected local strm removed after linked delete")
 	}
+
+	// 5. Overview includes per-rule counts and DELETE /api/v1/strm/rules/{id} deletes the rule.
+	ovRec := httptest.NewRecorder()
+	mux.ServeHTTP(ovRec, httptest.NewRequest(http.MethodGet, "/api/v1/strm/overview", nil))
+	if ovRec.Code != http.StatusOK || !strings.Contains(ovRec.Body.String(), `"rule_counts"`) {
+		t.Fatalf("expected overview rule_counts, got %d %s", ovRec.Code, ovRec.Body.String())
+	}
+
+	delRec := httptest.NewRecorder()
+	mux.ServeHTTP(delRec, httptest.NewRequest(http.MethodDelete, "/api/v1/strm/rules/rule-1", nil))
+	if delRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 deleting rule-1, got %d %s", delRec.Code, delRec.Body.String())
+	}
+	remainingRules, err := st.ListStrmRules(ctx)
+	if err != nil || len(remainingRules) != 0 {
+		t.Fatalf("expected 0 remaining rules, got %d err=%v", len(remainingRules), err)
+	}
 }

@@ -26,6 +26,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/strm/accounts/{id}/test", s.handleTestAccount)
 	mux.HandleFunc("GET /api/v1/strm/accounts/{id}/list", s.handleListDir)
 	mux.HandleFunc("POST /api/v1/strm/rules", s.handleSaveRule)
+	mux.HandleFunc("DELETE /api/v1/strm/rules/{id}", s.handleDeleteRule)
 	mux.HandleFunc("POST /api/v1/strm/generate", s.handleGenerate)
 	mux.HandleFunc("POST /api/v1/strm/generate-dir", s.handleGenerate)
 	mux.HandleFunc("POST /api/v1/strm/cancel", s.handleCancel)
@@ -45,6 +46,10 @@ func (s *Service) handleOverview(w http.ResponseWriter, r *http.Request) {
 	jobs, _ := s.store.ListStrmJobs(ctx, 15)
 	deletes, _ := s.store.ListLinkedDeletes(ctx, 20)
 	totalMedia, _ := s.store.CountCloudMedia(ctx)
+	ruleCounts, _ := s.store.CountCloudMediaByRule(ctx)
+	if ruleCounts == nil {
+		ruleCounts = map[string]int{}
+	}
 
 	s.mu.Lock()
 	runningID := ""
@@ -88,7 +93,9 @@ func (s *Service) handleOverview(w http.ResponseWriter, r *http.Request) {
 		"running_job_id":        runningID,
 		"cache":                 s.playSvc.Cache.Stats(),
 		"accounts":              accounts,
+		"quotas":                s.cachedAccountQuotas(ctx, accounts),
 		"rules":                 rules,
+		"rule_counts":           ruleCounts,
 		"jobs":                  jobs,
 		"job":                   latestJob,
 		"linked_delete":         deletes,
@@ -113,15 +120,18 @@ func (s *Service) handleSaveAccount(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	s.InvalidateAccountQuota(acc.ID)
 	acc.Secrets = nil
 	httpx.OKMessage(w, "网盘账号已保存", acc)
 }
 
 func (s *Service) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
-	if err := s.store.DeleteAccount(r.Context(), r.PathValue("id")); err != nil {
+	id := r.PathValue("id")
+	if err := s.store.DeleteAccount(r.Context(), id); err != nil {
 		httpx.Fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	s.InvalidateAccountQuota(id)
 	httpx.OK(w, map[string]any{"deleted": true})
 }
 
@@ -168,6 +178,19 @@ func (s *Service) handleSaveRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.OKMessage(w, "STRM 规则已保存", rule)
+}
+
+func (s *Service) handleDeleteRule(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		httpx.Fail(w, http.StatusBadRequest, "缺少规则 ID")
+		return
+	}
+	if err := s.store.DeleteStrmRule(r.Context(), id); err != nil {
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httpx.OKMessage(w, "STRM 规则已删除", map[string]any{"deleted": true, "id": id})
 }
 
 func (s *Service) handleGenerate(w http.ResponseWriter, r *http.Request) {

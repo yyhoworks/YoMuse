@@ -1,9 +1,5 @@
-import api from '@/api'
 import { getFederationRemote, setFederationRemote, unwrapFederationDefault } from '@/utils/federationRuntime'
 import { resolveFederationRemoteUrl } from '@/utils/federationUrl'
-
-// 创建一个专用的AbortController，用于federationLoader请求
-const federationController = new AbortController()
 
 // 同一 remote 的首次加载共享发现与注册，避免并发写入同一个运行时槽位。
 const remoteRegistrationFlights = new Map<string, Promise<boolean>>()
@@ -179,19 +175,10 @@ export async function loadRemoteComponentFromModule(remoteModule: RemoteModule, 
 }
 
 /**
- * 从API获取远程模块列表
+ * YOMUSE 已剪枝 Python 插件与联邦远程组件，直接返回空列表避免触发 404 请求。
  */
 async function fetchRemoteModules(): Promise<RemoteModule[]> {
-  try {
-    const response = (await api.get('plugin/remotes?token=moviepilot', {
-      feedback: 'silent',
-      signal: federationController.signal,
-    })) as unknown as RemoteModule[] | null
-    return response ?? []
-  } catch (error) {
-    console.error('获取远程模块列表失败:', error)
-    return []
-  }
+  return []
 }
 
 /**

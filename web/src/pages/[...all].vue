@@ -69,7 +69,7 @@ function goBack() {
         </NoDataFound>
       </div>
 
-      <p class="mp-error-page__footer">YoMuse · {{ currentYear }}</p>
+      <p class="mp-error-page__footer">YOMUSE · {{ currentYear }}</p>
     </section>
   </main>
 </template>

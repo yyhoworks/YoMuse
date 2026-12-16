@@ -72,6 +72,17 @@ func (s *Service) handleStatistic(w http.ResponseWriter, r *http.Request) {
 	todayPrefix := time.Now().Format("2006-01-02") + "%"
 	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM transfer_history WHERE status = 1 AND created_at LIKE ?`, todayPrefix).Scan(&todayImportCnt)
 	strmCnt, _ := s.store.CountCloudMedia(ctx)
+	userCnt := 1
+	if s.sys != nil {
+		if embyStat, ok := s.sys.FetchMediaServerStatistic(ctx); ok {
+			movieCnt = embyStat.MovieCount
+			tvCnt = embyStat.TVCount
+			epCnt = embyStat.EpisodeCount
+			if embyStat.UserCount > 0 {
+				userCnt = embyStat.UserCount
+			}
+		}
+	}
 	httpx.OK(w, map[string]any{
 		"movie_count":            movieCnt,
 		"tv_count":               tvCnt,
@@ -79,7 +90,7 @@ func (s *Service) handleStatistic(w http.ResponseWriter, r *http.Request) {
 		"movie_count_month":      movieMonth,
 		"tv_count_month":         tvMonth,
 		"episode_count_month":    epMonth,
-		"user_count":             1,
+		"user_count":             userCnt,
 		"strm_count":             strmCnt,
 		"active_subscribe_count": activeSubCnt,
 		"total_subscribe_count":  totalSubCnt,
@@ -90,11 +101,15 @@ func (s *Service) handleStatistic(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleStorage(w http.ResponseWriter, r *http.Request) {
-	strmCnt, _ := s.store.CountCloudMedia(r.Context())
-	total, used := readDiskUsage(s.store.DataDir())
+	ctx := r.Context()
+	strmCnt, _ := s.store.CountCloudMedia(ctx)
+	configuredPaths := parseConfiguredDirectoryPaths(ctx, s.store)
+	summary := readStorageSummary(configuredPaths, s.store.DataDir())
 	httpx.OK(w, map[string]any{
-		"total_storage": total,
-		"used_storage":  used,
+		"total_storage": summary.Total,
+		"used_storage":  summary.Used,
+		"free_storage":  summary.Free,
+		"volumes":       summary.Volumes,
 		"strm_count":    strmCnt,
 	})
 }
@@ -169,7 +184,7 @@ func (s *Service) handleSystemInfo(w http.ResponseWriter, _ *http.Request) {
 	if strings.TrimSpace(hostname) == "" {
 		hostname = "yomuse"
 	}
-	ver := "v0.2.2"
+	ver := "v0.2.3"
 	if s.sys != nil && strings.TrimSpace(s.sys.Version()) != "" {
 		ver = strings.TrimSpace(s.sys.Version())
 	}
@@ -192,22 +207,32 @@ func (s *Service) handleSystemInfo(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Service) handleTransferTrend(w http.ResponseWriter, r *http.Request) {
+	now := time.Now()
+	days := make([]string, 7)
+	for i := 0; i < 7; i++ {
+		days[i] = now.AddDate(0, 0, i-6).Format("2006-01-02")
+	}
 	rows, err := s.store.DB().QueryContext(r.Context(), `
 		SELECT substr(created_at, 1, 10) AS day, COUNT(*) FROM transfer_history
-		WHERE status = 1 GROUP BY day ORDER BY day DESC LIMIT 7
-	`)
+		WHERE status = 1 AND substr(created_at, 1, 10) >= ?
+		GROUP BY day
+	`, days[0])
 	if err != nil {
-		httpx.OK(w, []int{})
+		httpx.OK(w, make([]int, 7))
 		return
 	}
 	defer rows.Close()
-	counts := []int{}
+	byDay := make(map[string]int, 7)
 	for rows.Next() {
 		var day string
 		var cnt int
 		if rows.Scan(&day, &cnt) == nil {
-			counts = append(counts, cnt)
+			byDay[day] = cnt
 		}
+	}
+	counts := make([]int, 7)
+	for i, day := range days {
+		counts[i] = byDay[day]
 	}
 	httpx.OK(w, counts)
 }

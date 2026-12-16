@@ -134,7 +134,7 @@ func parseTMDBResults(raw map[string]any, mediaType string) []MediaCard {
 			poster = "https://image.tmdb.org/t/p/w500" + poster
 		}
 		if backdrop != "" && !strings.HasPrefix(backdrop, "http") {
-			backdrop = "https://image.tmdb.org/t/p/w780" + backdrop
+			backdrop = "https://image.tmdb.org/t/p/w1280" + backdrop
 		}
 		out = append(out, MediaCard{
 			Source:        "themoviedb",

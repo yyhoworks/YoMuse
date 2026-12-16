@@ -140,6 +140,9 @@ func TestCompatZero404Endpoints(t *testing.T) {
 		"/api/v1/download/clients",
 		"/api/v1/mediaserver/clients",
 		"/api/v1/system/usage/statistic",
+		"/api/v1/system/settings?setting_key=CustomReleaseGroups",
+		"/api/v1/notification/channels",
+		"/api/v1/notification/channels/notification-accounts",
 		"/api/v1/user/",
 		"/api/v1/mfa/passkey/list",
 	} {
@@ -148,5 +151,103 @@ func TestCompatZero404Endpoints(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s expected 200, got %d: %s", ep, rec.Code, rec.Body.String())
 		}
+	}
+}
+
+func TestEnvAndGithubAuthStatusEndpoints(t *testing.T) {
+	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	svc := New(t.Context(), st, nil, "v0.2.3", nil)
+	mux := http.NewServeMux()
+	svc.RegisterRoutes(mux)
+
+	// Persist typed env settings via POST /api/v1/system/env and verify typed decoding on GET.
+	postEnv := httptest.NewRequest(http.MethodPost, "/api/v1/system/env", strings.NewReader(`{
+		"COOKIECLOUD_HOST":"http://192.168.1.2:8088",
+		"COOKIECLOUD_ENABLE_LOCAL":true,
+		"COOKIECLOUD_INTERVAL":120,
+		"SUBSCRIBE_RSS_INTERVAL":30,
+		"MOVIE_RENAME_FORMAT":"{{title}} ({{year}})"
+	}`))
+	recPost := httptest.NewRecorder()
+	mux.ServeHTTP(recPost, postEnv)
+	if recPost.Code != http.StatusOK {
+		t.Fatalf("POST /api/v1/system/env expected 200, got %d: %s", recPost.Code, recPost.Body.String())
+	}
+
+	recGet := httptest.NewRecorder()
+	mux.ServeHTTP(recGet, httptest.NewRequest(http.MethodGet, "/api/v1/system/env", nil))
+	if recGet.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/system/env expected 200, got %d", recGet.Code)
+	}
+	var envResp struct {
+		Success bool           `json:"success"`
+		Data    map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(recGet.Body.Bytes(), &envResp); err != nil {
+		t.Fatalf("unmarshal env: %v", err)
+	}
+	if envResp.Data["COOKIECLOUD_HOST"] != "http://192.168.1.2:8088" {
+		t.Fatalf("expected COOKIECLOUD_HOST, got %#v", envResp.Data["COOKIECLOUD_HOST"])
+	}
+	if envResp.Data["COOKIECLOUD_ENABLE_LOCAL"] != true {
+		t.Fatalf("expected COOKIECLOUD_ENABLE_LOCAL=true bool, got %#v", envResp.Data["COOKIECLOUD_ENABLE_LOCAL"])
+	}
+	if envResp.Data["COOKIECLOUD_INTERVAL"] != float64(120) || envResp.Data["SUBSCRIBE_RSS_INTERVAL"] != float64(30) {
+		t.Fatalf("expected int intervals, got %#v / %#v", envResp.Data["COOKIECLOUD_INTERVAL"], envResp.Data["SUBSCRIBE_RSS_INTERVAL"])
+	}
+
+	// Verify GitHub token status lifecycle without exposing raw token on /api/v1/system/env.
+	recManual := httptest.NewRecorder()
+	mux.ServeHTTP(recManual, httptest.NewRequest(http.MethodPost, "/api/v1/github/auth/manual", strings.NewReader(`{"token":"ghp_demo1234567890abcd"}`)))
+	if recManual.Code != http.StatusOK {
+		t.Fatalf("POST github manual expected 200, got %d: %s", recManual.Code, recManual.Body.String())
+	}
+	if !strings.Contains(recManual.Body.String(), `"configured":true`) || !strings.Contains(recManual.Body.String(), `"ghp_****abcd"`) {
+		t.Fatalf("unexpected masked github status: %s", recManual.Body.String())
+	}
+	recEnvAfter := httptest.NewRecorder()
+	mux.ServeHTTP(recEnvAfter, httptest.NewRequest(http.MethodGet, "/api/v1/system/env", nil))
+	if strings.Contains(recEnvAfter.Body.String(), "ghp_demo1234567890abcd") {
+		t.Fatalf("raw GITHUB_TOKEN must not leak in /api/v1/system/env")
+	}
+
+	recDel := httptest.NewRecorder()
+	mux.ServeHTTP(recDel, httptest.NewRequest(http.MethodDelete, "/api/v1/github/auth/token", nil))
+	if recDel.Code != http.StatusOK {
+		t.Fatalf("DELETE github token expected 200, got %d", recDel.Code)
+	}
+	recStatus := httptest.NewRecorder()
+	mux.ServeHTTP(recStatus, httptest.NewRequest(http.MethodGet, "/api/v1/github/auth/status", nil))
+	if !strings.Contains(recStatus.Body.String(), `"configured":false`) {
+		t.Fatalf("expected configured=false after delete, got %s", recStatus.Body.String())
+	}
+
+	// Verify Emby image path restriction and nested setting secret redaction.
+	if !isAllowedEmbyImagePath("/emby/Items/12345/Images/Primary") || !isAllowedEmbyImagePath("/Items/abc/Images/Backdrop/0") {
+		t.Fatal("expected valid Emby/Jellyfin image paths to be allowed")
+	}
+	if isAllowedEmbyImagePath("/emby/Users") || isAllowedEmbyImagePath("/emby/System/Configuration") || isAllowedEmbyImagePath("/Items/../Users/Images/Primary") {
+		t.Fatal("expected non-image Emby paths to be rejected")
+	}
+
+	if err := st.SetSetting(t.Context(), "MediaServers", `[{"name":"Emby","config":{"host":"http://192.168.1.5:8096","apikey":"top-secret-key"}}]`); err != nil {
+		t.Fatal(err)
+	}
+	recRedacted := httptest.NewRecorder()
+	mux.ServeHTTP(recRedacted, httptest.NewRequest(http.MethodGet, "/api/v1/system/settings?setting_key=MediaServers", nil))
+	if strings.Contains(recRedacted.Body.String(), "top-secret-key") || !strings.Contains(recRedacted.Body.String(), `"redacted":true`) {
+		t.Fatalf("expected nested apikey to be redacted, got: %s", recRedacted.Body.String())
+	}
+
+	// Verify unsupported manage test action returns 501 instead of false-positive 200.
+	recManage := httptest.NewRecorder()
+	mux.ServeHTTP(recManage, httptest.NewRequest(http.MethodPost, "/api/v1/llm/manage", strings.NewReader(`{"action":"test"}`)))
+	if recManage.Code != http.StatusNotImplemented {
+		t.Fatalf("expected 501 for unsupported llm test action, got %d", recManage.Code)
 	}
 }

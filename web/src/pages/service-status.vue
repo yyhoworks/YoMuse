@@ -63,7 +63,7 @@ onBeforeUnmount(() => {
           <span>{{ t('serviceStatus.automatic') }}</span>
         </div>
       </VCard>
-      <p class="service-status-copyright">YoMuse · {{ new Date().getFullYear() }}</p>
+      <p class="service-status-copyright">YOMUSE · {{ new Date().getFullYear() }}</p>
     </section>
   </main>
 </template>

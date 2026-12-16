@@ -3,6 +3,7 @@ import { readonly, ref } from 'vue'
 
 export interface ShellTelemetry {
   online: boolean
+  version: string
   ramMB: number
   channelsReady: number
   activeDownloads: number
@@ -11,6 +12,7 @@ export interface ShellTelemetry {
 
 const telemetryState = ref<ShellTelemetry>({
   online: true,
+  version: '',
   ramMB: 0,
   channelsReady: 0,
   activeDownloads: 0,
@@ -25,11 +27,12 @@ async function fetchTelemetry() {
   if (inflight) return inflight
   inflight = (async () => {
     try {
-      const [memRes, statRes, dlRes, strmRes] = await Promise.allSettled([
-        api.get<{ used?: number }>('dashboard/memory'),
-        api.get<{ failed_transfer_count?: number }>('dashboard/statistic'),
-        api.get<Array<{ state?: string }>>('download/'),
-        api.get<{ accounts?: Array<{ enabled?: boolean }> }>('strm/overview'),
+      const [memRes, statRes, dlRes, strmRes, sysRes] = await Promise.allSettled([
+        api.get<{ used?: number }>('dashboard/memory', { feedback: 'silent' }),
+        api.get<{ failed_transfer_count?: number }>('dashboard/statistic', { feedback: 'silent' }),
+        api.get<Array<{ state?: string }>>('download/', { feedback: 'silent' }),
+        api.get<{ accounts?: Array<{ enabled?: boolean; disabled?: boolean }> }>('strm/overview', { feedback: 'silent' }),
+        api.get<{ version?: string }>('dashboard/system', { feedback: 'silent' }),
       ])
 
       const next: ShellTelemetry = {
@@ -37,6 +40,9 @@ async function fetchTelemetry() {
         online: memRes.status === 'fulfilled' || statRes.status === 'fulfilled',
       }
 
+      if (sysRes.status === 'fulfilled' && typeof sysRes.value?.version === 'string') {
+        next.version = sysRes.value.version
+      }
       if (memRes.status === 'fulfilled' && typeof memRes.value?.used === 'number') {
         const rawUsed = memRes.value.used
         const mb = rawUsed > 1024 * 1024 ? rawUsed / (1024 * 1024) : rawUsed
@@ -49,7 +55,7 @@ async function fetchTelemetry() {
         next.activeDownloads = dlRes.value.length
       }
       if (strmRes.status === 'fulfilled' && Array.isArray(strmRes.value?.accounts)) {
-        const enabled = strmRes.value.accounts.filter(acc => acc.enabled !== false)
+        const enabled = strmRes.value.accounts.filter(acc => acc.disabled !== true && acc.enabled !== false)
         next.channelsReady = enabled.length
       }
 

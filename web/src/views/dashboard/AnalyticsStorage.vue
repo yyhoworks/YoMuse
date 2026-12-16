@@ -1,39 +1,38 @@
 <script setup lang="ts">
 import api from '@/api'
 import type { Storage } from '@/api/types'
-import storageImage from '@images/misc/storage.png'
 import { formatDashboardFileSize, useAnimatedDashboardNumber } from '@/composables/useDashboardMotion'
 import { useI18n } from 'vue-i18n'
 import { useKeepAliveRefresh } from '@/composables/useKeepAliveRefresh'
 
-// 国际化
+interface StorageVolumeItem {
+  label: string
+  path: string
+  total: number
+  used: number
+  free: number
+  percent: number
+}
+
+interface StorageWithVolumes extends Storage {
+  free_storage?: number
+  volumes?: StorageVolumeItem[]
+}
+
 const { t } = useI18n()
 
-// 总存储空间
 const storage = ref(0)
-
-// 已使用存储空间
 const used = ref(0)
+const volumes = ref<StorageVolumeItem[]>([])
 
-// 计算已使用存储空间百分比，精确到小数点后1位
 const usedPercent = computed(() => {
   const percent = Math.round((used.value / (storage.value || 1)) * 1000) / 10
-
   return Math.min(Math.max(percent, 0), 100)
 })
 
-const animatedStorage = useAnimatedDashboardNumber(storage, {
-  duration: 900,
-})
-const animatedUsed = useAnimatedDashboardNumber(used, {
-  delay: 60,
-  duration: 820,
-})
-
-const animatedUsedPercent = useAnimatedDashboardNumber(usedPercent, {
-  delay: 80,
-  duration: 780,
-})
+const animatedStorage = useAnimatedDashboardNumber(storage, { duration: 900 })
+const animatedUsed = useAnimatedDashboardNumber(used, { delay: 60, duration: 820 })
+const animatedUsedPercent = useAnimatedDashboardNumber(usedPercent, { delay: 80, duration: 780 })
 
 const animatedStorageText = computed(() => formatDashboardFileSize(animatedStorage.value, 2, storage.value))
 const animatedUsedText = computed(() => formatDashboardFileSize(animatedUsed.value, 2, used.value))
@@ -42,115 +41,188 @@ const availableText = computed(() => formatDashboardFileSize(available.value, 2,
 const animatedUsedPercentValue = computed(() => Math.round(animatedUsedPercent.value * 10) / 10)
 const animatedUsedPercentText = computed(() => animatedUsedPercentValue.value.toFixed(1))
 
-// 调用API，查询存储空间
+// SVG ring geometry (r = 36, circumference ≈ 226.19)
+const RING_CIRC = 2 * Math.PI * 36
+const ringDashOffset = computed(() => (RING_CIRC * (1 - animatedUsedPercentValue.value / 100)).toFixed(1))
+const ringToneClass = computed(() => {
+  if (animatedUsedPercentValue.value >= 92) return 'is-danger'
+  if (animatedUsedPercentValue.value >= 82) return 'is-warn'
+  return 'is-primary'
+})
+
 async function getStorage() {
   try {
-    const res: Storage = await api.get('dashboard/storage')
-
+    const res: StorageWithVolumes = await api.get('dashboard/storage')
     storage.value = Number(res.total_storage) || 0
     used.value = Number(res.used_storage) || 0
+    volumes.value = Array.isArray(res.volumes) ? res.volumes.slice(0, 5) : []
   } catch (e) {
     console.log(e)
   }
 }
 
 const { refresh: refreshStorage } = useKeepAliveRefresh(getStorage)
-
 onMounted(refreshStorage)
 </script>
 
 <template>
-  <VCard class="dashboard-summary-card dashboard-grid-fill">
-    <VCardItem class="pb-2">
-      <VCardTitle>{{ t('dashboard.storage') }}</VCardTitle>
+  <VCard class="ym-storage-card dashboard-grid-fill">
+    <VCardItem class="pb-1">
+      <VCardTitle class="d-flex align-center justify-space-between gap-2">
+        <span>{{ t('dashboard.storage') }}</span>
+        <span class="ym-storage-meta tabular-nums">{{ t('storage.usedPercent', { percent: animatedUsedPercentText }) }}</span>
+      </VCardTitle>
     </VCardItem>
-    <VCardText class="dashboard-summary-content">
-      <h5 class="animated-storage-value">
-        {{ animatedStorageText }}
-      </h5>
-      <div class="animated-storage-meta">{{ t('storage.usedPercent', { percent: animatedUsedPercentText }) }}</div>
-      <div class="animated-storage-progress-wrap">
-        <VProgressLinear
-          :model-value="animatedUsedPercentValue"
-          class="animated-storage-progress"
-          color="primary"
-          height="6"
-          rounded
-        />
-      </div>
-      <div class="animated-storage-caption">
-        {{
-          t('dashboard.storageSummary', {
-            available: availableText,
-            total: animatedStorageText,
-            used: animatedUsedText,
-          })
-        }}
+
+    <VCardText class="ym-storage-body">
+      <div class="ym-storage-ring-layout">
+        <svg class="ym-storage-ring" viewBox="0 0 90 90" aria-hidden="true">
+          <circle cx="45" cy="45" r="36" class="ym-ring-track" />
+          <circle
+            cx="45"
+            cy="45"
+            r="36"
+            class="ym-ring-arc"
+            :class="ringToneClass"
+            :stroke-dasharray="RING_CIRC.toFixed(1)"
+            :stroke-dashoffset="ringDashOffset"
+            transform="rotate(-90 45 45)"
+          />
+          <text x="45" y="50" text-anchor="middle" class="ym-ring-text tabular-nums">
+            {{ Math.round(animatedUsedPercentValue) }}%
+          </text>
+        </svg>
+
+        <div class="ym-storage-info">
+          <h5 class="ym-storage-value tabular-nums">{{ animatedStorageText }}</h5>
+          <div class="ym-storage-caption tabular-nums">
+            {{
+              t('dashboard.storageSummary', {
+                available: availableText,
+                total: animatedStorageText,
+                used: animatedUsedText,
+              })
+            }}
+          </div>
+          <div v-if="volumes.length > 1" class="ym-storage-vols tabular-nums">
+            <span
+              v-for="vol in volumes"
+              :key="vol.path"
+              class="ym-vol-chip"
+              :class="{ 'is-warn': vol.percent >= 82 }"
+              :title="`${vol.path}：可用 ${formatDashboardFileSize(vol.free, 1, vol.free)} / 总计 ${formatDashboardFileSize(vol.total, 1, vol.total)}`"
+            >
+              {{ vol.label }} {{ Math.round(vol.percent) }}%
+            </span>
+          </div>
+        </div>
       </div>
     </VCardText>
-    <VImg :src="storageImage" class="storage-image" />
   </VCard>
 </template>
 
 <style lang="scss" scoped>
-@use '@layouts/styles/mixins' as layoutsMixins;
-
-.v-card .storage-image {
-  position: absolute;
-  filter: hue-rotate(225deg) saturate(0.72);
-  inline-size: clamp(3.6rem, 18%, 4.5rem);
-  inset-block-start: 2.7rem;
-  inset-inline-end: 1.35rem;
-}
-
-.dashboard-summary-card {
-  position: relative;
+.ym-storage-card {
   display: flex;
-  overflow: hidden;
   flex-direction: column;
   block-size: 100%;
   min-block-size: 160px;
 }
 
-.dashboard-summary-content {
+.ym-storage-meta {
+  color: var(--ym-ink-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.ym-storage-body {
+  display: flex;
   flex: 1 1 auto;
-  min-block-size: 0;
-  padding-block: 0 0.7rem;
+  align-items: center;
+  padding-block: 4px 12px;
 }
 
-.animated-storage-value,
-.animated-storage-meta,
-.animated-storage-caption {
-  padding-inline-end: 4.75rem;
+.ym-storage-ring-layout {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  inline-size: 100%;
+  min-inline-size: 0;
 }
 
-.animated-storage-value {
-  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
-  font-size: clamp(1.5rem, 1.8vw, 1.75rem);
-  font-variant-numeric: tabular-nums;
-  font-weight: 700;
-  line-height: 1.2;
+.ym-storage-ring {
+  flex-shrink: 0;
+  inline-size: 84px;
+  block-size: 84px;
 }
 
-.animated-storage-meta {
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  font-size: 0.875rem;
-  line-height: 1.2;
-  margin-block-start: 0.3rem;
+.ym-ring-track {
+  fill: none;
+  stroke: var(--ym-surface-2);
+  stroke-width: 8;
 }
 
-.animated-storage-progress-wrap {
-  margin-block-start: 0.4rem;
+.ym-ring-arc {
+  fill: none;
+  stroke-linecap: round;
+  stroke-width: 8;
+  transition: stroke-dashoffset 280ms ease;
+
+  &.is-primary { stroke: var(--ym-primary); }
+  &.is-warn { stroke: var(--ym-warning); }
+  &.is-danger { stroke: var(--ym-danger); }
 }
 
-.animated-storage-progress {
-  overflow: hidden;
+.ym-ring-text {
+  fill: var(--ym-ink);
+  font-size: 16px;
+  font-weight: 780;
 }
 
-.animated-storage-caption {
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  font-size: 0.68rem;
-  margin-block-start: 0.35rem;
+.ym-storage-info {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 5px;
+  min-inline-size: 0;
+}
+
+.ym-storage-value {
+  margin: 0;
+  color: var(--ym-ink);
+  font-size: clamp(1.35rem, 1.65vw, 1.65rem);
+  font-weight: 760;
+  line-height: 1.15;
+}
+
+.ym-storage-caption {
+  color: var(--ym-ink-muted);
+  font-size: 11.5px;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ym-storage-vols {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-block-start: 2px;
+}
+
+.ym-vol-chip {
+  padding: 1.5px 6px;
+  border: 1px solid var(--ym-border);
+  border-radius: 6px;
+  background: var(--ym-surface-2);
+  color: var(--ym-ink-secondary);
+  font-size: 10.5px;
+  font-weight: 550;
+  white-space: nowrap;
+
+  &.is-warn {
+    border-color: color-mix(in srgb, var(--ym-warning) 45%, var(--ym-border));
+    color: var(--ym-warning);
+  }
 }
 </style>

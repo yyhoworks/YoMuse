@@ -1173,10 +1173,10 @@ useNativePageHeader({
             </div>
           </h1>
           <span class="media-attributes">
-            <span v-if="mediaDetail.runtime || mediaDetail.episode_run_time[0]" class="num"
-              >{{ mediaDetail.runtime || mediaDetail.episode_run_time[0] }} {{ t('media.minutes') }}</span
+            <span v-if="mediaDetail.runtime || mediaDetail.episode_run_time?.[0]" class="num"
+              >{{ mediaDetail.runtime || mediaDetail.episode_run_time?.[0] }} {{ t('media.minutes') }}</span
             >
-            <span v-if="(mediaDetail.runtime || mediaDetail.episode_run_time[0]) && mediaDetail.genres" class="mx-1">
+            <span v-if="(mediaDetail.runtime || mediaDetail.episode_run_time?.[0]) && mediaDetail.genres?.length" class="mx-1">
               |
             </span>
             <span v-if="mediaDetail.genres">{{ getGenresName(mediaDetail.genres || []) }}</span>
@@ -1263,9 +1263,10 @@ useNativePageHeader({
               </li>
             </ul>
             <ul v-if="!mediaDetail.tmdb_id && mediaDetail.douban_id" class="media-crew">
-              <li v-for="director in mediaDetail.directors" :key="director.id">
-                <span>{{ joinArray(director.roles!) }}</span>
-                <a class="crew-name" :href="`${director.url}`" target="_blank">{{ director.name }}</a>
+              <li v-for="director in mediaDetail.directors" :key="director.id || director.name">
+                <span>{{ joinArray(director.roles || ['导演']) }}</span>
+                <a v-if="director.url" class="crew-name" :href="`${director.url}`" target="_blank">{{ director.name }}</a>
+                <span v-else class="crew-name">{{ director.name }}</span>
               </li>
             </ul>
             <div class="mt-6">

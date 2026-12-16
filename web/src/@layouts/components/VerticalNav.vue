@@ -47,7 +47,7 @@ function handleNavScroll(evt: Event) {
   >
     <div class="nav-header">
       <slot name="nav-header">
-        <RouterLink to="/dashboard" class="app-logo" :title="props.collapsed ? 'YoMuse' : undefined">
+        <RouterLink to="/dashboard" class="app-logo" :title="props.collapsed ? 'YOMUSE' : undefined">
           <BrandLogo
             :layout="props.collapsed && !mdAndDown ? 'icon-only' : 'horizontal'"
             :icon-size="26"

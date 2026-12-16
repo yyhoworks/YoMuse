@@ -30,9 +30,18 @@ type Service struct {
 	playKey   []byte
 	baseURL   string
 
-	mu        sync.Mutex
-	activeJob *activeRun
-	wg        sync.WaitGroup
+	mu         sync.Mutex
+	activeJob  *activeRun
+	wg         sync.WaitGroup
+	quotaMu    sync.Mutex
+	quotaGen   uint64
+	quotaCache map[string]cachedQuotaEntry
+}
+
+type cachedQuotaEntry struct {
+	fetchedAt time.Time
+	usage     cloud.QuotaUsage
+	ok        bool
 }
 
 type activeRun struct {
@@ -55,14 +64,105 @@ func newWithClouds(st *store.Store, clouds cloud.Clouds, providers *cloud.Provid
 		baseURL = "http://127.0.0.1:8798"
 	}
 	return &Service{
-		store:     st,
-		clouds:    clouds,
-		providers: providers,
-		playSvc:   playback.NewService(playKey, st, clouds),
-		generator: strm.NewGenerator(clouds),
-		playKey:   playKey,
-		baseURL:   strings.TrimRight(baseURL, "/"),
+		store:      st,
+		clouds:     clouds,
+		providers:  providers,
+		playSvc:    playback.NewService(playKey, st, clouds),
+		generator:  strm.NewGenerator(clouds),
+		playKey:    playKey,
+		baseURL:    strings.TrimRight(baseURL, "/"),
+		quotaCache: map[string]cachedQuotaEntry{},
 	}
+}
+
+// InvalidateAccountQuota drops cached quota for an account and advances the cache generation
+// so in-flight refreshes using previous credentials cannot repopulate stale values.
+func (s *Service) InvalidateAccountQuota(accountID string) {
+	if s == nil {
+		return
+	}
+	s.quotaMu.Lock()
+	s.quotaGen++
+	if s.quotaCache != nil {
+		if accountID == "" {
+			clear(s.quotaCache)
+		} else {
+			delete(s.quotaCache, accountID)
+		}
+	}
+	s.quotaMu.Unlock()
+}
+
+func (s *Service) cachedAccountQuotas(ctx context.Context, accounts []cloud.Account) map[string]cloud.QuotaUsage {
+	out := map[string]cloud.QuotaUsage{}
+	if s == nil || s.providers == nil || len(accounts) == 0 {
+		return out
+	}
+	now := time.Now()
+	var toFetch []cloud.Account
+
+	s.quotaMu.Lock()
+	if s.quotaCache == nil {
+		s.quotaCache = map[string]cachedQuotaEntry{}
+	}
+	gen := s.quotaGen
+	for _, acc := range accounts {
+		if acc.Disabled || acc.ID == "" || !cloud.SupportsQuota(acc.Provider) {
+			continue
+		}
+		if entry, hit := s.quotaCache[acc.ID]; hit {
+			ttl := 2 * time.Minute
+			if entry.ok {
+				ttl = 10 * time.Minute
+			}
+			if now.Sub(entry.fetchedAt) < ttl {
+				if entry.ok && entry.usage.Total > 0 {
+					out[acc.ID] = entry.usage
+				}
+				continue
+			}
+		}
+		toFetch = append(toFetch, acc)
+	}
+	s.quotaMu.Unlock()
+
+	if len(toFetch) == 0 {
+		return out
+	}
+
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 4)
+	for _, acc := range toFetch {
+		acc := acc
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			qCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+			defer cancel()
+			usage, err := s.providers.Quota(qCtx, acc.ID)
+			// Never poison the shared cache on caller cancellation or deadline exhaustion.
+			if err != nil && (ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+				return
+			}
+			ok := err == nil && usage.Total > 0
+			s.quotaMu.Lock()
+			if s.quotaGen == gen {
+				s.quotaCache[acc.ID] = cachedQuotaEntry{
+					fetchedAt: time.Now(),
+					usage:     usage,
+					ok:        ok,
+				}
+			}
+			if ok {
+				out[acc.ID] = usage
+			}
+			s.quotaMu.Unlock()
+		}()
+	}
+	wg.Wait()
+	return out
 }
 
 // Shutdown cancels any active STRM scan and waits for its goroutine to exit cleanly.
@@ -135,14 +235,21 @@ func (s *Service) TestAccount(ctx context.Context, accountID string) (map[string
 	return out, nil
 }
 
+// SubDirTarget identifies a single remote directory slice for scoped STRM generation.
+type SubDirTarget struct {
+	SubFolderID string `json:"sub_folder_id"`
+	SubRelPath  string `json:"sub_rel_path,omitempty"`
+}
+
 // GenerateRequest triggers full, incremental, directory-scoped, or dry-run STRM generation.
 type GenerateRequest struct {
-	RuleID      string `json:"rule_id"`
-	Mode        string `json:"mode"` // "full" | "incremental" | "dir" | "dry_run"
-	DryRun      bool   `json:"dry_run"`
-	SubFolderID string `json:"sub_folder_id,omitempty"`
-	SubRelPath  string `json:"sub_rel_path,omitempty"`
-	SyncWait    bool   `json:"sync_wait,omitempty"`
+	RuleID      string         `json:"rule_id"`
+	Mode        string         `json:"mode"` // "full" | "incremental" | "dir" | "dry_run"
+	DryRun      bool           `json:"dry_run"`
+	SubFolderID string         `json:"sub_folder_id,omitempty"`
+	SubRelPath  string         `json:"sub_rel_path,omitempty"`
+	SubDirs     []SubDirTarget `json:"sub_dirs,omitempty"`
+	SyncWait    bool           `json:"sync_wait,omitempty"`
 }
 
 // StartGenerate launches a single-flight STRM job with strict mode validation and owned context.
@@ -160,7 +267,7 @@ func (s *Service) StartGenerate(ctx context.Context, req GenerateRequest) (store
 	default:
 		return store.StrmJobRecord{}, nil, fmt.Errorf("不支持的生成模式: %s", mode)
 	}
-	if req.SubFolderID != "" {
+	if req.SubFolderID != "" || len(req.SubDirs) > 0 {
 		mode = "dir"
 	}
 
@@ -205,11 +312,23 @@ func (s *Service) StartGenerate(ctx context.Context, req GenerateRequest) (store
 		StartedAt: time.Now().Unix(),
 	}
 
-	rootID := rule.RemoteDir
-	relRoot := ""
-	if req.SubFolderID != "" {
-		rootID = req.SubFolderID
-		relRoot = req.SubRelPath
+	targets := make([]SubDirTarget, 0, max(1, len(req.SubDirs)))
+	for _, sd := range req.SubDirs {
+		if strings.TrimSpace(sd.SubFolderID) != "" {
+			targets = append(targets, SubDirTarget{
+				SubFolderID: strings.TrimSpace(sd.SubFolderID),
+				SubRelPath:  strings.TrimSpace(sd.SubRelPath),
+			})
+		}
+	}
+	if len(targets) == 0 {
+		rootID := rule.RemoteDir
+		relRoot := ""
+		if req.SubFolderID != "" {
+			rootID = req.SubFolderID
+			relRoot = req.SubRelPath
+		}
+		targets = append(targets, SubDirTarget{SubFolderID: rootID, SubRelPath: relRoot})
 	}
 
 	var existing map[string]int64
@@ -218,20 +337,56 @@ func (s *Service) StartGenerate(ctx context.Context, req GenerateRequest) (store
 	}
 	basePlayURL := s.BaseURL(ctx)
 
-	if req.DryRun {
-		runReq := strm.RunRequest{
-			Account:       acc,
-			RootFolderID:  rootID,
-			RelativeRoot:  relRoot,
-			OutputDir:     rule.OutputDir,
-			BasePlayURL:   basePlayURL,
-			PlayKey:       s.playKey,
-			Mode:          mode,
-			DryRun:        true,
-			CopySubtitles: rule.SyncSubtitles,
-			Existing:      existing,
+	runTargets := func(execCtx context.Context, dryRun bool, onProgress func(strm.RunResult), onMedia func(cloud.Media, string, string) error) (strm.RunResult, error) {
+		var total strm.RunResult
+		for _, t := range targets {
+			if execCtx.Err() != nil {
+				return total, execCtx.Err()
+			}
+			base := total
+			runReq := strm.RunRequest{
+				Account:       acc,
+				RootFolderID:  t.SubFolderID,
+				RelativeRoot:  t.SubRelPath,
+				OutputDir:     rule.OutputDir,
+				BasePlayURL:   basePlayURL,
+				PlayKey:       s.playKey,
+				Mode:          mode,
+				DryRun:        dryRun,
+				CopySubtitles: rule.SyncSubtitles,
+				Existing:      existing,
+				OnMedia:       onMedia,
+			}
+			if onProgress != nil {
+				runReq.OnProgress = func(p strm.RunResult) {
+					onProgress(strm.RunResult{
+						ScannedDirs:  base.ScannedDirs + p.ScannedDirs,
+						ScannedFiles: base.ScannedFiles + p.ScannedFiles,
+						Created:      base.Created + p.Created,
+						Updated:      base.Updated + p.Updated,
+						Skipped:      base.Skipped + p.Skipped,
+						Subtitles:    base.Subtitles + p.Subtitles,
+						Errors:       base.Errors + p.Errors,
+					})
+				}
+			}
+			res, rerr := s.generator.Run(execCtx, runReq)
+			total.ScannedDirs += res.ScannedDirs
+			total.ScannedFiles += res.ScannedFiles
+			total.Created += res.Created
+			total.Updated += res.Updated
+			total.Skipped += res.Skipped
+			total.Subtitles += res.Subtitles
+			total.Errors += res.Errors
+			if rerr != nil {
+				return total, rerr
+			}
 		}
-		res, rerr := s.generator.Run(ctx, runReq)
+		return total, nil
+	}
+
+	if req.DryRun {
+		res, rerr := runTargets(ctx, true, nil, nil)
 		s.finalizeJob(context.Background(), &job, rule.ID, res, rerr)
 		return job, &res, rerr
 	}
@@ -261,26 +416,14 @@ func (s *Service) StartGenerate(ctx context.Context, req GenerateRequest) (store
 
 	_ = s.store.SaveStrmJob(context.Background(), job)
 
-	runReq := strm.RunRequest{
-		Account:       acc,
-		RootFolderID:  rootID,
-		RelativeRoot:  relRoot,
-		OutputDir:     rule.OutputDir,
-		BasePlayURL:   basePlayURL,
-		PlayKey:       s.playKey,
-		Mode:          mode,
-		DryRun:        false,
-		CopySubtitles: rule.SyncSubtitles,
-		Existing:      existing,
-		// Always bind OnMedia to runCtx (never expired HTTP request ctx).
-		OnMedia: func(m cloud.Media, destPath, strmURL string) error {
-			return s.store.SaveCloudMedia(runCtx, rule.ID, m, destPath, strmURL)
-		},
+	// Always bind OnMedia to runCtx (never expired HTTP request ctx).
+	onMedia := func(m cloud.Media, destPath, strmURL string) error {
+		return s.store.SaveCloudMedia(runCtx, rule.ID, m, destPath, strmURL)
 	}
 
 	if req.SyncWait {
 		defer release()
-		res, rerr := s.generator.Run(runCtx, runReq)
+		res, rerr := runTargets(runCtx, false, nil, onMedia)
 		s.finalizeJob(context.Background(), &job, rule.ID, res, rerr)
 		return job, &res, rerr
 	}
@@ -292,13 +435,12 @@ func (s *Service) StartGenerate(ctx context.Context, req GenerateRequest) (store
 	go func() {
 		defer s.wg.Done()
 		defer release()
-		runReq.OnProgress = func(p strm.RunResult) {
+		res, rerr := runTargets(runCtx, false, func(p strm.RunResult) {
 			workerJob.ScannedDir, workerJob.Scanned = p.ScannedDirs, p.ScannedFiles
 			workerJob.Created, workerJob.Updated, workerJob.Skipped = p.Created, p.Updated, p.Skipped
 			workerJob.Subtitles, workerJob.Errors = p.Subtitles, p.Errors
 			_ = s.store.SaveStrmJob(context.Background(), workerJob)
-		}
-		res, rerr := s.generator.Run(runCtx, runReq)
+		}, onMedia)
 		s.finalizeJob(context.Background(), &workerJob, rule.ID, res, rerr)
 	}()
 

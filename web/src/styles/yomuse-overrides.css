@@ -47,3 +47,40 @@ html .layout-vertical-nav .nav-link a.ym-nav-item.router-link-exact-active {
   box-shadow: none !important;
   font-weight: 600 !important;
 }
+
+/* Global Swiss Columns contrast for Vuetify VSwitch across dark & light themes */
+html body .v-application .v-switch .v-selection-control .v-switch__track {
+  background-color: var(--ym-surface-hover);
+  border: 1px solid var(--ym-border-strong);
+  opacity: 1;
+}
+
+html body .v-application .v-switch .v-selection-control .v-switch__thumb {
+  background-color: var(--ym-ink-secondary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+html body .v-application .v-switch .v-selection-control.v-selection-control--dirty .v-switch__track {
+  background-color: var(--ym-primary);
+  border-color: var(--ym-primary);
+  opacity: 1;
+}
+
+html body .v-application .v-switch .v-selection-control.v-selection-control--dirty .v-switch__thumb {
+  background-color: var(--ym-primary-ink);
+}
+
+html body .v-application .v-switch .v-selection-control.v-selection-control--dirty.text-warning .v-switch__track {
+  background-color: var(--ym-warning);
+  border-color: var(--ym-warning);
+}
+
+html body .v-application .v-switch .v-selection-control.v-selection-control--dirty.text-success .v-switch__track {
+  background-color: var(--ym-success);
+  border-color: var(--ym-success);
+}
+
+html body .v-application .v-switch .v-selection-control.v-selection-control--dirty.text-error .v-switch__track {
+  background-color: var(--ym-danger);
+  border-color: var(--ym-danger);
+}

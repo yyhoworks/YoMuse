@@ -29,7 +29,7 @@ export function resolvePageHeaderMeta(path: string, routeTitle?: unknown): PageH
   const match = PAGE_META_MAP.find(item => normalized === item.prefix || normalized.startsWith(`${item.prefix}/`))
   if (match) return { title: match.title, subtitle: match.subtitle }
   return {
-    title: String(routeTitle || 'YoMuse'),
+    title: String(routeTitle || 'YOMUSE'),
     subtitle: '私人云端影音编排控制台',
   }
 }

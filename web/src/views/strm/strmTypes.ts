@@ -9,6 +9,7 @@ export interface StrmRule {
   sync_nfo: boolean
   linked_delete: boolean
   enabled: boolean
+  last_run_at?: number
 }
 
 export interface CloudAccount {
@@ -19,6 +20,15 @@ export interface CloudAccount {
   drive: string
   allow_proxy: boolean
   disabled: boolean
+}
+
+export interface CloudEntry {
+  id: string
+  name: string
+  dir: boolean
+  size: number
+  modified?: string
+  pickcode?: string
 }
 
 export interface LinkedDeleteItem {
@@ -40,9 +50,12 @@ export interface StrmJobStatus {
 }
 
 export interface StrmOverviewResponse {
+  base_url?: string
   rules?: StrmRule[]
+  rule_counts?: Record<string, number>
   accounts?: CloudAccount[]
   linked_delete?: LinkedDeleteItem[]
+  linked_delete_pending?: number
   total_strm?: number
   strm_total?: number
   cache?: { hits?: number; misses?: number }
@@ -57,6 +70,15 @@ export interface StrmGenerateResponse {
   created?: number
   skipped?: number
   failed?: number
+  result?: {
+    scanned_dirs?: number
+    scanned_files?: number
+    created?: number
+    updated?: number
+    skipped?: number
+    subtitles?: number
+    errors?: number
+  }
 }
 
 export interface StrmRepairResponse {
@@ -70,6 +92,16 @@ export interface StrmMigrateResponse {
   scanned?: number
   matched?: number
   updated?: number
+}
+
+export interface AccountDiagResult {
+  accountId: string
+  accountName: string
+  ok: boolean
+  latencyMs: number
+  entries: number
+  error?: string
+  raw: string
 }
 
 export interface MigrateMetricTile {

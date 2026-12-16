@@ -131,12 +131,12 @@ func (s *Service) fetchDoubanCollection(ctx context.Context, slug, mediaType str
 				mt = "电影"
 			}
 		}
-		poster := it.Cover.URL
+		poster := it.Pic.Large
 		if poster == "" {
-			poster = it.Pic.Normal
+			poster = it.Cover.URL
 		}
 		if poster == "" {
-			poster = it.Pic.Large
+			poster = it.Pic.Normal
 		}
 		poster = normalizeDoubanImgURL(poster)
 		year := strings.TrimSpace(it.Year)
