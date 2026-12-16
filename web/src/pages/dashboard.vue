@@ -165,9 +165,47 @@ function applyPreset(presetId: DashboardPresetId) {
   persistConfig(config.value)
 }
 
+const confirmingReset = ref(false)
+let resetConfirmTimer: ReturnType<typeof setTimeout> | null = null
+
+const widgetGroups = computed(() => {
+  const order: string[] = []
+  const map = new Map<string, typeof DASHBOARD_WIDGETS>()
+  for (const item of DASHBOARD_WIDGETS) {
+    if (!map.has(item.group)) {
+      order.push(item.group)
+      map.set(item.group, [])
+    }
+    map.get(item.group)!.push(item)
+  }
+  return order.map(group => ({ group, items: map.get(group)! }))
+})
+
 function resetDefault() {
+  if (!confirmingReset.value) {
+    confirmingReset.value = true
+    if (resetConfirmTimer) clearTimeout(resetConfirmTimer)
+    resetConfirmTimer = setTimeout(() => {
+      confirmingReset.value = false
+    }, 3500)
+    return
+  }
+  confirmingReset.value = false
+  if (resetConfirmTimer) {
+    clearTimeout(resetConfirmTimer)
+    resetConfirmTimer = null
+  }
   config.value = createDefaultDashboardConfig('balanced')
   persistConfig(config.value)
+}
+
+function stepRowCard(rowId: DashboardRowId, cardId: DashboardWidgetId, delta: -1 | 1) {
+  const row = visibleRows.value.find(r => r.meta.id === rowId)
+  if (!row) return
+  const pos = row.cards.indexOf(cardId)
+  const targetPos = pos + delta
+  if (pos < 0 || targetPos < 0 || targetPos >= row.cards.length) return
+  swapRowCards(rowId, cardId, row.cards[targetPos])
 }
 
 function moveRowOrder(fromId: DashboardRowId, toId: DashboardRowId) {
@@ -258,6 +296,7 @@ onDeactivated(() => {
 
 onBeforeUnmount(() => {
   if (remoteSaveTimer) clearTimeout(remoteSaveTimer)
+  if (resetConfirmTimer) clearTimeout(resetConfirmTimer)
 })
 </script>
 
@@ -334,7 +373,7 @@ onBeforeUnmount(() => {
         :style="rowGridStyle(row.meta.kind, row.cards)"
       >
         <div
-          v-for="cid in row.cards"
+          v-for="(cid, cardIdx) in row.cards"
           :key="cid"
           class="ym-card-cell"
           :class="{
@@ -348,6 +387,28 @@ onBeforeUnmount(() => {
           @drop="onCardDrop(row.meta.id, cid, $event)"
           @dragend="clearDragState"
         >
+          <div v-if="isSorting && row.cards.length > 1" class="ym-card-swap-bar">
+            <button
+              type="button"
+              class="ym-step-btn"
+              title="左移"
+              aria-label="左移卡片"
+              :disabled="cardIdx === 0"
+              @click.stop="stepRowCard(row.meta.id, cid, -1)"
+            >
+              <VIcon icon="mdi-arrow-left" size="13" />
+            </button>
+            <button
+              type="button"
+              class="ym-step-btn"
+              title="右移"
+              aria-label="右移卡片"
+              :disabled="cardIdx === row.cards.length - 1"
+              @click.stop="stepRowCard(row.meta.id, cid, 1)"
+            >
+              <VIcon icon="mdi-arrow-right" size="13" />
+            </button>
+          </div>
           <component :is="COMPONENT_MAP[cid]" v-bind="widgetProps(cid)" />
         </div>
       </div>
@@ -359,8 +420,17 @@ onBeforeUnmount(() => {
         <div class="ym-modal-head">
           <h3>自定义仪表盘</h3>
           <div class="ym-modal-head-actions">
-            <button type="button" class="ym-pill-btn" @click="resetDefault">恢复默认</button>
-            <button type="button" class="ym-pill-btn ym-pill-btn--primary" @click="configDialogOpen = false">完成</button>
+            <button
+              type="button"
+              class="ym-pill-btn"
+              :class="{ 'ym-pill-btn--danger': confirmingReset }"
+              @click="resetDefault"
+            >
+              {{ confirmingReset ? '确认恢复默认？' : '恢复默认' }}
+            </button>
+            <button type="button" class="ym-pill-btn ym-pill-btn--primary" @click="confirmingReset = false; configDialogOpen = false">
+              关闭
+            </button>
           </div>
         </div>
 
@@ -419,29 +489,30 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- 2-Column Compact Card Toggles -->
+          <!-- Grouped 2-Column Compact Card Toggles -->
           <div class="ym-modal-section">
-            <div class="ym-modal-sec-title">卡片显示</div>
-            <div class="ym-modal-grid">
-              <div
-                v-for="item in DASHBOARD_WIDGETS"
-                :key="item.id"
-                class="ym-modal-row"
-                @click="toggleWidget(item.id)"
-              >
-                <div class="ym-modal-row-info">
-                  <span class="ym-modal-row-name">{{ item.label }}</span>
-                  <span class="ym-modal-row-group">{{ item.group }}</span>
+            <div class="ym-modal-sec-title">卡片显示（即时保存）</div>
+            <div class="ym-modal-groups">
+              <div v-for="grp in widgetGroups" :key="grp.group" class="ym-modal-group">
+                <div class="ym-modal-group-title">{{ grp.group }}</div>
+                <div class="ym-modal-grid">
+                  <button
+                    v-for="item in grp.items"
+                    :key="item.id"
+                    type="button"
+                    role="switch"
+                    :aria-checked="config.enabled[item.id]"
+                    class="ym-modal-row"
+                    @click="toggleWidget(item.id)"
+                  >
+                    <span class="ym-modal-row-name">{{ item.label }}</span>
+                    <span
+                      class="ym-modal-switch"
+                      :class="{ 'is-on': config.enabled[item.id] }"
+                      aria-hidden="true"
+                    />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  role="switch"
-                  :aria-checked="config.enabled[item.id]"
-                  :aria-label="item.label"
-                  class="ym-modal-switch"
-                  :class="{ 'is-on': config.enabled[item.id] }"
-                  @click.stop="toggleWidget(item.id)"
-                />
               </div>
             </div>
           </div>
@@ -559,7 +630,7 @@ onBeforeUnmount(() => {
   min-inline-size: 0;
   min-block-size: 0;
 
-  > :not(.ym-swap-tag) {
+  > :not(.ym-card-swap-bar) {
     flex: 1 1 auto;
     inline-size: 100%;
     block-size: 100%;
@@ -578,9 +649,22 @@ onBeforeUnmount(() => {
   }
 }
 
+.ym-card-swap-bar {
+  position: absolute;
+  z-index: 4;
+  inset-block-start: 8px;
+  inset-inline-end: 8px;
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--ym-border-strong);
+  border-radius: 9px;
+  background: var(--ym-surface);
+}
+
 .ym-config-modal {
   border: 1px solid var(--ym-border);
-  border-radius: 16px;
+  border-radius: var(--ym-radius-modal, 22px);
   background: var(--ym-surface);
   overflow: hidden;
 }
@@ -599,12 +683,6 @@ onBeforeUnmount(() => {
     color: var(--ym-ink);
     font-size: 16px;
     font-weight: 720;
-  }
-
-  p {
-    margin: 3px 0 0;
-    color: var(--ym-ink-muted);
-    font-size: 12px;
   }
 }
 
@@ -638,6 +716,17 @@ onBeforeUnmount(() => {
     &:hover {
       color: var(--ym-primary-ink);
       filter: brightness(1.08);
+    }
+  }
+
+  &--danger {
+    border-color: var(--ym-danger);
+    background: var(--ym-danger-soft);
+    color: var(--ym-danger);
+
+    &:hover {
+      border-color: var(--ym-danger);
+      color: var(--ym-danger);
     }
   }
 }
@@ -728,6 +817,24 @@ onBeforeUnmount(() => {
   font-weight: 600;
 }
 
+.ym-modal-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ym-modal-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ym-modal-group-title {
+  color: var(--ym-ink-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
 .ym-modal-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -739,22 +846,18 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  inline-size: 100%;
   padding: 9px 11px;
   border: 1px solid var(--ym-border);
   border-radius: 10px;
   background: var(--ym-surface-2);
+  font: inherit;
+  text-align: start;
   cursor: pointer;
 
   &:hover {
     border-color: var(--ym-border-strong);
   }
-}
-
-.ym-modal-row-info {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-inline-size: 0;
 }
 
 .ym-modal-row-name {
@@ -764,11 +867,6 @@ onBeforeUnmount(() => {
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.ym-modal-row-group {
-  color: var(--ym-ink-muted);
-  font-size: 10.5px;
 }
 
 .ym-modal-switch {
@@ -800,7 +898,7 @@ onBeforeUnmount(() => {
     background: var(--ym-primary);
 
     &::after {
-      background: white;
+      background: var(--ym-primary-ink);
       transform: translateX(17px);
     }
   }

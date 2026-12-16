@@ -48,12 +48,33 @@ const migrateOutputDir = ref('')
 const migrateOldPrefix = ref('')
 const migrateNewPrefix = ref('')
 
-// Drawer state
+// Centered modal state for rule & account editing
 const drawerRef = ref<InstanceType<typeof StrmDrawer> | null>(null)
 const drawerOpen = ref(false)
 const drawerKind = ref<'rule' | 'account'>('rule')
+const drawerError = ref('')
+const drawerSaving = ref(false)
+const drawerDeleting = ref(false)
+const drawerBusy = computed(() => drawerSaving.value || drawerDeleting.value)
+const drawerSessionSeq = ref(0)
 const editingRule = ref<StrmRule | null>(null)
 const editingAccount = ref<CloudAccount | null>(null)
+
+watch(drawerOpen, open => {
+  if (!open) {
+    drawerSessionSeq.value += 1
+    drawerError.value = ''
+  }
+})
+
+// Destructive delete confirmation guard
+const deleteConfirmOpen = ref(false)
+const pendingDelete = ref<{
+  kind: 'rule' | 'account'
+  id: string
+  name: string
+  linkedRuleCount: number
+} | null>(null)
 
 // Visual directory picker state
 const pickerOpen = ref(false)
@@ -145,25 +166,33 @@ async function fetchOverview(silent = false) {
 }
 
 function openAddRule() {
+  drawerSessionSeq.value += 1
   drawerKind.value = 'rule'
+  drawerError.value = ''
   editingRule.value = null
   drawerOpen.value = true
 }
 
 function openEditRule(rule: StrmRule) {
+  drawerSessionSeq.value += 1
   drawerKind.value = 'rule'
+  drawerError.value = ''
   editingRule.value = rule
   drawerOpen.value = true
 }
 
 function openAddAccount() {
+  drawerSessionSeq.value += 1
   drawerKind.value = 'account'
+  drawerError.value = ''
   editingAccount.value = null
   drawerOpen.value = true
 }
 
 function openEditAccount(account: CloudAccount) {
+  drawerSessionSeq.value += 1
   drawerKind.value = 'account'
+  drawerError.value = ''
   editingAccount.value = account
   drawerOpen.value = true
 }
@@ -292,42 +321,52 @@ async function quickToggleRule(rule: StrmRule, field: 'enabled' | 'sync_subtitle
 }
 
 async function saveRule(draft: RuleDraft) {
+  if (drawerBusy.value) return
+  drawerError.value = ''
   if (!draft.name.trim() || !draft.account_id || !draft.output_dir.trim()) {
-    showNotice('error', '请填写规则名称、所属网盘与本地输出目录')
+    drawerError.value = '请填写规则名称、所属网盘与本地输出目录'
     return
   }
+  const seq = drawerSessionSeq.value
+  drawerSaving.value = true
   try {
     await api.post('strm/rules', draft)
-    drawerOpen.value = false
+    if (seq === drawerSessionSeq.value) {
+      drawerOpen.value = false
+    }
     showNotice('success', 'STRM 规则已保存')
     await fetchOverview()
   } catch (err: unknown) {
-    showNotice('error', getErrorMessage(err, '保存规则失败'))
+    const msg = getErrorMessage(err, '保存规则失败')
+    if (seq === drawerSessionSeq.value && drawerOpen.value) {
+      drawerError.value = msg
+    } else {
+      showNotice('error', msg)
+    }
+  } finally {
+    drawerSaving.value = false
   }
 }
 
-async function deleteRule(id: string) {
-  try {
-    await api.delete(`strm/rules/${encodeURIComponent(id)}`)
-    drawerOpen.value = false
-    showNotice('success', '规则已删除（已生成的本地与网盘文件不受影响）')
-    await fetchOverview()
-  } catch (err: unknown) {
-    showNotice('error', getErrorMessage(err, '删除规则失败'))
+function requestDeleteRule(id: string) {
+  if (drawerBusy.value) return
+  const target = rules.value.find(r => r.id === id)
+  pendingDelete.value = {
+    kind: 'rule',
+    id,
+    name: target?.name || id,
+    linkedRuleCount: 0,
   }
+  deleteConfirmOpen.value = true
 }
 
 async function saveAccount(draft: AccountDraft) {
+  if (drawerBusy.value) return
+  drawerError.value = ''
   if (!draft.name.trim()) {
-    showNotice('error', '请输入账号名称')
+    drawerError.value = '请输入账号名称'
     return
   }
-  const secretKey =
-    draft.provider === '139'
-      ? 'authorization'
-      : draft.provider === 'ali' || draft.provider === 'quark_tv'
-        ? 'refresh_token'
-        : 'cookie'
   const payload: Record<string, unknown> = {
     id: draft.id || '',
     name: draft.name.trim(),
@@ -337,27 +376,110 @@ async function saveAccount(draft: AccountDraft) {
     allow_proxy: draft.allow_proxy,
     disabled: draft.disabled,
   }
-  if (draft.secretValue.trim()) {
-    payload.secrets = { [secretKey]: draft.secretValue.trim() }
+  if (draft.provider === 'quarktv') {
+    const secrets: Record<string, string> = {}
+    const accessToken = draft.accessToken.trim()
+    const refreshToken = draft.secretValue.trim()
+    const refreshEndpoint = draft.refreshEndpoint.trim()
+    if (refreshEndpoint && !refreshEndpoint.startsWith('https://')) {
+      drawerError.value = '夸克 TV 续期服务地址必须使用 https:// 开头'
+      return
+    }
+    if (accessToken) secrets.access_token = accessToken
+    if (refreshToken) secrets.refresh_token = refreshToken
+    if (refreshEndpoint) secrets.refresh_endpoint = refreshEndpoint
+    if (!draft.id && !accessToken && !(refreshToken && refreshEndpoint)) {
+      drawerError.value = '新增夸克 TV 账号需填写 Access Token，或同时填写 Refresh Token 与 HTTPS 续期服务地址'
+      return
+    }
+    if (refreshToken && !refreshEndpoint && !accessToken) {
+      drawerError.value = '仅填写 Refresh Token 时须同时填写 HTTPS 续期服务地址，或直接填写 Access Token'
+      return
+    }
+    if (Object.keys(secrets).length > 0) {
+      payload.secrets = secrets
+    }
+  } else {
+    const secretKey =
+      draft.provider === '139'
+        ? 'authorization'
+        : draft.provider === 'ali'
+          ? 'refresh_token'
+          : 'cookie'
+    if (draft.secretValue.trim()) {
+      payload.secrets = { [secretKey]: draft.secretValue.trim() }
+    }
   }
+  const seq = drawerSessionSeq.value
+  drawerSaving.value = true
   try {
     await api.post('strm/accounts', payload)
-    drawerOpen.value = false
+    if (seq === drawerSessionSeq.value) {
+      drawerOpen.value = false
+    }
     showNotice('success', '网盘账号已保存')
     await fetchOverview()
   } catch (err: unknown) {
-    showNotice('error', getErrorMessage(err, '保存网盘账号失败'))
+    const msg = getErrorMessage(err, '保存网盘账号失败')
+    if (seq === drawerSessionSeq.value && drawerOpen.value) {
+      drawerError.value = msg
+    } else {
+      showNotice('error', msg)
+    }
+  } finally {
+    drawerSaving.value = false
   }
 }
 
-async function deleteAccount(id: string) {
+function requestDeleteAccount(id: string) {
+  if (drawerBusy.value) return
+  const target = accounts.value.find(a => a.id === id)
+  const linkedRuleCount = rules.value.filter(r => r.account_id === id).length
+  pendingDelete.value = {
+    kind: 'account',
+    id,
+    name: target?.name || id,
+    linkedRuleCount,
+  }
+  deleteConfirmOpen.value = true
+}
+
+async function confirmDeleteTarget() {
+  if (drawerBusy.value) return
+  const target = pendingDelete.value
+  if (!target) return
+  const seq = drawerSessionSeq.value
+  drawerDeleting.value = true
   try {
-    await api.delete(`strm/accounts/${encodeURIComponent(id)}`)
-    drawerOpen.value = false
-    showNotice('success', '网盘账号已删除')
+    if (target.kind === 'rule') {
+      await api.delete(`strm/rules/${encodeURIComponent(target.id)}`)
+      deleteConfirmOpen.value = false
+      pendingDelete.value = null
+      if (seq === drawerSessionSeq.value) {
+        drawerOpen.value = false
+      }
+      showNotice('success', `规则「${target.name}」已删除（已生成的本地与网盘文件不受影响）`)
+    } else {
+      await api.delete(`strm/accounts/${encodeURIComponent(target.id)}`)
+      deleteConfirmOpen.value = false
+      pendingDelete.value = null
+      if (seq === drawerSessionSeq.value) {
+        drawerOpen.value = false
+      }
+      showNotice('success', `网盘账号「${target.name}」已删除`)
+    }
     await fetchOverview()
   } catch (err: unknown) {
-    showNotice('error', getErrorMessage(err, '删除网盘账号失败'))
+    deleteConfirmOpen.value = false
+    pendingDelete.value = null
+    const fallback = target.kind === 'rule' ? '删除规则失败' : '删除网盘账号失败'
+    const msg = getErrorMessage(err, fallback)
+    if (seq === drawerSessionSeq.value && drawerOpen.value) {
+      drawerError.value = msg
+    }
+    showNotice('error', msg)
+  } finally {
+    drawerDeleting.value = false
   }
 }
 
@@ -430,11 +552,15 @@ async function runRepair(dryRun: boolean) {
 }
 
 async function runMigratePrefix(dryRun: boolean) {
+  if (!migrateOutputDir.value.trim() || !migrateOldPrefix.value.trim() || !migrateNewPrefix.value.trim()) {
+    showNotice('error', '请先填写本地 STRM 根目录、旧播放前缀与新播放前缀')
+    return
+  }
   try {
     const data = await api.post<StrmMigrateResponse>('strm/migrate-prefix', {
-      output_dir: migrateOutputDir.value,
-      old_prefix: migrateOldPrefix.value,
-      new_prefix: migrateNewPrefix.value,
+      output_dir: migrateOutputDir.value.trim(),
+      old_prefix: migrateOldPrefix.value.trim(),
+      new_prefix: migrateNewPrefix.value.trim(),
       dry_run: dryRun,
     })
     maintenanceOutput.value = `${dryRun ? '[试运行] ' : ''}扫描 ${data.scanned ?? 0} · 匹配 ${data.matched ?? 0} · 更新 ${data.updated ?? 0}`
@@ -493,7 +619,7 @@ onBeforeUnmount(stopPolling)
             type="button"
             role="tab"
             :aria-selected="activeTab === 'rules'"
-            class="ym-seg-tab"
+            class="ym-seg-tab tabular-nums"
             :class="{ 'is-active': activeTab === 'rules' }"
             @click="activeTab = 'rules'"
           >
@@ -503,7 +629,7 @@ onBeforeUnmount(stopPolling)
             type="button"
             role="tab"
             :aria-selected="activeTab === 'accounts'"
-            class="ym-seg-tab"
+            class="ym-seg-tab tabular-nums"
             :class="{ 'is-active': activeTab === 'accounts' }"
             @click="activeTab = 'accounts'"
           >
@@ -548,7 +674,7 @@ onBeforeUnmount(stopPolling)
             <VBtn v-if="jobStatus.failed > 0" size="x-small" color="warning" variant="tonal" @click="retryFailed">重试失败项</VBtn>
           </div>
         </div>
-        <VProgressLinear :model-value="jobStatus.active ? jobStatus.progress || 35 : 100" :indeterminate="jobStatus.active && !jobStatus.progress" color="primary" height="4" rounded />
+        <VProgressLinear :model-value="jobStatus.active ? (jobStatus.progress || 0) : 100" :indeterminate="jobStatus.active && !jobStatus.progress" color="primary" height="4" rounded />
       </div>
 
       <!-- TAB 1: Rules & Sync (Fixed-Layout Zero-Overflow Table) -->
@@ -577,9 +703,11 @@ onBeforeUnmount(stopPolling)
             </template>
             <template v-else-if="accounts.length === 1">
               <span class="ym-single-cloud-chip">
-                <span class="ym-dot-ok" />
+                <span :class="accounts[0].disabled ? 'ym-dot-warn' : 'ym-dot-ok'" />
                 <strong>{{ accounts[0].name }}</strong>
-                <span class="ym-mono text-medium-emphasis">{{ accounts[0].provider }} · {{ accounts[0].allow_proxy ? '中转' : '302' }}</span>
+                <span class="ym-mono text-medium-emphasis">
+                  {{ accounts[0].provider }} · {{ accounts[0].disabled ? '已停用' : accounts[0].allow_proxy ? '中转' : '302' }}
+                </span>
               </span>
               <VBtn size="x-small" variant="text" color="primary" :loading="testingAccountId === accounts[0].id" @click="testAccount(accounts[0])">测活</VBtn>
               <VBtn size="x-small" variant="text" @click="openEditAccount(accounts[0])">编辑</VBtn>
@@ -674,6 +802,15 @@ onBeforeUnmount(stopPolling)
           </table>
         </div>
 
+        <div v-else-if="accounts.length === 0" class="ym-empty-state">
+          <div class="mb-3">尚未接入网盘账号。请先添加 115 / 移动云盘 / 夸克 / 阿里云盘账号，再创建目录映射规则。</div>
+          <div class="d-inline-flex gap-2 flex-wrap justify-center">
+            <VBtn size="small" color="primary" variant="flat" prepend-icon="mdi-cloud-plus-outline" @click="openAddAccount">
+              先添加网盘
+            </VBtn>
+            <VBtn size="small" variant="tonal" @click="activeTab = 'ops'">从 YoLink / MP3 导入</VBtn>
+          </div>
+        </div>
         <div v-else class="ym-empty-state">
           暂无 STRM 目录规则，点击右上角「新增规则」添加网盘目录映射。
         </div>
@@ -690,7 +827,7 @@ onBeforeUnmount(stopPolling)
                   {{ acc.provider }} · {{ acc.allow_proxy ? '服务器中转' : '302 直连' }} · 根 {{ acc.root || '0' }}
                 </div>
               </div>
-              <VChip size="x-small" :color="acc.disabled ? 'warning' : 'success'" variant="tonal">
+              <VChip size="x-small" :color="acc.disabled ? 'warning' : 'success'" variant="tonal" class="tabular-nums">
                 {{ acc.disabled ? '已停用' : accountLatencies[acc.id] ? `${accountLatencies[acc.id]} ms` : '就绪' }}
               </VChip>
             </div>
@@ -728,7 +865,7 @@ onBeforeUnmount(stopPolling)
             </div>
             <div class="ym-diag-step">
               <span>2. 根目录列举</span>
-              <VChip size="x-small" :color="diagResult.ok ? 'primary' : 'error'" variant="tonal">
+              <VChip size="x-small" :color="diagResult.ok ? 'primary' : 'error'" variant="tonal" class="tabular-nums">
                 {{ diagResult.ok ? `${diagResult.entries} 项` : '中断' }}
               </VChip>
             </div>
@@ -762,7 +899,7 @@ onBeforeUnmount(stopPolling)
       </div>
     </VCard>
 
-    <!-- Slide-Over Drawer for Rule & Account Edit -->
+    <!-- Centered Modal for Rule & Account Edit -->
     <StrmDrawer
       ref="drawerRef"
       v-model="drawerOpen"
@@ -770,10 +907,13 @@ onBeforeUnmount(stopPolling)
       :accounts="accounts"
       :initial-rule="editingRule"
       :initial-account="editingAccount"
+      :error-text="drawerError"
+      :saving="drawerSaving"
+      :busy="drawerBusy"
       @save-rule="saveRule"
-      @delete-rule="deleteRule"
+      @delete-rule="requestDeleteRule"
       @save-account="saveAccount"
-      @delete-account="deleteAccount"
+      @delete-account="requestDeleteAccount"
       @browse-remote="openBrowseForRule"
     />
 
@@ -788,6 +928,32 @@ onBeforeUnmount(stopPolling)
       @submit-generate="handleTargetedGenerate"
       @picked-dir="handlePickedDir"
     />
+
+    <!-- Destructive Delete Confirmation Guard -->
+    <VDialog v-model="deleteConfirmOpen" max-width="420">
+      <VCard>
+        <VCardTitle class="text-subtitle-1 font-weight-bold">
+          {{ pendingDelete?.kind === 'account' ? '确认删除网盘账号？' : '确认删除 STRM 规则？' }}
+        </VCardTitle>
+        <VCardText class="text-body-2 text-medium-emphasis">
+          <template v-if="pendingDelete?.kind === 'account'">
+            即将删除网盘账号「{{ pendingDelete.name }}」。
+            <span v-if="pendingDelete.linkedRuleCount > 0" class="text-warning font-weight-medium">
+              当前有 {{ pendingDelete.linkedRuleCount }} 条 STRM 规则关联此账号，删除后相关 302 播放与同步将失效。
+            </span>
+            <span v-else>不会删除网盘中的实际文件。</span>
+          </template>
+          <template v-else>
+            即将删除规则「{{ pendingDelete?.name }}」，已生成的本地 STRM 与网盘文件不受影响。
+          </template>
+        </VCardText>
+        <VCardActions>
+          <VSpacer />
+          <VBtn size="small" variant="text" :disabled="drawerDeleting" @click="deleteConfirmOpen = false">取消</VBtn>
+          <VBtn size="small" color="error" variant="flat" :loading="drawerDeleting" :disabled="drawerBusy" @click="confirmDeleteTarget">确认删除</VBtn>
+        </VCardActions>
+      </VCard>
+    </VDialog>
 
     <!-- Full-Scan Confirmation Guard -->
     <VDialog v-model="fullConfirmOpen" max-width="420">
@@ -874,7 +1040,7 @@ onBeforeUnmount(stopPolling)
   &.is-active {
     background: var(--ym-surface);
     color: var(--ym-ink);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+    box-shadow: var(--ym-shadow-sm);
   }
 }
 
@@ -916,6 +1082,13 @@ onBeforeUnmount(stopPolling)
   block-size: 7px;
   border-radius: 999px;
   background: var(--ym-success);
+}
+
+.ym-dot-warn {
+  inline-size: 7px;
+  block-size: 7px;
+  border-radius: 999px;
+  background: var(--ym-warning);
 }
 
 .ym-table-scroll {

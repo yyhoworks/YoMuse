@@ -63,11 +63,15 @@ const actionColors = ['primary', 'success', 'warning', 'info', 'secondary', 'err
   transition: background-color 0.18s ease, transform 0.18s ease;
 }
 
-.dashboard-quick-action:hover,
-.dashboard-quick-action:focus-visible {
-  background: rgba(var(--v-theme-primary), 0.06);
-  outline: none;
+.dashboard-quick-action:hover {
+  background: var(--ym-primary-soft);
   transform: translateY(-1px);
+}
+
+.dashboard-quick-action:focus-visible {
+  background: var(--ym-primary-soft);
+  outline: 2px solid var(--ym-primary);
+  outline-offset: 2px;
 }
 
 .dashboard-quick-action span {

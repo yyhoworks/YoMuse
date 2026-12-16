@@ -14,9 +14,8 @@ $header: ".layout-navbar";
   // SECTION  Layout Navbar
   // 👉 Elevated navbar
   @if variables.$vertical-nav-navbar-style == "elevated" {
-    // Add transition
     #{$header} {
-      transition: padding 0.2s ease;
+      transition: background-color 0.2s ease, box-shadow 0.2s ease;
     }
 
     // If navbar is contained => Add border radius to header

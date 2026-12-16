@@ -23,6 +23,8 @@ export interface AccountDraft {
   allow_proxy: boolean
   disabled: boolean
   secretValue: string
+  accessToken: string
+  refreshEndpoint: string
 }
 
 const props = defineProps<{
@@ -31,6 +33,9 @@ const props = defineProps<{
   accounts: CloudAccount[]
   initialRule?: StrmRule | null
   initialAccount?: CloudAccount | null
+  errorText?: string
+  saving?: boolean
+  busy?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -70,6 +75,8 @@ const accountForm = reactive<AccountDraft>({
   allow_proxy: false,
   disabled: false,
   secretValue: '',
+  accessToken: '',
+  refreshEndpoint: '',
 })
 
 const isEditing = computed(() =>
@@ -102,6 +109,8 @@ function syncFromProps() {
       allow_proxy: a?.allow_proxy ?? false,
       disabled: a?.disabled ?? false,
       secretValue: '',
+      accessToken: '',
+      refreshEndpoint: '',
     })
   }
 }
@@ -140,10 +149,13 @@ watch(
         <span class="ym-drawer-title">
           {{ kind === 'rule' ? (isEditing ? '编辑规则' : '新增规则') : (isEditing ? '编辑网盘' : '添加网盘') }}
         </span>
-        <VBtn icon="mdi-close" size="x-small" variant="text" @click="emit('update:modelValue', false)" />
+        <VBtn icon="mdi-close" size="x-small" variant="text" aria-label="关闭" @click="emit('update:modelValue', false)" />
       </div>
 
       <div class="ym-drawer-body">
+        <VAlert v-if="errorText" type="error" variant="tonal" density="compact" class="mb-3">
+          {{ errorText }}
+        </VAlert>
         <template v-if="kind === 'rule'">
           <VTextField v-model="ruleForm.name" label="规则名称" density="compact" variant="outlined" class="mb-3" />
           <VSelect
@@ -216,7 +228,34 @@ watch(
             variant="outlined"
             class="mb-3"
           />
+          <template v-if="accountForm.provider === 'quarktv'">
+            <VTextarea
+              v-model="accountForm.accessToken"
+              :label="isEditing ? '更新 Access Token（留空保留原值）' : 'Access Token（推荐直接填写）'"
+              rows="2"
+              density="compact"
+              variant="outlined"
+              class="mb-3"
+            />
+            <VTextarea
+              v-model="accountForm.secretValue"
+              :label="isEditing ? '更新 Refresh Token（可选，配合 HTTPS 续期服务）' : 'Refresh Token（可选，配合 HTTPS 续期服务）'"
+              rows="2"
+              density="compact"
+              variant="outlined"
+              class="mb-3"
+            />
+            <VTextField
+              v-model="accountForm.refreshEndpoint"
+              label="HTTPS 续期服务地址（可选，仅用 Refresh Token 时必填）"
+              placeholder="例如 https://refresh.example.test/quarktv"
+              density="compact"
+              variant="outlined"
+              class="mb-3"
+            />
+          </template>
           <VTextarea
+            v-else
             v-model="accountForm.secretValue"
             :label="isEditing ? '更新凭据（留空则保留原凭据）' : '凭据（Cookie / Token）'"
             rows="3"
@@ -237,6 +276,7 @@ watch(
           size="small"
           color="error"
           variant="tonal"
+          :disabled="busy || saving"
           @click="emit('delete-rule', ruleForm.id)"
         >
           删除规则
@@ -246,16 +286,19 @@ watch(
           size="small"
           color="error"
           variant="tonal"
+          :disabled="busy || saving"
           @click="emit('delete-account', accountForm.id)"
         >
           删除账号
         </VBtn>
         <VSpacer />
-        <VBtn size="small" variant="text" @click="emit('update:modelValue', false)">取消</VBtn>
+        <VBtn size="small" variant="text" :disabled="busy || saving" @click="emit('update:modelValue', false)">取消</VBtn>
         <VBtn
           size="small"
           color="primary"
           variant="flat"
+          :loading="saving"
+          :disabled="busy"
           @click="kind === 'rule' ? emit('save-rule', { ...ruleForm }) : emit('save-account', { ...accountForm })"
         >
           保存
@@ -270,7 +313,7 @@ watch(
   display: flex;
   flex-direction: column;
   border: 1px solid var(--ym-border);
-  border-radius: 16px;
+  border-radius: var(--ym-radius-modal, 22px);
   background: var(--ym-surface);
   overflow: hidden;
 }

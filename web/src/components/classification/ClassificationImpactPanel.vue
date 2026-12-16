@@ -703,7 +703,8 @@ function changedFieldLabel(field: string): string {
 .classification-impact-truncated {
   margin: 0;
   padding: 8px 10px;
-  border-inline-start: 3px solid rgb(var(--v-theme-warning));
+  border: 1px solid rgba(var(--v-theme-warning), 0.36);
+  border-radius: 8px;
   background: rgba(var(--v-theme-warning), 0.08);
   font-size: 0.8125rem;
 }
@@ -849,7 +850,8 @@ function changedFieldLabel(field: string): string {
   align-items: flex-start;
   gap: 8px;
   padding: 10px;
-  border-inline-start: 3px solid rgb(var(--v-theme-warning));
+  border: 1px solid rgba(var(--v-theme-warning), 0.36);
+  border-radius: 8px;
   background: rgba(var(--v-theme-warning), 0.08);
 }
 

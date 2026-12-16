@@ -2,6 +2,17 @@
 
 All notable changes to **YoMuse** are documented in this file.
 
+## [v0.2.4] - 2026-12-16
+
+### Added
+- **产品与设计规范双基线同步**（`PRODUCT.md`、`DESIGN.md`、`.impeccable/config.json`）：建立 Impeccable 产品真值文档与 `comp-first` 工作流配置，将 `DESIGN.md` 同步至 `v0.2.3+` 现状（全大写 `YOMUSE`、方案 3 去条化自适应首页、全局 22px 居中弹窗、STRM 工作台与 `/setting` 冻结策略）。
+- **首页自定义分组、键盘换卡与防误触确认**（`web/src/pages/dashboard.vue`、`CloudStrmCard.vue`）：配置弹窗 18 项开关按 6 个语义分组呈现并统一 22px 圆角；「恢复默认」升级为两步防呆确认；排序态为同行多卡新增 `← / →` 键盘与触屏换卡按钮；多云空间卡将告警/停用盘置顶、明确展示「另有 N 盘」溢出提示，并在任意时刻刷新失败时提供内联重试入口。
+- **STRM 工作台删除护栏、弹窗内联报错与夸克 TV 凭据完善**（`web/src/pages/strm.vue`、`StrmDrawer.vue`、`StrmOpsTab.vue`）：为删除 STRM 规则与网盘账号新增居中二次确认弹窗（删账号提示关联规则数）；校验与保存失败改在弹窗内联展示（并带会话隔离与保存/删除互斥锁防止并发覆写或串错）；夸克 TV（`quarktv`）表单补齐 `Access Token`、`Refresh Token` 与 `HTTPS 续期服务地址` 字段及组合校验；0 账号空态优先引导「先添加网盘」或导入。
+
+### Fixed
+- **全仓样式告警清零与键盘无障碍加固**（`yomuse-tokens.scss`、`yomuse-overrides.css`、`common.scss`、`plugin-shell.scss`、`ClassificationImpactPanel.vue`、`SiteImportDialog.vue`、`VerticalNavLayout.vue`）：清零全部 12 处 Impeccable 真实告警（移除渐变文字、3–4px 左侧粗彩条改 1px 瑞士语义细边框、移除布局 `padding` 过渡动画）；补齐全局 `2px solid var(--ym-primary)` `:focus-visible` 焦点环；修复 `StrmDirPickerDialog` 目录树嵌套交互控件与关闭按钮 `aria-label`，以及 `StrmKpiStrip` 无障碍标签丢失实时指标的问题。
+- **方案 3 去条化收口、状态映射与等宽数字修正**（`AnalyticsScheduler.vue`、`StrmOpsTab.vue`、`DashboardRecentImports.vue`、`DashboardSystemInfo.vue`、`AnalyticsProcesses.vue`、`AnalyticsMediaStatistic.vue`）：移除后台任务卡残留的 `VProgressLinear` 改为极简等宽百分比；延迟回收站映射后端真实状态（`pending`/`processing`/`trashed`/`undone`/`failed`）并展示 `error_msg`；修复单网盘停用绿点失真、前缀迁移空值未拦截与 `.mono` 无效类名，补齐动态数值 `tabular-nums`。
+
 ## [v0.2.3] - 2026-12-16
 
 ### Added

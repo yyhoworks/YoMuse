@@ -1309,36 +1309,19 @@ html[data-theme='plain'][data-glass-color-scheme='light'] :is(.workflow-task-car
   );
 }
 
-// 文本样式：融合明度自适应前景与当前主色，兼顾暗房黑与瑞士白下的标题辨识度
-.text-moviepilot {
-  background-clip: text;
-  background-image: linear-gradient(
-    to bottom right,
-    color-mix(in oklab, var(--mp-primary-fg) 84%, var(--mp-semantic-fg-anchor)),
-    color-mix(in oklab, rgb(var(--v-theme-primary)) var(--mp-semantic-fg-mix), var(--mp-semantic-fg-anchor))
-  );
-  color: transparent;
-}
-
+// 文本样式：瑞士纯色语义主色，拒绝装饰性渐变字
+.text-moviepilot,
 .text-yomuse {
-  background-clip: text;
-  background-image: linear-gradient(
-    to bottom right,
-    color-mix(in oklab, var(--mp-primary-fg) 84%, var(--mp-semantic-fg-anchor)),
-    color-mix(in oklab, rgb(var(--v-theme-primary)) var(--mp-semantic-fg-mix), var(--mp-semantic-fg-anchor))
-  );
-  color: transparent;
+  color: var(--ym-primary, rgb(var(--v-theme-primary)));
 }
 
 // 品牌字标基础排版样式
 .yomuse-wordmark,
 .moviepilot-wordmark {
-  background: linear-gradient(135deg, rgb(var(--v-theme-on-surface)) 30%, rgba(var(--v-theme-primary), 1) 100%);
-  background-clip: text;
+  color: var(--ym-ink, rgb(var(--v-theme-on-surface)));
   font-weight: 800;
   letter-spacing: 0.03em;
   line-height: 1.2;
-  -webkit-text-fill-color: transparent;
   text-transform: uppercase;
 }
 

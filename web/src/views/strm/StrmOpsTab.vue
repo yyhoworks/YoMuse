@@ -28,6 +28,27 @@ const historyDeletes = computed(() => props.linkedDeleteQueue.filter(i => i.stat
 const visibleHistoryDeletes = computed(() =>
   showAllHistory.value ? historyDeletes.value : historyDeletes.value.slice(0, 5),
 )
+
+function formatDeleteStatus(status: string) {
+  switch (status) {
+    case 'pending':
+      return '待执行'
+    case 'processing':
+      return '执行中'
+    case 'trashed':
+    case 'done':
+    case 'deleted':
+      return '已完成（回收站/清理）'
+    case 'undone':
+    case 'cancelled':
+      return '已撤销'
+    case 'failed':
+    case 'error':
+      return '执行失败'
+    default:
+      return status
+  }
+}
 </script>
 
 <template>
@@ -54,7 +75,7 @@ const visibleHistoryDeletes = computed(() =>
         <div>
           <div class="ym-ops-head">
             <span class="ym-ops-title">Emby 延迟回收站</span>
-            <VChip size="x-small" :color="pendingDeletes.length > 0 ? 'warning' : 'success'" variant="tonal">
+            <VChip size="x-small" :color="pendingDeletes.length > 0 ? 'warning' : 'success'" variant="tonal" class="tabular-nums">
               {{ pendingDeletes.length }} 待执行
             </VChip>
           </div>
@@ -62,7 +83,8 @@ const visibleHistoryDeletes = computed(() =>
             <div v-for="item in pendingDeletes" :key="item.id" class="ym-del-item">
               <div class="ym-del-copy">
                 <div class="ym-del-name">{{ item.name }}</div>
-                <div class="ym-del-path ym-mono">{{ item.dest_path }} · {{ item.status }}</div>
+                <div class="ym-del-path ym-mono">{{ item.dest_path }} · {{ formatDeleteStatus(item.status) }}</div>
+                <div v-if="item.error_msg" class="text-caption text-error mt-1">{{ item.error_msg }}</div>
               </div>
               <VBtn
                 size="x-small"
@@ -76,7 +98,8 @@ const visibleHistoryDeletes = computed(() =>
             <div v-for="item in visibleHistoryDeletes" :key="item.id" class="ym-del-item">
               <div class="ym-del-copy">
                 <div class="ym-del-name">{{ item.name }}</div>
-                <div class="ym-del-path ym-mono">{{ item.dest_path }} · {{ item.status }}</div>
+                <div class="ym-del-path ym-mono">{{ item.dest_path }} · {{ formatDeleteStatus(item.status) }}</div>
+                <div v-if="item.error_msg" class="text-caption text-error mt-1">{{ item.error_msg }}</div>
               </div>
             </div>
             <VBtn
@@ -84,7 +107,7 @@ const visibleHistoryDeletes = computed(() =>
               size="x-small"
               variant="text"
               color="primary"
-              class="align-self-start px-1"
+              class="align-self-start px-1 tabular-nums"
               @click="showAllHistory = !showAllHistory"
             >
               {{ showAllHistory ? '收起历史记录' : `展开其余 ${historyDeletes.length - 5} 条历史记录` }}
@@ -101,6 +124,7 @@ const visibleHistoryDeletes = computed(() =>
           <VTextField
             :model-value="migrateOutputDir"
             label="本地 STRM 根目录"
+            placeholder="例如 /strm/media"
             density="compact"
             variant="outlined"
             hide-details
@@ -110,6 +134,7 @@ const visibleHistoryDeletes = computed(() =>
           <VTextField
             :model-value="migrateOldPrefix"
             label="旧播放前缀"
+            placeholder="例如 http://192.168.1.10:8095"
             density="compact"
             variant="outlined"
             hide-details
@@ -119,6 +144,7 @@ const visibleHistoryDeletes = computed(() =>
           <VTextField
             :model-value="migrateNewPrefix"
             label="新播放前缀"
+            placeholder="例如 http://192.168.1.10:8798"
             density="compact"
             variant="outlined"
             hide-details

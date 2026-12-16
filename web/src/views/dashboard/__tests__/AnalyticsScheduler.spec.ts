@@ -225,11 +225,12 @@ describe('AnalyticsScheduler', () => {
     const completedItem = listItemByText(wrapper, '已完成的电影')
     expect(runningItem.vm.$.vnode.key).toBe('transfer-tmdb-42-2')
     expect(runningItem.text()).toContain('1 / 3 个文件')
-    expect(runningItem.text()).toContain('进行中')
-    expect(runningItem.findComponent({ name: 'VProgressLinear' }).props('modelValue')).toBe(33)
+    expect(runningItem.text()).toContain('33% · 进行中')
+    expect(runningItem.findComponent({ name: 'VProgressLinear' }).exists()).toBe(false)
     expect(completedItem.vm.$.vnode.key).toBe('transfer-douban-movie-7-')
     expect(completedItem.text()).toContain('2 / 2 个文件')
     expect(completedItem.text()).toContain('等待中')
+    expect(completedItem.text()).not.toContain('%')
     expect(completedItem.findComponent({ name: 'VProgressLinear' }).exists()).toBe(false)
 
     queue = [completedTransfer, runningTransfer]

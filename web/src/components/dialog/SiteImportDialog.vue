@@ -404,10 +404,12 @@ watch(selectedFile, async newFile => {
 }
 
 .border-success {
-  border-inline-start: 4px solid rgb(var(--v-theme-success));
+  border: 1px solid rgba(var(--v-theme-success), 0.42);
+  background: rgba(var(--v-theme-success), 0.06);
 }
 
 .border-error {
-  border-inline-start: 4px solid rgb(var(--v-theme-error));
+  border: 1px solid rgba(var(--v-theme-error), 0.42);
+  background: rgba(var(--v-theme-error), 0.06);
 }
 </style>

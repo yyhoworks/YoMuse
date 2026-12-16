@@ -55,15 +55,15 @@ useDataRefresh(
       </thead>
       <tbody>
         <tr v-for="row in processList" :key="row.pid">
-          <td class="text-sm" v-text="row.pid" />
+          <td class="text-sm tabular-nums" v-text="row.pid" />
           <!-- name -->
           <td>
             <h6 class="text-sm font-weight-medium">
               {{ row.name }}
             </h6>
           </td>
-          <td class="text-sm" v-text="formatSeconds(row.run_time)" />
-          <td class="text-sm" v-text="`${row.memory} MB`" />
+          <td class="text-sm tabular-nums" v-text="formatSeconds(row.run_time)" />
+          <td class="text-sm tabular-nums" v-text="`${row.memory} MB`" />
         </tr>
       </tbody>
     </VTable>

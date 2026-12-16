@@ -1,4 +1,4 @@
-# YoMuse Design System — Swiss Columns VI v1.0
+# YOMUSE Design System — Swiss Columns VI v1.0
 
 > **Single Source of Truth** for all visual identity, tokens, icons, motion, and Web Console UI in this repository.
 > Interactive visual manual: [docs/vi-manual.html](./docs/vi-manual.html)
@@ -7,10 +7,10 @@
 
 ## 1. Brand Identity & Aesthetic Direction
 
-- **Brand Name**: `YoMuse`
+- **Display Brand Name**: `YOMUSE`（全站界面文案、页面标题、PWA 清单与后端界面展示字段统一使用全大写 `YOMUSE`；仅代码仓库与 Go 模块路径保留 `YoMuse`）。
 - **Locked Wordmark**: **`04 · YOMUSE Wide`**（暗房映厅宽字距 · 全大写精密硬件铭牌纯 SVG 矢量字标，见 [docs/brand-assets/yomuse-wordmark-wide.svg](./docs/brand-assets/yomuse-wordmark-wide.svg) 与纯单色版 [yomuse-wordmark-wide-pure.svg](./docs/brand-assets/yomuse-wordmark-wide-pure.svg)）。严禁使用系统字体（如微软雅黑）渲染品牌字标。
 - **Positioning**: *你的私人云端影音殿堂 / Your Cloud Cinema, Orchestrated.*
-- **Visual Philosophy**: **Swiss Precision × Cinema Darkroom** (Dieter Rams / Massimo Vignelli minimalism) — crisp `1px` structural hairlines, disciplined surface elevation, tabular metrics, zero purple/blue gradient bloat, zero Emoji in UI chrome.
+- **Visual Philosophy**: **Swiss Precision × Cinema Darkroom** (Dieter Rams / Massimo Vignelli minimalism) — crisp `1px` structural hairlines, disciplined surface elevation, tabular metrics, zero purple/blue gradient bloat, zero decorative gradient text, zero thick (>1px) side-tab accent borders, zero Emoji in UI chrome.
 
 ---
 
@@ -89,18 +89,20 @@ All components MUST consume semantic CSS variables (`--ym-*`). Hardcoded hex val
 - **Radius Ladder**:
   - Inputs / Buttons / Nav items: `10px`
   - Standard cards / Panels: `14px`–`16px`
-  - Dialogs / Modals / Drawers: `22px`
+  - Centered Modals / Dialogs: `22px` (`--ym-radius-modal`; global no right-hand slide-out drawers)
   - Status badges / Pills: `999px`
-- **Motion**:
-  - Standard micro-transitions: `150ms`–`220ms`, easing `cubic-bezier(0.22, 1, 0.36, 1)`.
+- **Focus & Motion**:
+  - Keyboard focus: all interactive buttons, switches, tabs, and links MUST render a clear `2px solid var(--ym-primary)` `:focus-visible` ring (`outline-offset: 2px`); never suppress focus rings without an equivalent high-contrast indicator.
+  - Standard micro-transitions: `150ms`–`220ms`, easing `cubic-bezier(0.22, 1, 0.36, 1)` (compositor-safe properties only; avoid transitioning `padding`/`margin`/`width` layout properties).
   - **Swiss Columns Pulse Loader**: Animated 4-bar wave + pulsing signal dot replaces generic spinners for splash, page loading, and inline background status pills.
   - Always respect `@media (prefers-reduced-motion: reduce)`.
 
 ---
 
-## 5. Web Console Layout Rules
+## 5. Web Console Layout Rules (`v0.2.3+`)
 
 1. **Sidebar Rail (`208px` desktop)**: Crisp `1px` right border (`--ym-bg-subtle`), Swiss Columns logo + locked SVG Wordmark at top, 3-group 9-item navigation (`仪表盘` / `影视与订阅` / `整理与网盘` / `系统`), restrained numeric pills only for live backlog, and compact bottom Engine Status card (`单容器引擎 ONLINE · RAM · 4 通道`).
-2. **Topbar**: Page title + subtitle on left, compact `⌘K` global search trigger + primary Signal Cyan CTA button + theme switcher (`暗房黑 / 瑞士白`) on right.
-3. **Dashboard KPI Strip**: 4 equal Swiss cards accented with the 4 column dots (Col 1 Library · Col 2 Active Subs · Col 3 Valid STRM · Col 4 302 Hit Rate).
-4. **Media Posters & Operational Widgets**: Clean `2:3` posters with monospace spec badges (`4K REMUX`, `DoVi · HDR10+`, `115 · 302`), 4-step segmented automation bar (`订阅 → 刮削 → 整理/入云 → STRM`), and multi-cloud 302 health panel.
+2. **Topbar & Modal Discipline**: Page title on left, compact `⌘K` search, theme switcher (`暗房黑 / 瑞士白`), and icon-only page actions (e.g., Dashboard sort toggle & config modal trigger) on right. All dialogs and editors use **centered modals (`22px` radius)**; right-hand slide-out drawers are prohibited globally.
+3. **Adaptive Zero-Bar Dashboard (Scheme 3)**: Constrained row-based adaptive layout with curated presets, whole-row reordering, keyboard/drag in-row card swapping, and grouped card toggles in a centered modal (GridStack free-form drag-resize grids and floating control bars are permanently retired). Data cards adopt zero-bar typography: 84px SVG storage ring + multi-volume capsules, pure typographic dual-column multi-cloud 302 quota tiles, and bar-free chase-series / scheduler lists.
+4. **STRM & Playback Workbench (`/strm`)**: 4-column Swiss Columns KPI strip (`STRM 索引` · `302 命中` · `在线网盘` · `待删队列`), 3-segment tabs (`规则与同步` / `网盘与 302` / `维护与回收站`), visual multi-directory cloud picker with output path preview, full-scan anti-risk guardrail, destructive delete confirmation dialogs, and Emby delayed cloud recycle-bin management.
+5. **System Settings (`/setting`)**: Intentionally kept in its existing layout to guarantee MP3 v3 API compatibility and zero 404 regressions until explicitly scheduled for redesign.

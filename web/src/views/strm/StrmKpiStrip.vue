@@ -40,10 +40,15 @@ const hitRateText = computed(() => {
         </div>
         <div class="ym-strm-kpi__val tabular-nums">{{ hitRateText }}</div>
       </div>
-      <span class="ym-strm-kpi__sub mono tabular-nums">{{ cacheHits }} / {{ cacheHits + cacheMisses }}</span>
+      <span class="ym-strm-kpi__sub ym-mono tabular-nums">{{ cacheHits }} / {{ cacheHits + cacheMisses }}</span>
     </div>
 
-    <button type="button" class="ym-strm-kpi ym-strm-kpi--click" @click="emit('open-accounts')">
+    <button
+      type="button"
+      class="ym-strm-kpi ym-strm-kpi--click"
+      :aria-label="`在线网盘 ${readyChannels} / ${totalChannels}，${readyChannels > 0 ? '就绪' : '待配置'}，点击查看网盘与 302 详情`"
+      @click="emit('open-accounts')"
+    >
       <div>
         <div class="ym-strm-kpi__label">
           <span class="ym-dot ym-dot--c2" />
@@ -56,7 +61,12 @@ const hitRateText = computed(() => {
       </span>
     </button>
 
-    <button type="button" class="ym-strm-kpi ym-strm-kpi--click" @click="emit('open-ops')">
+    <button
+      type="button"
+      class="ym-strm-kpi ym-strm-kpi--click"
+      :aria-label="`待删队列 ${pendingDeletes} 项，${pendingDeletes > 0 ? '可撤销' : '空闲'}，点击查看待删队列与维护工具`"
+      @click="emit('open-ops')"
+    >
       <div>
         <div class="ym-strm-kpi__label">
           <span class="ym-dot ym-dot--c1" />
@@ -96,10 +106,14 @@ const hitRateText = computed(() => {
     cursor: pointer;
     transition: border-color 140ms ease;
 
-    &:hover,
-    &:focus-visible {
+    &:hover {
       border-color: var(--ym-border-strong);
-      outline: none;
+    }
+
+    &:focus-visible {
+      border-color: var(--ym-primary);
+      outline: 2px solid var(--ym-primary);
+      outline-offset: 2px;
     }
   }
 }

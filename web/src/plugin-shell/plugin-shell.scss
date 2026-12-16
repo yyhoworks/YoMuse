@@ -135,10 +135,7 @@ body::-webkit-scrollbar,
 }
 
 .text-moviepilot {
-  background: linear-gradient(120deg, var(--mp-primary-fg), rgb(var(--v-theme-primary)));
-  background-clip: text;
-  -webkit-background-clip: text;
-  color: transparent;
+  color: var(--ym-primary, var(--mp-primary-fg));
 }
 
 /* Layer 2: 分级玻璃卡片体系——只给一级容器应用玻璃材质，保留语义色与防嵌套套娃边框 */

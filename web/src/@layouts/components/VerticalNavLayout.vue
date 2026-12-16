@@ -196,7 +196,6 @@ export default defineComponent({
     flex-direction: column;
     flex-grow: 1;
     min-block-size: calc(var(--vh, 1vh) * 100);
-    transition: padding-inline-start 0.22s var(--ym-ease, cubic-bezier(0.22, 1, 0.36, 1));
   }
 
   .layout-navbar {

@@ -94,7 +94,7 @@ onMounted(refreshRecentImports)
         >
           <div class="ym-poster-frame">
             <VImg :src="getPosterUrl(item)" :alt="item.title" class="ym-poster-img" cover />
-            <span v-if="item.episodes || item.seasons" class="ym-poster-badge mono">
+            <span v-if="item.episodes || item.seasons" class="ym-poster-badge ym-mono tabular-nums">
               {{ [item.seasons, item.episodes].filter(Boolean).join('') }}
             </span>
           </div>

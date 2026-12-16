@@ -43,7 +43,7 @@ code {
       inset-block-start: 0;
       inset-inline: 0;
       pointer-events: none;
-      transition: padding 0.3s ease-in-out;
+      transition: background-color 0.25s ease-in-out;
 
       [data-color-scheme='light'] & {
         background: rgba(var(--v-theme-surface), 0.6);

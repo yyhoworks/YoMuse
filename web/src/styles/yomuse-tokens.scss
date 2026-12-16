@@ -211,6 +211,15 @@ kbd,
   line-height: 1.4;
 }
 
+button:focus-visible,
+[role='button']:focus-visible,
+[role='switch']:focus-visible,
+[role='tab']:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--ym-primary);
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

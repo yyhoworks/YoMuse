@@ -267,7 +267,7 @@ watch(
           <VBtn size="x-small" variant="text" @click="manualMode = !manualMode">
             {{ manualMode ? '返回目录树' : '手动输入 ID' }}
           </VBtn>
-          <VBtn icon="mdi-close" size="x-small" variant="text" @click="emit('update:modelValue', false)" />
+          <VBtn icon="mdi-close" size="x-small" variant="text" aria-label="关闭" @click="emit('update:modelValue', false)" />
         </div>
       </VCardTitle>
       <VDivider />
@@ -338,26 +338,35 @@ watch(
               <div
                 v-for="entry in folderEntries"
                 :key="entry.id"
-                role="checkbox"
-                tabindex="0"
-                :aria-checked="selectedIds.includes(entry.id)"
                 class="ym-tree-row"
                 :class="{ 'is-selected': selectedIds.includes(entry.id) }"
-                @click="toggleSelect(entry)"
-                @keydown.space.prevent="toggleSelect(entry)"
-                @keydown.enter.prevent="toggleSelect(entry)"
-                @dblclick="drillInto(entry)"
               >
-                <div class="ym-tree-row__main">
+                <button
+                  type="button"
+                  :role="mode === 'pick' ? undefined : 'checkbox'"
+                  :aria-checked="mode === 'pick' ? undefined : selectedIds.includes(entry.id)"
+                  :aria-pressed="mode === 'pick' ? selectedIds.includes(entry.id) : undefined"
+                  class="ym-tree-row__main"
+                  @click="toggleSelect(entry)"
+                  @dblclick="drillInto(entry)"
+                >
                   <VIcon
-                    :icon="selectedIds.includes(entry.id) ? 'mdi-checkbox-marked' : 'mdi-checkbox-blank-outline'"
+                    :icon="
+                      mode === 'pick'
+                        ? selectedIds.includes(entry.id)
+                          ? 'mdi-radiobox-marked'
+                          : 'mdi-radiobox-blank'
+                        : selectedIds.includes(entry.id)
+                          ? 'mdi-checkbox-marked'
+                          : 'mdi-checkbox-blank-outline'
+                    "
                     :color="selectedIds.includes(entry.id) ? 'primary' : undefined"
                     size="18"
                   />
                   <VIcon icon="mdi-folder-outline" size="18" color="primary" />
                   <span class="ym-tree-row__name">{{ entry.name }}</span>
-                </div>
-                <VBtn size="x-small" variant="text" @click.stop="drillInto(entry)">进入 ›</VBtn>
+                </button>
+                <VBtn size="x-small" variant="text" @click="drillInto(entry)">进入 ›</VBtn>
               </div>
             </template>
             <div v-else class="ym-tree-empty">
@@ -495,9 +504,17 @@ watch(
 
 .ym-tree-row__main {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: 8px;
   min-inline-size: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
 }
 
 .ym-tree-row__name {

@@ -22,6 +22,7 @@ AGENTS.local.md
 # Local review, handoff & scratch
 /.review/
 /.local/
+/.impeccable/critique/
 
 # Frontend build & deps
 web/node_modules/

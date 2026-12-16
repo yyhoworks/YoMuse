@@ -137,7 +137,7 @@ onActivated(() => {
           <div class="dashboard-stat-copy">
             <span class="dashboard-stat-label">{{ item.title }}</span>
             <span class="dashboard-number">{{ item.stats }}</span>
-            <span v-if="item.addition !== null" class="dashboard-stat-addition">
+            <span v-if="item.addition !== null" class="dashboard-stat-addition tabular-nums">
               {{ t('dashboard.monthlyAddition', { count: item.addition }) }}
             </span>
           </div>

@@ -41,15 +41,19 @@ const hitRateText = computed(() => {
   return `${((hits / sum) * 100).toFixed(1)}%`
 })
 
+const loadFailed = ref(false)
+
 const cloudTiles = computed(() => {
   const quotas = overview.value.quotas ?? {}
-  return clouds.value.slice(0, 2).map((acc, idx) => {
+  const mapped = clouds.value.map((acc, idx) => {
     const q = acc.id ? quotas[acc.id] : undefined
     const total = Number(q?.total ?? 0)
     const used = Number(q?.used ?? 0)
     const free = Math.max(0, total - used)
     const hasQuota = total > 0
     const percent = hasQuota ? Math.min(100, Math.round((used / total) * 100)) : 0
+    const tone = percent >= 95 ? 'danger' : percent >= 82 ? 'warn' : 'primary'
+    const priority = acc.disabled ? 0 : tone === 'danger' ? 1 : tone === 'warn' ? 2 : 3
     return {
       key: acc.id || `${acc.name}-${idx}`,
       label: formatCloudName(acc),
@@ -58,10 +62,17 @@ const cloudTiles = computed(() => {
       free,
       total,
       percent,
-      tone: percent >= 95 ? 'danger' : percent >= 82 ? 'warn' : 'primary',
+      tone,
+      priority,
+      idx,
     }
   })
+  return mapped
+    .sort((a, b) => a.priority - b.priority || a.idx - b.idx)
+    .slice(0, 2)
 })
+
+const hiddenCloudCount = computed(() => Math.max(0, clouds.value.length - 2))
 
 function formatCloudName(c: CloudSummary) {
   if (c.name?.trim()) return c.name.trim()
@@ -79,9 +90,10 @@ async function loadCloudSummary() {
     const data = await api.get<StrmOverviewResp>('strm/overview', { feedback: 'silent' })
     if (data && typeof data === 'object') {
       overview.value = data
+      loadFailed.value = false
     }
   } catch {
-    // Keep last known snapshot on transient error.
+    loadFailed.value = true
   }
 }
 
@@ -132,13 +144,31 @@ useDataRefresh('dashboard-cloud-strm', loadCloudSummary, 30000, true)
         </div>
       </div>
 
+      <div v-else-if="loadFailed" class="ym-strm-empty">
+        <span>网盘与 302 状态拉取失败</span>
+        <VBtn size="x-small" variant="tonal" color="primary" class="mt-2" @click="loadCloudSummary">重试</VBtn>
+      </div>
+
       <div v-else class="ym-strm-empty">
         暂未配置网盘账号，前往工作台接入 115 / 移动 / 夸克 / 阿里网盘。
       </div>
 
       <div class="ym-strm-footer tabular-nums">
-        <span>通道 {{ onlineCount }} / {{ clouds.length }} 在线</span>
-        <span :class="{ 'ym-strm-pending--warn': pendingDelete > 0 }">待删 {{ pendingDelete }}</span>
+        <span>
+          通道 {{ onlineCount }} / {{ clouds.length }} 在线
+          <template v-if="hiddenCloudCount > 0"> · 另有 {{ hiddenCloudCount }} 盘</template>
+        </span>
+        <VBtn
+          v-if="loadFailed && cloudTiles.length > 0"
+          size="x-small"
+          variant="text"
+          color="warning"
+          class="px-1"
+          @click="loadCloudSummary"
+        >
+          刷新失败 · 重试
+        </VBtn>
+        <span v-else :class="{ 'ym-strm-pending--warn': pendingDelete > 0 }">待删 {{ pendingDelete }}</span>
       </div>
     </VCardText>
   </VCard>

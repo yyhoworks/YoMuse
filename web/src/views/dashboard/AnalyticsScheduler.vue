@@ -143,8 +143,10 @@ useDataRefresh(
                 </VListItemSubtitle>
               </div>
 
-              <div class="background-task-state">
-                <span class="background-task-status">{{ item.status }}</span>
+              <div class="background-task-state tabular-nums">
+                <span class="background-task-status">
+                  {{ item.progress !== undefined ? `${Math.round(item.progress)}% · ${item.status}` : item.status }}
+                </span>
                 <VIcon
                   :icon="item.progress === undefined ? BACKGROUND_TASK_WAITING_ICON : BACKGROUND_TASK_RUNNING_ICON"
                   :color="item.progress === undefined ? undefined : 'primary'"
@@ -156,15 +158,6 @@ useDataRefresh(
                 />
               </div>
             </div>
-
-            <VProgressLinear
-              v-if="item.progress !== undefined"
-              :model-value="item.progress"
-              :color="item.color"
-              height="2"
-              rounded
-              class="background-task-progress"
-            />
           </div>
         </VListItem>
         <VListItem v-if="backgroundTasks.length === 0">

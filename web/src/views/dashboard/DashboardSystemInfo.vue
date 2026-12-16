@@ -108,12 +108,12 @@ onBeforeUnmount(() => {
         </div>
         <div>
           <dt>{{ t('dashboard.systemInfo.runtime') }}</dt>
-          <dd>{{ systemInfo ? formatRuntime(displayedRuntime) : '—' }}</dd>
+          <dd class="tabular-nums">{{ systemInfo ? formatRuntime(displayedRuntime) : '—' }}</dd>
         </div>
       </dl>
       <div class="dashboard-system-footer">
         <span>{{ t('dashboard.systemInfo.version') }}</span>
-        <strong>{{ systemInfo?.version || '—' }}</strong>
+        <strong class="ym-mono tabular-nums">{{ systemInfo?.version || '—' }}</strong>
         <VBtn
           size="small"
           variant="text"

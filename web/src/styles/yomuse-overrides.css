@@ -1,24 +1,27 @@
-/* Post-import CSS overrides ensuring YoMuse Swiss Columns contrast over third-party libs */
+/* Post-import CSS overrides ensuring YOMUSE Swiss Columns contrast over third-party libs */
 html .Vue-Toastification__container .Vue-Toastification__toast {
   background: var(--ym-surface) !important;
   color: var(--ym-ink) !important;
   border: 1px solid var(--ym-border-strong) !important;
-  border-inline-start: 4px solid var(--ym-primary) !important;
   border-radius: var(--ym-radius-card, 14px) !important;
   box-shadow: var(--ym-shadow) !important;
   font-family: var(--font-sans) !important;
 }
 
+html .Vue-Toastification__container .Vue-Toastification__toast--info {
+  border-color: var(--mp-primary-border, var(--ym-primary)) !important;
+}
+
 html .Vue-Toastification__container .Vue-Toastification__toast--success {
-  border-inline-start-color: var(--ym-success) !important;
+  border-color: var(--mp-success-border, var(--ym-success)) !important;
 }
 
 html .Vue-Toastification__container .Vue-Toastification__toast--error {
-  border-inline-start-color: var(--ym-danger) !important;
+  border-color: var(--mp-destructive-border, var(--ym-danger)) !important;
 }
 
 html .Vue-Toastification__container .Vue-Toastification__toast--warning {
-  border-inline-start-color: var(--ym-warning) !important;
+  border-color: var(--mp-warning-border, var(--ym-warning)) !important;
 }
 
 html .Vue-Toastification__container .Vue-Toastification__toast-body {
