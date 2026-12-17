@@ -19,7 +19,8 @@ const PAGE_META_MAP: Array<{ prefix: string } & PageHeaderMeta> = [
   { prefix: '/downloading', title: '下载管理', subtitle: 'qBittorrent 实时传输队列与做种监控' },
   { prefix: '/history', title: '媒体整理', subtitle: '硬链接归档、重命名与 Emby 刷新记录' },
   { prefix: '/filemanager', title: '文件管理', subtitle: '本地储存目录与媒体文件刮削清理' },
-  { prefix: '/strm', title: 'STRM 与播放', subtitle: '多网盘直连、增量 STRM 生成与 302 播放链路' },
+  { prefix: '/strm', title: 'STRM 管理', subtitle: '多网盘直连、增量 STRM 生成与 302 播放链路' },
+  { prefix: '/toolbox', title: '工具箱', subtitle: '原生内置自动化扩展、保种维护与定时引擎控制' },
   { prefix: '/site', title: '站点管理', subtitle: '索引器站点、Cookie 状态与签到统计' },
   { prefix: '/setting', title: '系统设定', subtitle: '媒体目录、过滤优先级、Emby 与通知策略' },
 ]

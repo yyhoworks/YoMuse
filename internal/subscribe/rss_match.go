@@ -87,7 +87,7 @@ func (s *Service) RunRSSMatchCycle(ctx context.Context) (int, error) {
 			if targetURL == "" {
 				continue
 			}
-			if err := s.dl.AddWithTags(ctx, targetURL, sub.SavePath, sub.Type, cand.SiteName, sub.Type); err != nil {
+			if err := s.dl.AddWithTags(ctx, targetURL, sub.SavePath, sub.Type, cand.SiteName, sub.Type, cand.HitAndRun); err != nil {
 				if firstErr == nil {
 					firstErr = err
 				}

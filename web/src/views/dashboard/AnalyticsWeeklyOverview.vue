@@ -199,7 +199,7 @@ onActivated(() => {
         <h5 class="dashboard-weekly-count text-h5 me-4">
           {{ animatedTotalCountText }}
         </h5>
-        <p>{{ t('dashboard.weeklyOverviewDescription', { count: animatedTotalCountText }) }} 😎</p>
+        <p>{{ t('dashboard.weeklyOverviewDescription', { count: animatedTotalCountText }) }}</p>
       </div>
       <div>
         <VBtn block to="/history"> {{ t('common.viewDetails') }} </VBtn>

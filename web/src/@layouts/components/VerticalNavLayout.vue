@@ -180,7 +180,6 @@ export default defineComponent({
   position: relative;
   z-index: 1;
   margin-block-start: 0;
-  padding-block-start: calc(var(--layout-navbar-safe-area-top, env(safe-area-inset-top, 0px)) + 5.25rem);
 }
 
 .layout-wrapper.layout-nav-type-vertical {
@@ -190,34 +189,82 @@ export default defineComponent({
     var(--layout-navbar-safe-area-top) + #{variables.$layout-vertical-nav-navbar-height} + var(--navbar-tab-height, 0px)
   );
   min-block-size: 100%;
+  background: var(--ym-bg);
 
   .layout-content-wrapper {
     display: flex;
     flex-direction: column;
     flex-grow: 1;
+    min-inline-size: 0;
     min-block-size: calc(var(--vh, 1vh) * 100);
+    background: transparent;
   }
 
   .layout-navbar {
-    position: fixed;
+    position: sticky;
     z-index: variables.$layout-vertical-nav-layout-navbar-z-index;
     backface-visibility: hidden;
-    block-size: var(--layout-navbar-block-size);
-    inline-size: calc(100% - variables.$layout-vertical-nav-width);
+    min-block-size: var(--layout-navbar-block-size);
+    inline-size: 100%;
     inset-block-start: 0;
-    inset-inline-end: 0;
-    background: var(--ym-glass);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-    border-block-end: 1px solid var(--ym-border);
+    background: transparent;
+    border-block-end: 1px solid transparent;
     transition:
-      inline-size 0.22s var(--ym-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+      background-color 0.18s var(--ym-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+      border-color 0.18s var(--ym-ease, cubic-bezier(0.22, 1, 0.36, 1)),
       transform 0.18s var(--ym-ease, cubic-bezier(0.22, 1, 0.36, 1));
 
     .navbar-content-container {
-      block-size: var(--layout-navbar-block-size);
+      min-block-size: var(--layout-navbar-block-size);
       padding-block-start: var(--layout-navbar-safe-area-top);
-      padding-inline: 1.25rem;
+      padding-inline: 0;
+    }
+  }
+
+  &.window-scrolled .layout-navbar {
+    background: var(--ym-glass);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border-block-end-color: var(--ym-border);
+  }
+
+  &:not(.layout-overlay-nav):not(.layout-app-shell) {
+    display: grid;
+    grid-template-columns: variables.$layout-vertical-nav-width minmax(0, 1fr);
+    column-gap: 28px;
+    align-items: start;
+    inline-size: 100%;
+    max-inline-size: 1920px;
+    margin-inline: auto;
+    padding: 20px 32px 0;
+
+    .layout-content-wrapper {
+      min-block-size: calc(100dvh - 20px);
+    }
+
+    .layout-navbar {
+      inset-block-start: 20px;
+      border: 1px solid var(--ym-border);
+      border-radius: 16px;
+      background: var(--ym-sidebar-glass);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      box-shadow: var(--ym-shadow-sm);
+      margin-block-end: 0.25rem;
+      transition:
+        border-color 0.18s var(--ym-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+        box-shadow 0.18s var(--ym-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+        background-color 0.18s var(--ym-ease, cubic-bezier(0.22, 1, 0.36, 1));
+
+      .navbar-content-container {
+        padding-inline: 1.125rem;
+      }
+    }
+
+    &.window-scrolled .layout-navbar {
+      border-color: var(--ym-border-strong);
+      background: var(--ym-sidebar-glass);
+      box-shadow: var(--ym-shadow);
     }
   }
 
@@ -262,29 +309,31 @@ export default defineComponent({
     }
   }
 
-  &:not(.layout-overlay-nav) .layout-content-wrapper {
-    padding-inline-start: variables.$layout-vertical-nav-width;
-  }
-
-  &.layout-app-shell {
-    .layout-content-wrapper {
-      padding-inline-start: 0;
-    }
+  &.layout-app-shell,
+  &.layout-overlay-nav {
+    background: var(--ym-bg);
 
     .layout-navbar {
-      inline-size: 100%;
+      position: fixed;
       inset-inline: 0;
+      inline-size: 100%;
+      background: var(--ym-glass);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-block-end-color: var(--ym-border);
+
+      .navbar-content-container {
+        padding-inline: 1rem;
+      }
+    }
+
+    .layout-page-content {
+      padding-block-start: calc(var(--layout-navbar-safe-area-top, env(safe-area-inset-top, 0px)) + 5rem);
     }
   }
 
-  &.layout-vertical-nav-collapsed {
-    .layout-content-wrapper {
-      padding-inline-start: variables.$layout-vertical-nav-collapsed-width;
-    }
-
-    .layout-navbar {
-      inline-size: calc(100% - variables.$layout-vertical-nav-collapsed-width);
-    }
+  &.layout-vertical-nav-collapsed:not(.layout-overlay-nav):not(.layout-app-shell) {
+    grid-template-columns: variables.$layout-vertical-nav-collapsed-width minmax(0, 1fr);
 
     .layout-vertical-nav:not(.overlay-nav) {
       .nav-header {
@@ -292,6 +341,7 @@ export default defineComponent({
         padding-inline: 0;
       }
 
+      .nav-before-slot,
       .nav-item-title,
       .nav-section-title,
       .ym-nav-pill-count {

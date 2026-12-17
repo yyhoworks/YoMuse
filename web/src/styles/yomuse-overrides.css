@@ -51,39 +51,80 @@ html .layout-vertical-nav .nav-link a.ym-nav-item.router-link-exact-active {
   font-weight: 600 !important;
 }
 
-/* Global Swiss Columns contrast for Vuetify VSwitch across dark & light themes */
-html body .v-application .v-switch .v-selection-control .v-switch__track {
-  background-color: var(--ym-surface-hover);
+/* Global Swiss Columns contrast for Vuetify VSwitch across pages AND teleported overlays/dialogs */
+html body .v-switch .v-selection-control .v-switch__track {
+  background-color: var(--ym-switch-track-off) !important;
+  border: 1px solid var(--ym-border-strong) !important;
+  opacity: 1 !important;
+}
+
+html body .v-switch .v-selection-control .v-switch__thumb {
+  background-color: var(--ym-switch-thumb-off) !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.36) !important;
+}
+
+html body .v-switch .v-selection-control.v-selection-control--dirty .v-switch__track {
+  background-color: var(--ym-primary) !important;
+  border-color: var(--ym-primary) !important;
+  opacity: 1 !important;
+}
+
+html body .v-switch .v-selection-control.v-selection-control--dirty .v-switch__thumb {
+  background-color: var(--ym-switch-thumb-on) !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4) !important;
+}
+
+html body .v-switch .v-selection-control.v-selection-control--dirty.text-warning .v-switch__track,
+html body .v-switch .v-selection-control.v-selection-control--dirty .text-warning .v-switch__track,
+html body .v-switch .v-selection-control.v-selection-control--dirty .v-switch__track.bg-warning {
+  background-color: var(--ym-warning) !important;
+  border-color: var(--ym-warning) !important;
+}
+
+html body .v-switch .v-selection-control.v-selection-control--dirty.text-success .v-switch__track,
+html body .v-switch .v-selection-control.v-selection-control--dirty .text-success .v-switch__track,
+html body .v-switch .v-selection-control.v-selection-control--dirty .v-switch__track.bg-success {
+  background-color: var(--ym-success) !important;
+  border-color: var(--ym-success) !important;
+}
+
+html body .v-switch .v-selection-control.v-selection-control--dirty.text-error .v-switch__track,
+html body .v-switch .v-selection-control.v-selection-control--dirty .text-error .v-switch__track,
+html body .v-switch .v-selection-control.v-selection-control--dirty .v-switch__track.bg-error,
+html body .v-switch.v-input--error .v-selection-control.v-selection-control--dirty .v-switch__track {
+  background-color: var(--ym-danger) !important;
+  border-color: var(--ym-danger) !important;
+}
+
+html body .v-switch .v-selection-control.v-selection-control--disabled .v-switch__track {
+  opacity: 0.48 !important;
+}
+
+/* Global high-contrast VCheckbox / VBtn discipline across pages & dialogs */
+html body .v-btn.v-btn--variant-flat.bg-primary {
+  color: var(--ym-primary-ink) !important;
+  font-weight: 650;
+}
+
+html body .v-btn.v-btn--variant-outlined:not(.text-primary):not(.text-error):not(.text-warning):not(.text-success) {
+  border-color: var(--ym-border-strong) !important;
+  color: var(--ym-ink-secondary) !important;
+}
+
+html body .v-btn.v-btn--variant-outlined.text-primary {
+  border-color: var(--mp-primary-border) !important;
+}
+
+html body .v-btn.v-btn--variant-text.text-default {
+  color: var(--ym-ink-secondary) !important;
+}
+
+html body .v-btn.v-btn--variant-text.text-default:hover {
+  color: var(--ym-ink) !important;
+}
+
+html body .v-overlay-container .v-card {
   border: 1px solid var(--ym-border-strong);
-  opacity: 1;
-}
-
-html body .v-application .v-switch .v-selection-control .v-switch__thumb {
-  background-color: var(--ym-ink-secondary);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
-}
-
-html body .v-application .v-switch .v-selection-control.v-selection-control--dirty .v-switch__track {
-  background-color: var(--ym-primary);
-  border-color: var(--ym-primary);
-  opacity: 1;
-}
-
-html body .v-application .v-switch .v-selection-control.v-selection-control--dirty .v-switch__thumb {
-  background-color: var(--ym-primary-ink);
-}
-
-html body .v-application .v-switch .v-selection-control.v-selection-control--dirty.text-warning .v-switch__track {
-  background-color: var(--ym-warning);
-  border-color: var(--ym-warning);
-}
-
-html body .v-application .v-switch .v-selection-control.v-selection-control--dirty.text-success .v-switch__track {
-  background-color: var(--ym-success);
-  border-color: var(--ym-success);
-}
-
-html body .v-application .v-switch .v-selection-control.v-selection-control--dirty.text-error .v-switch__track {
-  background-color: var(--ym-danger);
-  border-color: var(--ym-danger);
+  background-color: var(--ym-surface);
+  color: var(--ym-ink);
 }

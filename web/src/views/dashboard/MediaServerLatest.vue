@@ -15,7 +15,7 @@ import { useDisplay } from 'vuetify'
 const { t } = useI18n()
 const display = useDisplay()
 
-const LATEST_CARD_MIN_WIDTH = 144
+const LATEST_CARD_MIN_WIDTH = 186
 const MEDIA_GRID_HORIZONTAL_PADDING = 40
 
 const { readSnapshot, writeSnapshot } = useDashboardSnapshot<{

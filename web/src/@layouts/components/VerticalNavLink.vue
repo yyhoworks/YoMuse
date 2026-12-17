@@ -34,7 +34,7 @@ const formattedBadge = computed(() => {
       class="ym-nav-item"
       :class="{ 'is-active': isActive }"
     >
-      <VIcon :icon="item.icon as string" size="18" class="nav-item-icon" />
+      <VIcon :icon="item.icon as string" class="nav-item-icon" />
       <span class="nav-item-title">{{ item.title }}</span>
       <span
         v-if="formattedBadge"
@@ -56,16 +56,16 @@ const formattedBadge = computed(() => {
   .nav-link a.ym-nav-item {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 8px 11px;
-    margin-inline: 10px;
-    margin-block: 1px;
+    gap: 0.6875rem;
+    padding: 0.5625rem 0.75rem;
+    margin-inline: 0.625rem;
+    margin-block: 0.125rem;
     border-radius: var(--ym-radius-ctrl, 10px) !important;
     color: var(--ym-ink-secondary);
     cursor: pointer;
-    font-size: 13px;
+    font-size: var(--ym-text-base, 0.875rem);
     font-weight: 500;
-    line-height: 1.35;
+    line-height: 1.4;
     text-decoration: none;
     transition:
       background-color var(--ym-duration, 180ms) var(--ym-ease, cubic-bezier(0.22, 1, 0.36, 1)),
@@ -85,6 +85,7 @@ const formattedBadge = computed(() => {
 
     .nav-item-icon {
       flex-shrink: 0;
+      font-size: 1.25rem;
       opacity: 0.86;
     }
 
@@ -97,10 +98,10 @@ const formattedBadge = computed(() => {
   .ym-nav-pill-count {
     flex-shrink: 0;
     margin-inline-start: auto;
-    padding: 1px 6px;
+    padding: 1px 7px;
     border-radius: 999px;
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: var(--ym-text-xs, 12px);
     font-weight: 600;
     line-height: 1.4;
 

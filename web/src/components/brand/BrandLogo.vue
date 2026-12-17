@@ -10,6 +10,7 @@ interface Props {
   gap?: number | string
   decorative?: boolean
   colorScheme?: 'dark' | 'light'
+  animated?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -21,6 +22,7 @@ const props = withDefaults(defineProps<Props>(), {
   gap: 9,
   decorative: false,
   colorScheme: undefined,
+  animated: false,
 })
 
 const effectiveIconSize = computed(() =>
@@ -36,7 +38,7 @@ const rendersWordmark = computed(() => props.showWordmark && props.layout !== 'i
 <template>
   <span
     class="ym-brand-logo"
-    :class="[`ym-brand-logo--${layout}`, `ym-brand-logo--${variant}`]"
+    :class="[`ym-brand-logo--${layout}`, `ym-brand-logo--${variant}`, { 'ym-brand-logo--animated': animated }]"
     :style="{ gap: effectiveGap }"
     :role="decorative ? undefined : 'img'"
     :aria-label="decorative ? undefined : 'YOMUSE'"
@@ -64,6 +66,7 @@ const rendersWordmark = computed(() => props.showWordmark && props.layout !== 'i
         stroke-width="1.5"
       />
       <rect
+        class="ym-col-bar ym-col-bar--1"
         x="13.75"
         y="18"
         width="6.5"
@@ -72,6 +75,7 @@ const rendersWordmark = computed(() => props.showWordmark && props.layout !== 'i
         :fill="variant === 'mono' ? 'currentColor' : variant === 'symbol' && colorScheme === 'light' ? '#111318' : '#f5f5f7'"
       />
       <rect
+        class="ym-col-bar ym-col-bar--2"
         x="23.75"
         y="24"
         width="6.5"
@@ -81,6 +85,7 @@ const rendersWordmark = computed(() => props.showWordmark && props.layout !== 'i
         :fill-opacity="variant === 'mono' ? 0.72 : 1"
       />
       <rect
+        class="ym-col-bar ym-col-bar--3"
         x="33.75"
         y="24"
         width="6.5"
@@ -90,6 +95,7 @@ const rendersWordmark = computed(() => props.showWordmark && props.layout !== 'i
         :fill-opacity="variant === 'mono' ? 0.86 : 1"
       />
       <rect
+        class="ym-col-bar ym-col-bar--4"
         x="43.75"
         y="28"
         width="6.5"
@@ -98,6 +104,7 @@ const rendersWordmark = computed(() => props.showWordmark && props.layout !== 'i
         :fill="variant === 'mono' ? 'currentColor' : variant === 'symbol' && colorScheme === 'light' ? '#0284c7' : '#38bdf8'"
       />
       <circle
+        class="ym-col-dot"
         cx="47"
         cy="20.5"
         r="3.4"
@@ -174,5 +181,62 @@ const rendersWordmark = computed(() => props.showWordmark && props.layout !== 'i
   display: block;
   width: auto;
   flex-shrink: 0;
+}
+
+@keyframes ymColWaveGentle {
+  0%,
+  100% {
+    transform: scaleY(0.76);
+    opacity: 0.84;
+  }
+
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes ymDotBreatheGentle {
+  0%,
+  100% {
+    opacity: 0.58;
+    transform: scale(0.9);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}
+
+.ym-brand-logo--animated .ym-col-bar {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: ymColWaveGentle 2.8s ease-in-out infinite;
+}
+
+.ym-brand-logo--animated .ym-col-bar--2 {
+  animation-delay: 0.32s;
+}
+
+.ym-brand-logo--animated .ym-col-bar--3 {
+  animation-delay: 0.64s;
+}
+
+.ym-brand-logo--animated .ym-col-bar--4 {
+  animation-delay: 0.96s;
+}
+
+.ym-brand-logo--animated .ym-col-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ymDotBreatheGentle 2.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ym-brand-logo--animated .ym-col-bar,
+  .ym-brand-logo--animated .ym-col-dot {
+    animation: none;
+  }
 }
 </style>

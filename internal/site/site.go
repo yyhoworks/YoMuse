@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -337,31 +338,87 @@ func (s *Service) Save(ctx context.Context, st *Site) error {
 	return nil
 }
 
+func (s *Service) loadExcludedSignInSites(ctx context.Context) map[string]bool {
+	out := map[string]bool{}
+	if s.store == nil {
+		return out
+	}
+	raw, ok, err := s.store.GetSetting(ctx, "ToolSignInExcludedSites")
+	if err != nil || !ok || strings.TrimSpace(raw) == "" {
+		return out
+	}
+	var names []string
+	if json.Unmarshal([]byte(raw), &names) == nil {
+		for _, n := range names {
+			if k := strings.ToLower(strings.TrimSpace(n)); k != "" {
+				out[k] = true
+			}
+		}
+	}
+	return out
+}
+
 // AutoSignIn performs standard HTTP attendance.php checkin on NexusPHP sites (no OCR/captcha solver).
 func (s *Service) AutoSignIn(ctx context.Context) ([]map[string]any, error) {
 	sites, err := s.List(ctx)
 	if err != nil {
 		return nil, err
 	}
+	excluded := s.loadExcludedSignInSites(ctx)
 	results := []map[string]any{}
+	signed, failed, skipped := 0, 0, 0
 	for _, st := range sites {
 		if !st.IsActive || st.Kind == "prowlarr" {
 			continue
 		}
-		meta := s.loadSiteMeta(ctx, string(st.ID))
-		if meta.URL == "" || meta.Cookie == "" {
+		if excluded[strings.ToLower(strings.TrimSpace(st.Name))] {
+			skipped++
+			results = append(results, map[string]any{
+				"site":    st.Name,
+				"status":  "ignored",
+				"ok":      false,
+				"skipped": true,
+				"ignored": true,
+				"message": "已手动忽略签到",
+			})
 			continue
 		}
-		msg, ok := s.signInNexusPHP(ctx, strings.TrimRight(meta.URL, "/")+"/attendance.php", meta.Cookie, meta.UA)
-		results = append(results, map[string]any{"site": st.Name, "ok": ok, "message": msg})
+		meta := s.loadSiteMeta(ctx, string(st.ID))
+		if meta.URL == "" || meta.Cookie == "" {
+			skipped++
+			results = append(results, map[string]any{
+				"site":    st.Name,
+				"status":  "skipped",
+				"ok":      false,
+				"skipped": true,
+				"message": "未配置站点网址或 Cookie，已跳过",
+			})
+			continue
+		}
+		siteCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+		msg, status := s.signInNexusPHPStatus(siteCtx, strings.TrimRight(meta.URL, "/")+"/attendance.php", meta.Cookie, meta.UA)
+		cancel()
+		switch status {
+		case "ok":
+			signed++
+			results = append(results, map[string]any{"site": st.Name, "status": "ok", "ok": true, "message": msg})
+		case "no_page":
+			skipped++
+			results = append(results, map[string]any{"site": st.Name, "status": "no_page", "ok": false, "skipped": true, "message": msg})
+		default:
+			failed++
+			results = append(results, map[string]any{"site": st.Name, "status": "failed", "ok": false, "message": msg})
+		}
+		log.Printf("site signin [%s]: status=%s msg=%s", st.Name, status, msg)
 	}
+	log.Printf("site signin summary: total=%d signed=%d failed=%d skipped=%d", len(results), signed, failed, skipped)
 	return results, nil
 }
 
-func (s *Service) signInNexusPHP(ctx context.Context, endpoint, cookie, ua string) (string, bool) {
+func (s *Service) signInNexusPHPStatus(ctx context.Context, endpoint, cookie, ua string) (string, string) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return err.Error(), false
+		return err.Error(), "failed"
 	}
 	req.Header.Set("Cookie", cookie)
 	if strings.TrimSpace(ua) == "" {
@@ -370,18 +427,21 @@ func (s *Service) signInNexusPHP(ctx context.Context, endpoint, cookie, ua strin
 	req.Header.Set("User-Agent", ua)
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return err.Error(), false
+		return err.Error(), "failed"
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
 	text := string(body)
+	if resp.StatusCode == http.StatusNotFound {
+		return "无标准 attendance.php 签到页（HTTP 404）", "no_page"
+	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Sprintf("HTTP %d", resp.StatusCode), false
+		return fmt.Sprintf("HTTP %d", resp.StatusCode), "failed"
 	}
 	if strings.Contains(text, "签到已得") || strings.Contains(text, "这是您的第") || strings.Contains(text, "已经签到") {
-		return "签到成功", true
+		return "签到成功", "ok"
 	}
-	return "已完成访问（未识别标准签到文案，请人工核对）", true
+	return "已完成访问（未识别标准签到文案，请人工核对）", "ok"
 }
 
 var (
@@ -569,5 +629,40 @@ func (s *Service) handleSignIn(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	httpx.OK(w, res)
+	signed, failed, skipped, noPage := 0, 0, 0, 0
+	for _, item := range res {
+		st, _ := item["status"].(string)
+		switch st {
+		case "ok":
+			signed++
+		case "no_page":
+			noPage++
+			skipped++
+		case "ignored", "skipped":
+			skipped++
+		default:
+			failed++
+		}
+	}
+	parts := []string{fmt.Sprintf("成功 %d 个", signed)}
+	if noPage > 0 {
+		parts = append(parts, fmt.Sprintf("无签到页 %d 个", noPage))
+	}
+	if otherSkip := skipped - noPage; otherSkip > 0 {
+		parts = append(parts, fmt.Sprintf("跳过 %d 个", otherSkip))
+	}
+	if failed > 0 {
+		parts = append(parts, fmt.Sprintf("失败 %d 个", failed))
+	}
+	msg := "签到完成：" + strings.Join(parts, "，")
+	if len(res) == 0 {
+		msg = "暂无已启用的标准 NexusPHP 站点可签到（Prowlarr 索引器不参与签到）"
+	}
+	httpx.OKMessage(w, msg, map[string]any{
+		"results": res,
+		"signed":  signed,
+		"failed":  failed,
+		"skipped": skipped,
+		"no_page": noPage,
+	})
 }

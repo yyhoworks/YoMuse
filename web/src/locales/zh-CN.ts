@@ -4702,7 +4702,7 @@ export default {
       librarySearch: '已入库的剧集和音乐',
       people: '人物',
       search: '搜索',
-      searchPlaceholder: '搜索片库与订阅…',
+      searchPlaceholder: '搜索片库…',
       recentSearches: '最近搜索',
       noRecentSearches: '没有最近搜索记录',
       functions: '功能',

@@ -40,13 +40,91 @@ export interface LinkedDeleteItem {
 }
 
 export interface StrmJobStatus {
+  id?: string
+  rule_id?: string
   active: boolean
   mode: string
   target: string
   progress: number
+  scanned_dirs?: number
+  scanned_files?: number
   created: number
+  updated?: number
   skipped: number
   failed: number
+}
+
+export interface StrmJobRecord {
+  id: string
+  rule_id: string
+  account_id: string
+  mode: string
+  dry_run: boolean
+  status: string
+  scanned_dirs: number
+  scanned_files: number
+  created: number
+  updated: number
+  skipped: number
+  subtitles: number
+  errors: number
+  message: string
+  started_at: number
+  finished_at: number
+}
+
+export interface StrmLogEntry {
+  seq: number
+  time: number
+  level: 'info' | 'success' | 'warn' | 'error'
+  job_id?: string
+  rule_id?: string
+  rule_name?: string
+  message: string
+}
+
+export interface StrmActivityEvent {
+  id: number
+  source_key?: string
+  kind: 'generation' | 'playback' | 'direct' | 'maintenance' | string
+  event?: string
+  outcome: string
+  time: number
+  account_id?: string
+  account_name?: string
+  rule_id?: string
+  rule_name?: string
+  job_id?: string
+  media_id?: string
+  name?: string
+  path?: string
+  http_status?: number
+  millis?: number
+  cache_hit?: boolean
+  client_ip?: string
+  user_agent?: string
+  message?: string
+  request_count?: number
+  cache_hits?: number
+  resolve_count?: number
+}
+
+export interface StrmActivityCounts {
+  total: number
+  generation: number
+  playback: number
+  maintenance: number
+  issues: number
+}
+
+export interface StrmLogsResponse {
+  logs?: StrmLogEntry[]
+  jobs?: StrmJobRecord[]
+  activities?: StrmActivityEvent[]
+  activity_total?: number
+  has_more?: boolean
+  activity_counts?: StrmActivityCounts
+  running_job_id?: string
 }
 
 export interface StrmOverviewResponse {
@@ -59,7 +137,9 @@ export interface StrmOverviewResponse {
   total_strm?: number
   strm_total?: number
   cache?: { hits?: number; misses?: number }
+  jobs?: StrmJobRecord[]
   job?: StrmJobStatus
+  activity_counts?: StrmActivityCounts
 }
 
 export interface StrmGenerateResponse {

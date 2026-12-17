@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -32,6 +33,10 @@ type RunRequest struct {
 	OnMedia func(m cloud.Media, destPath string, strmURL string) error
 	// OnProgress reports live progress updates.
 	OnProgress func(RunResult)
+	// OnLog emits real-time human-readable generation log entries ("info" | "success" | "warn" | "error").
+	OnLog func(level, message string)
+	// OnFileEvent persists per-file generation outcomes ("created" | "updated" | "failed").
+	OnFileEvent func(outcome, name, remotePath, detail string)
 }
 
 // RunResult summarizes a completed or in-progress STRM generation run.
@@ -109,10 +114,13 @@ func (g *Generator) Run(ctx context.Context, req RunRequest) (RunResult, error) 
 			visited[cur.id] = true
 		}
 		res.ScannedDirs++
+		dirDisplay := "/" + strings.TrimPrefix(cur.rel, "/")
 		entries, err := g.Clouds.List(ctx, req.Account.ID, cur.id)
 		if err != nil {
+			emitLog(req.OnLog, "error", "读取目录失败 %s: %v", dirDisplay, err)
 			return res, err
 		}
+		emitLog(req.OnLog, "info", "扫描目录 %s（共 %d 项）", dirDisplay, len(entries))
 
 		// Index subtitles in this directory by stem for fast video matching.
 		subsByStem := map[string][]cloud.Entry{}
@@ -130,7 +138,7 @@ func (g *Generator) Run(ctx context.Context, req RunRequest) (RunResult, error) 
 			safe, serr := SafeName(e.Name)
 			if serr != nil {
 				res.Errors++
-				g.appendErr(&res, fmt.Sprintf("跳过非法文件名 %s: %v", e.Name, serr))
+				g.appendErr(req.OnLog, &res, fmt.Sprintf("跳过非法文件名 %s: %v", e.Name, serr))
 				continue
 			}
 			if e.Dir {
@@ -161,8 +169,13 @@ func (g *Generator) Run(ctx context.Context, req RunRequest) (RunResult, error) 
 
 			if req.Mode == "incremental" && req.Existing != nil {
 				if oldSize, ok := req.Existing[mediaID]; ok && oldSize == e.Size {
-					res.Skipped++
-					continue
+					if _, statErr := os.Stat(destPath); statErr == nil {
+						res.Skipped++
+						if req.CopySubtitles {
+							g.copyMatchingSubtitles(ctx, req, cur.rel, safe, entries, &res, true)
+						}
+						continue
+					}
 				}
 			}
 
@@ -171,33 +184,42 @@ func (g *Generator) Run(ctx context.Context, req RunRequest) (RunResult, error) 
 				if len(res.PlannedFiles) < 50 {
 					res.PlannedFiles = append(res.PlannedFiles, filepath.ToSlash(destPath))
 				}
+				emitLog(req.OnLog, "info", "[试运行] 计划生成: %s", remotePath)
 				continue
 			}
 
-			if req.OnMedia != nil {
-				if err := req.OnMedia(m, destPath, playURL); err != nil {
-					res.Errors++
-					g.appendErr(&res, fmt.Sprintf("写入索引失败 %s: %v", safe, err))
-					continue
-				}
-			}
 			created, changed, werr := AtomicPublish(destPath, []byte(playURL+"\n"))
 			if werr != nil {
 				res.Errors++
-				g.appendErr(&res, fmt.Sprintf("写入 STRM 失败 %s: %v", safe, werr))
+				msg := fmt.Sprintf("写入 STRM 失败 %s: %v", safe, werr)
+				g.appendErr(req.OnLog, &res, msg)
+				emitFileEvent(req.OnFileEvent, "failed", safe, remotePath, msg)
 				continue
+			}
+			if req.OnMedia != nil {
+				if err := req.OnMedia(m, destPath, playURL); err != nil {
+					res.Errors++
+					msg := fmt.Sprintf("写入索引失败 %s: %v", safe, err)
+					g.appendErr(req.OnLog, &res, msg)
+					emitFileEvent(req.OnFileEvent, "failed", safe, remotePath, msg)
+					continue
+				}
 			}
 			switch {
 			case created:
 				res.Created++
+				emitLog(req.OnLog, "success", "新增 STRM: %s", remotePath)
+				emitFileEvent(req.OnFileEvent, "created", safe, remotePath, destPath)
 			case changed:
 				res.Updated++
+				emitLog(req.OnLog, "info", "更新 STRM: %s", remotePath)
+				emitFileEvent(req.OnFileEvent, "updated", safe, remotePath, destPath)
 			default:
 				res.Skipped++
 			}
 
 			if req.CopySubtitles {
-				g.copyMatchingSubtitles(ctx, req, cur.rel, safe, entries, &res)
+				g.copyMatchingSubtitles(ctx, req, cur.rel, safe, entries, &res, false)
 			}
 		}
 		if req.OnProgress != nil {
@@ -207,7 +229,7 @@ func (g *Generator) Run(ctx context.Context, req RunRequest) (RunResult, error) 
 	return res, nil
 }
 
-func (g *Generator) copyMatchingSubtitles(ctx context.Context, req RunRequest, rel, videoName string, entries []cloud.Entry, res *RunResult) {
+func (g *Generator) copyMatchingSubtitles(ctx context.Context, req RunRequest, rel, videoName string, entries []cloud.Entry, res *RunResult, onlyMissing bool) {
 	videoStem := strings.TrimSuffix(videoName, path.Ext(videoName))
 	for _, f := range entries {
 		if f.Dir || !IsSubtitleExt(f.Name) {
@@ -221,24 +243,30 @@ func (g *Generator) copyMatchingSubtitles(ctx context.Context, req RunRequest, r
 		if err != nil {
 			continue
 		}
+		subDest := filepath.Join(req.OutputDir, filepath.FromSlash(rel), safeSub)
+		if onlyMissing {
+			if _, statErr := os.Stat(subDest); statErr == nil {
+				continue
+			}
+		}
 		target, err := g.Clouds.Resolve(ctx, cloud.Media{Account: req.Account.ID, RemoteID: f.ID, PickCode: f.PickCode, Name: safeSub})
 		if err != nil {
 			res.Errors++
-			g.appendErr(res, fmt.Sprintf("字幕解析失败 %s: %v", safeSub, err))
+			g.appendErr(req.OnLog, res, fmt.Sprintf("字幕解析失败 %s: %v", safeSub, err))
 			continue
 		}
 		body, err := g.downloadSidecar(ctx, target, 8<<20)
 		if err != nil {
 			res.Errors++
-			g.appendErr(res, fmt.Sprintf("字幕下载失败 %s: %v", safeSub, err))
+			g.appendErr(req.OnLog, res, fmt.Sprintf("字幕下载失败 %s: %v", safeSub, err))
 			continue
 		}
-		subDest := filepath.Join(req.OutputDir, filepath.FromSlash(rel), safeSub)
 		if created, changed, err := AtomicPublish(subDest, body); err != nil {
 			res.Errors++
-			g.appendErr(res, fmt.Sprintf("字幕写入失败 %s: %v", safeSub, err))
+			g.appendErr(req.OnLog, res, fmt.Sprintf("字幕写入失败 %s: %v", safeSub, err))
 		} else if created || changed {
 			res.Subtitles++
+			emitLog(req.OnLog, "info", "同步字幕: /%s", strings.TrimPrefix(path.Join(rel, safeSub), "/"))
 		}
 	}
 }
@@ -273,8 +301,23 @@ func (g *Generator) downloadSidecar(ctx context.Context, target cloud.PlaybackTa
 	return data, nil
 }
 
-func (g *Generator) appendErr(res *RunResult, msg string) {
+func (g *Generator) appendErr(onLog func(string, string), res *RunResult, msg string) {
 	if len(res.FailureDetail) < 20 {
 		res.FailureDetail = append(res.FailureDetail, msg)
 	}
+	emitLog(onLog, "error", "%s", msg)
+}
+
+func emitLog(fn func(string, string), level, format string, args ...any) {
+	if fn == nil {
+		return
+	}
+	fn(level, fmt.Sprintf(format, args...))
+}
+
+func emitFileEvent(fn func(string, string, string, string), outcome, name, remotePath, detail string) {
+	if fn == nil {
+		return
+	}
+	fn(outcome, name, remotePath, detail)
 }

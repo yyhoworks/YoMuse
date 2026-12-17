@@ -40,20 +40,21 @@ body,
   overflow: clip visible;
 
   // TODO: Use grid gutter variable here;
-  padding-block: 1.5rem;
-  padding-block-start: calc(env(safe-area-inset-top) + 5.25rem);
-  padding-inline: 0.75rem;
+  padding-block: 1rem 2.25rem;
+  padding-inline: 0;
 
   // display: flex;display
 
   .page-content-container {
     // flex: 1;flex
     display: flex;
+    min-inline-size: 0;
 
     & > div:first-child {
       position: relative;
-      flex: auto;
-      inline-size: calc(100vw - variables.$layout-vertical-nav-width - 1rem);
+      flex: 1 1 auto;
+      inline-size: 100%;
+      min-inline-size: 0;
     }
   }
 }
@@ -61,13 +62,19 @@ body,
 // App Dock 固定在视口底部，页面末尾需要额外的滚动空间避免最后一项被覆盖。
 .layout-wrapper.layout-app-shell {
   .layout-page-content {
+    padding-block-start: calc(env(safe-area-inset-top) + 5rem);
     padding-block-end: calc(1.5rem + var(--layout-footer-dock-height, 0px));
   }
 }
 
 @media screen and (width <= 1280px) {
+  .layout-page-content {
+    padding-block-start: calc(env(safe-area-inset-top) + 5rem);
+    padding-inline: 0.75rem;
+  }
+
   .page-content-container > div:first-child {
-    inline-size: calc(100vw - 1rem) !important;
+    inline-size: 100% !important;
   }
 }
 

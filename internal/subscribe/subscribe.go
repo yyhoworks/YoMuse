@@ -219,7 +219,7 @@ func (s *Service) SearchOne(ctx context.Context, sub Subscription) (matched int,
 		if targetURL == "" {
 			continue
 		}
-		if err := s.dl.AddWithTags(ctx, targetURL, sub.SavePath, sub.Type, cand.SiteName, sub.Type); err != nil {
+		if err := s.dl.AddWithTags(ctx, targetURL, sub.SavePath, sub.Type, cand.SiteName, sub.Type, cand.HitAndRun); err != nil {
 			return matched, submitted, fmt.Errorf("推送下载器失败: %w", err)
 		}
 		s.recordSubmittedTorrent(ctx, sub.ID, cand.Title, targetURL)

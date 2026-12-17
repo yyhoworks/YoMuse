@@ -66,6 +66,20 @@ const {
 
 const currentPageMeta = computed(() => resolvePageHeaderMeta(route.path, route.meta?.title))
 const hubSubLinks = computed(() => resolveHubSubLinks(route.path))
+const isDesktopFloatingLayout = computed(() => !display.mdAndDown.value && !appMode.value)
+const showSidebarSearch = computed(() => isDesktopFloatingLayout.value && themeLayout.value !== 'collapsed')
+const showTopHubSubLinks = computed(() => isDesktopFloatingLayout.value && hubSubLinks.value.length > 0)
+const effectiveNavbarExtraHeight = computed(() => (isDesktopFloatingLayout.value ? '0rem' : navbarExtraHeight.value))
+const effectiveMainContentPaddingTop = computed(() => (isDesktopFloatingLayout.value ? '0rem' : mainContentPaddingTop.value))
+const isDashboardRoute = computed(() => route.path === '/dashboard' || route.path === '/')
+const dashboardStatusLabel = computed(() => {
+  if (!telemetry.value.online) return '连接检查中'
+  const parts: string[] = []
+  if (telemetry.value.channelsReady > 0) parts.push(`${telemetry.value.channelsReady} 网盘就绪`)
+  else parts.push('运行正常')
+  if (telemetry.value.activeDownloads > 0) parts.push(`${telemetry.value.activeDownloads} 下载中`)
+  return parts.join(' · ')
+})
 
 const appRootPaths = computed(() => {
   const authorizedMenus = filterMenusByPermission(getNavMenus(t), userPermissions.value)
@@ -160,7 +174,7 @@ watch([userPermissions, mediaSourceCatalog, moduleCatalog], () => undefined, { d
   <SystemUpdatePrompt :enabled="canAdmin" :avoid-agent-assistant="false" />
   <OfflinePage />
 
-  <VerticalNavLayout :style="{ '--navbar-tab-height': navbarExtraHeight }">
+  <VerticalNavLayout :style="{ '--navbar-tab-height': effectiveNavbarExtraHeight }">
     <template #navbar="{ toggleVerticalOverlayNavActive }">
       <div class="ym-topbar-row">
         <div class="ym-topbar-left">
@@ -183,7 +197,29 @@ watch([userPermissions, mediaSourceCatalog, moduleCatalog], () => undefined, { d
           </IconBtn>
           <div class="ym-page-heading">
             <h1 class="ym-page-title">{{ currentPageMeta.title }}</h1>
-            <p v-if="!isSmallNavbar" class="ym-page-subtitle">{{ currentPageMeta.subtitle }}</p>
+            <nav v-if="showTopHubSubLinks" class="ym-top-segment" aria-label="子视图切换">
+              <RouterLink
+                v-for="link in hubSubLinks"
+                :key="link.to"
+                :to="link.to"
+                class="ym-top-segment-item"
+                :class="{ 'is-active': route.path === link.to }"
+              >
+                <VIcon :icon="link.icon" size="15" />
+                <span>{{ link.title }}</span>
+              </RouterLink>
+            </nav>
+            <span
+              v-else-if="isDashboardRoute && !isSmallNavbar"
+              class="ym-top-status-pill"
+              :class="{ 'is-offline': !telemetry.online }"
+            >
+              <span class="ym-top-status-dot" />
+              <span>{{ dashboardStatusLabel }}</span>
+            </span>
+            <span v-else-if="!isSmallNavbar && display.lgAndUp.value && currentPageMeta.subtitle" class="ym-page-caption">
+              {{ currentPageMeta.subtitle }}
+            </span>
           </div>
         </div>
 
@@ -195,25 +231,21 @@ watch([userPermissions, mediaSourceCatalog, moduleCatalog], () => undefined, { d
             'theme-navbar-actions--expanded': isCompactNavbarActions && isNavbarActionsExpanded,
           }"
         >
-          <SearchBar />
+          <SearchBar v-if="!showSidebarSearch" />
 
           <div id="ym-topbar-page-actions" class="ym-topbar-page-actions" />
+          <span v-if="!isSmallNavbar" class="ym-topbar-divider" aria-hidden="true" />
 
           <button
             v-if="!nativeChromeActive"
             type="button"
             class="ym-theme-toggle"
             :title="isDark ? '切换至瑞士白' : '切换至暗房黑'"
+            :aria-label="isDark ? '切换至瑞士白' : '切换至暗房黑'"
             @click="toggleColorScheme"
           >
-            <VIcon :icon="isDark ? 'mdi-weather-night' : 'mdi-weather-sunny'" size="16" />
-            <span v-if="!isSmallNavbar">{{ isDark ? '暗房黑' : '瑞士白' }}</span>
+            <VIcon :icon="isDark ? 'mdi-weather-night' : 'mdi-weather-sunny'" size="17" />
           </button>
-
-          <RouterLink v-if="!appMode && !nativeChromeActive && !isSmallNavbar" to="/discover" class="ym-topbar-cta">
-            <VIcon icon="mdi-plus" size="16" />
-            <span>新建订阅</span>
-          </RouterLink>
 
           <div
             class="theme-navbar-actions__tray"
@@ -262,8 +294,19 @@ watch([userPermissions, mediaSourceCatalog, moduleCatalog], () => undefined, { d
               <VIcon :icon="isNavbarActionsExpanded ? 'mdi-chevron-right' : 'mdi-dots-horizontal'" />
             </IconBtn>
           </div>
+
+          <RouterLink v-if="!appMode && !nativeChromeActive && !isSmallNavbar" to="/discover" class="ym-topbar-cta">
+            <VIcon icon="mdi-plus" size="16" />
+            <span>新建订阅</span>
+          </RouterLink>
           <UserProfile />
         </div>
+      </div>
+    </template>
+
+    <template v-if="showSidebarSearch" #before-vertical-nav-items>
+      <div class="ym-sidebar-search">
+        <SearchBar />
       </div>
     </template>
 
@@ -282,7 +325,7 @@ watch([userPermissions, mediaSourceCatalog, moduleCatalog], () => undefined, { d
     </template>
 
     <template #dynamic-header-tab>
-      <div v-if="showDynamicHeaderTab">
+      <div v-if="showDynamicHeaderTab && !isDesktopFloatingLayout">
         <HeaderTab
           :items="visibleDynamicHeaderTabItems"
           :model-value="dynamicHeaderTab!.modelValue"
@@ -307,8 +350,8 @@ watch([userPermissions, mediaSourceCatalog, moduleCatalog], () => undefined, { d
       </div>
     </template>
 
-    <div class="main-content-wrapper" :style="{ paddingTop: mainContentPaddingTop }">
-      <div v-if="hubSubLinks.length > 0" class="ym-subnav-bar">
+    <div class="main-content-wrapper" :style="{ paddingTop: effectiveMainContentPaddingTop }">
+      <div v-if="!showTopHubSubLinks && hubSubLinks.length > 0" class="ym-subnav-bar">
         <RouterLink
           v-for="link in hubSubLinks"
           :key="link.to"
@@ -320,6 +363,29 @@ watch([userPermissions, mediaSourceCatalog, moduleCatalog], () => undefined, { d
           <span>{{ link.title }}</span>
         </RouterLink>
       </div>
+      <div v-if="showDynamicHeaderTab && isDesktopFloatingLayout" class="ym-inline-header-tabs">
+        <HeaderTab
+          :items="visibleDynamicHeaderTabItems"
+          :model-value="dynamicHeaderTab!.modelValue"
+          @update:model-value="handleTabChange"
+        >
+          <template #append>
+            <VBtn
+              v-for="button in visibleDynamicHeaderButtons"
+              :key="button.icon"
+              :icon="button.icon"
+              :variant="button.variant || 'text'"
+              :color="resolveMaybeRefValue(button.color, 'gray')"
+              :size="button.size || 'default'"
+              :class="button.class || 'settings-icon-button'"
+              :loading="resolveMaybeRefValue(button.loading, false)"
+              :disabled="resolveMaybeRefValue(button.disabled, false)"
+              :data-menu-activator="button.dataAttr"
+              @click="handleHeaderButtonClick(button)"
+            />
+          </template>
+        </HeaderTab>
+      </div>
       <slot />
     </div>
 
@@ -329,198 +395,4 @@ watch([userPermissions, mediaSourceCatalog, moduleCatalog], () => undefined, { d
   </VerticalNavLayout>
 </template>
 
-<style lang="scss" scoped>
-.main-content-wrapper {
-  block-size: 100%;
-  inline-size: 100%;
-}
-
-.ym-topbar-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  block-size: 4rem;
-}
-
-.ym-topbar-left {
-  display: flex;
-  align-items: center;
-  min-inline-size: 0;
-}
-
-.ym-page-heading {
-  min-inline-size: 0;
-}
-
-.ym-page-title {
-  margin: 0;
-  color: var(--ym-ink);
-  font-size: 17px;
-  font-weight: 720;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-
-.ym-page-subtitle {
-  margin: 2px 0 0;
-  overflow: hidden;
-  color: var(--ym-ink-muted);
-  font-size: 11.5px;
-  line-height: 1.25;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.theme-navbar-actions {
-  flex: 0 0 auto;
-  gap: 8px;
-
-  :deep(.search-desktop-activator) {
-    flex: 0 1 clamp(14.5rem, 21vw, 19rem);
-    inline-size: auto;
-    min-inline-size: 13.5rem;
-  }
-
-  :deep(.search-desktop-activator .search-input-wrapper) {
-    block-size: 36px;
-    border: 1px solid var(--ym-border);
-    border-radius: var(--ym-radius-ctrl, 10px);
-    background: var(--ym-surface-2);
-    padding-inline: 11px 8px;
-  }
-
-  :deep(.search-shortcut-badge) {
-    border: 1px solid var(--ym-border-strong);
-    border-radius: 6px;
-    background: var(--ym-bg);
-    color: var(--ym-ink-muted);
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-    padding: 2px 6px;
-  }
-}
-
-.ym-theme-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  block-size: 36px;
-  padding-inline: 11px;
-  border: 1px solid var(--ym-border);
-  border-radius: var(--ym-radius-ctrl, 10px);
-  background: var(--ym-surface-2);
-  color: var(--ym-ink-secondary);
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-
-  &:hover {
-    border-color: var(--ym-border-strong);
-    color: var(--ym-ink);
-  }
-}
-
-.ym-topbar-cta {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  block-size: 36px;
-  padding-inline: 13px;
-  border-radius: var(--ym-radius-ctrl, 10px);
-  background: var(--ym-primary);
-  color: var(--ym-primary-ink);
-  font-size: 12.5px;
-  font-weight: 700;
-  text-decoration: none;
-  white-space: nowrap;
-
-  &:hover {
-    opacity: 0.9;
-  }
-}
-
-.ym-subnav-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  padding-block-end: 12px;
-  margin-block-end: 14px;
-  border-block-end: 1px solid var(--ym-border);
-}
-
-.ym-subnav-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border: 1px solid var(--ym-border);
-  border-radius: var(--ym-radius-pill, 999px);
-  background: var(--ym-surface);
-  color: var(--ym-ink-secondary);
-  font-size: 12.5px;
-  font-weight: 550;
-  text-decoration: none;
-
-  &:hover {
-    border-color: var(--ym-border-strong);
-    color: var(--ym-ink);
-  }
-
-  &.is-active {
-    border-color: var(--ym-primary);
-    background: var(--ym-primary-soft);
-    color: var(--ym-primary);
-    font-weight: 650;
-  }
-}
-
-.theme-navbar-actions__tray,
-.theme-navbar-actions__reveal,
-.theme-navbar-actions__items {
-  display: contents;
-}
-
-.theme-navbar-actions--compact {
-  flex: 0 0 auto;
-  min-inline-size: 0;
-}
-
-.theme-navbar-actions__tray--collapsible {
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid transparent;
-  border-radius: 9999px;
-
-  .theme-navbar-actions__reveal {
-    display: grid;
-    grid-template-columns: 0fr;
-    opacity: 0;
-    pointer-events: none;
-    transition: grid-template-columns 200ms var(--ym-ease), opacity 160ms var(--ym-ease);
-  }
-
-  .theme-navbar-actions__items {
-    display: inline-flex;
-    overflow: hidden;
-    align-items: center;
-    gap: 2px;
-    min-inline-size: 0;
-  }
-}
-
-.theme-navbar-actions__tray--collapsible.theme-navbar-actions__tray--expanded {
-  border-color: var(--ym-border);
-  background: var(--ym-surface-2);
-  padding-inline: 4px 2px;
-
-  .theme-navbar-actions__reveal {
-    grid-template-columns: 1fr;
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
-</style>
+<style lang="scss" scoped src="./_default-layout-shell.scss"></style>

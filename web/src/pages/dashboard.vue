@@ -526,11 +526,11 @@ onBeforeUnmount(() => {
 .ym-adaptive-dashboard {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 1.25rem;
   inline-size: 100%;
-  max-inline-size: 1920px;
+  max-inline-size: none;
   margin-inline: auto;
-  padding-block-end: 28px;
+  padding-block-end: 2rem;
   min-inline-size: 0;
 }
 
@@ -606,20 +606,20 @@ onBeforeUnmount(() => {
 .ym-row-grid {
   display: grid;
   grid-template-columns: var(--ym-row-cols, minmax(0, 1fr));
-  gap: 16px;
+  gap: 1.25rem;
   align-items: stretch;
   min-inline-size: 0;
 
   &--stage > .ym-card-cell {
-    block-size: 368px;
+    block-size: 26rem;
   }
 
   &--tri > .ym-card-cell {
-    block-size: 340px;
+    block-size: 23rem;
   }
 
   &--ops > .ym-card-cell {
-    block-size: 296px;
+    block-size: 20rem;
   }
 }
 
@@ -746,7 +746,7 @@ onBeforeUnmount(() => {
 
 .ym-modal-sec-title {
   color: var(--ym-ink-muted);
-  font-size: 12px;
+  font-size: var(--ym-text-sm, 13px);
   font-weight: 700;
 }
 
@@ -759,8 +759,8 @@ onBeforeUnmount(() => {
 .ym-preset-card {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 10px 12px;
+  gap: 4px;
+  padding: 11px 13px;
   border: 1px solid var(--ym-border);
   border-radius: 10px;
   background: var(--ym-surface-2);
@@ -770,13 +770,13 @@ onBeforeUnmount(() => {
 
   strong {
     color: var(--ym-ink);
-    font-size: 12.5px;
+    font-size: var(--ym-text-base, 14px);
     font-weight: 700;
   }
 
   span {
     color: var(--ym-ink-muted);
-    font-size: 11px;
+    font-size: var(--ym-text-xs, 12px);
     line-height: 1.4;
   }
 
@@ -813,7 +813,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   color: var(--ym-ink);
-  font-size: 12.5px;
+  font-size: var(--ym-text-base, 14px);
   font-weight: 600;
 }
 
@@ -831,7 +831,7 @@ onBeforeUnmount(() => {
 
 .ym-modal-group-title {
   color: var(--ym-ink-muted);
-  font-size: 11px;
+  font-size: var(--ym-text-xs, 12px);
   font-weight: 600;
 }
 
@@ -847,7 +847,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 10px;
   inline-size: 100%;
-  padding: 9px 11px;
+  padding: 10px 12px;
   border: 1px solid var(--ym-border);
   border-radius: 10px;
   background: var(--ym-surface-2);
@@ -863,7 +863,7 @@ onBeforeUnmount(() => {
 .ym-modal-row-name {
   overflow: hidden;
   color: var(--ym-ink);
-  font-size: 12.5px;
+  font-size: var(--ym-text-base, 14px);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -940,8 +940,8 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  inline-size: 34px;
-  block-size: 34px;
+  inline-size: 2.125rem;
+  block-size: 2.125rem;
   padding: 0;
   border: 1px solid var(--ym-border);
   border-radius: 10px;

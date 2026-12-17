@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"flag"
+	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -167,7 +169,7 @@ func main() {
 		log.Printf("warning: wasm binary not found at %s (run scripts/build-wasm.ps1)", wasmPath)
 	}
 
-	logs := system.NewLogRing(500)
+	logs := system.NewLogRing(1000)
 	authSvc, err := auth.New(ctx, st)
 	if err != nil {
 		log.Fatalf("init auth: %v", err)
@@ -175,6 +177,8 @@ func main() {
 	if pw := authSvc.BootstrapPassword(); pw != "" {
 		log.Printf("initial admin credentials generated (change via settings): user=admin password=%s", pw)
 	}
+	log.SetOutput(io.MultiWriter(os.Stderr, logs))
+	logs.Add("INFO", "yomuse", fmt.Sprintf("YOMUSE %s 启动完成，实时日志流已就绪", Version))
 
 	sysSvc := system.New(ctx, st, pool, Version, logs)
 	notifySvc := notify.New(st)
@@ -218,6 +222,10 @@ func main() {
 	sysSvc.RegisterJob(system.JobSpec{
 		ID: "remote_identifiers", Name: "远程识别词同步", Provider: "YOMUSE", Interval: 24 * time.Hour,
 		Run: sysSvc.SyncRemoteIdentifiers,
+	})
+	sysSvc.RegisterJob(system.JobSpec{
+		ID: "qb_auto_clean", Name: "保种与 HR 定时安全清理", Provider: "YOMUSE", Interval: 10 * time.Minute,
+		Run: dlSvc.RunScheduledAutoClean,
 	})
 	sysSvc.StartScheduler(ctx)
 

@@ -31,45 +31,8 @@ type jobState struct {
 	spec    JobSpec
 	running bool
 	nextRun time.Time
+	lastRun time.Time
 	lastErr string
-}
-
-// LogRing stores recent structured operational logs for /api/v1/system/logging.
-type LogRing struct {
-	mu    sync.Mutex
-	lines []string
-	cap   int
-}
-
-func NewLogRing(capacity int) *LogRing {
-	if capacity <= 0 {
-		capacity = 500
-	}
-	return &LogRing{cap: capacity, lines: make([]string, 0, capacity)}
-}
-
-func (l *LogRing) Add(level, module, msg string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	entry := fmt.Sprintf("[%s] [%s] [%s] %s", time.Now().Format("2006-01-02 15:04:05"), level, module, msg)
-	if len(l.lines) >= l.cap {
-		l.lines = append(l.lines[1:], entry)
-	} else {
-		l.lines = append(l.lines, entry)
-	}
-}
-
-func (l *LogRing) Snapshot(limit int) []string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if limit <= 0 || limit >= len(l.lines) {
-		out := make([]string, len(l.lines))
-		copy(out, l.lines)
-		return out
-	}
-	out := make([]string, limit)
-	copy(out, l.lines[len(l.lines)-limit:])
-	return out
 }
 
 // Service exposes /api/v1/system/* endpoints, WASM custom-word warmup, and the background scheduler.
@@ -238,13 +201,15 @@ func (s *Service) TriggerJob(id string) (bool, error) {
 
 	go func() {
 		defer s.wg.Done()
+		s.logs.Add("INFO", "scheduler", fmt.Sprintf("开始执行 %s", spec.Name))
 		runCtx, cancel := context.WithTimeout(baseCtx, 15*time.Minute)
 		defer cancel()
 		err := spec.Run(runCtx)
 		s.mu.Lock()
 		st.running = false
+		st.lastRun = time.Now()
 		if spec.Interval > 0 {
-			st.nextRun = time.Now().Add(spec.Interval)
+			st.nextRun = st.lastRun.Add(spec.Interval)
 		}
 		if err != nil {
 			st.lastErr = err.Error()
@@ -256,6 +221,46 @@ func (s *Service) TriggerJob(id string) (bool, error) {
 		s.mu.Unlock()
 	}()
 	return true, nil
+}
+
+// RunJobSync runs a registered scheduler job synchronously with bounded timeout for interactive feedback.
+func (s *Service) RunJobSync(ctx context.Context, id string) (time.Duration, error) {
+	s.mu.Lock()
+	st, ok := s.jobs[id]
+	if !ok {
+		s.mu.Unlock()
+		return 0, fmt.Errorf("未找到定时任务 %s", id)
+	}
+	if st.running {
+		s.mu.Unlock()
+		return 0, fmt.Errorf("%s 正在运行中，请稍候", st.spec.Name)
+	}
+	st.running = true
+	spec := st.spec
+	s.mu.Unlock()
+
+	start := time.Now()
+	s.logs.Add("INFO", "scheduler", fmt.Sprintf("手动触发 %s", spec.Name))
+	runCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	err := spec.Run(runCtx)
+	elapsed := time.Since(start)
+
+	s.mu.Lock()
+	st.running = false
+	st.lastRun = time.Now()
+	if spec.Interval > 0 {
+		st.nextRun = st.lastRun.Add(spec.Interval)
+	}
+	if err != nil {
+		st.lastErr = err.Error()
+		s.logs.Add("ERROR", "scheduler", fmt.Sprintf("%s 执行失败 (%s): %v", spec.Name, elapsed.Round(time.Millisecond), err))
+	} else {
+		st.lastErr = ""
+		s.logs.Add("INFO", "scheduler", fmt.Sprintf("%s 执行完成 (%s)", spec.Name, elapsed.Round(time.Millisecond)))
+	}
+	s.mu.Unlock()
+	return elapsed, err
 }
 
 // ListJobs returns MP3-compatible scheduler job rows for dashboard & service views.
@@ -273,12 +278,17 @@ func (s *Service) ListJobs() []map[string]any {
 		if !st.nextRun.IsZero() {
 			next = st.nextRun.Format("2006-01-02 15:04:05")
 		}
+		lastRun := ""
+		if !st.lastRun.IsZero() {
+			lastRun = st.lastRun.Format("2006-01-02 15:04:05")
+		}
 		out = append(out, map[string]any{
 			"id":       st.spec.ID,
 			"name":     st.spec.Name,
 			"provider": st.spec.Provider,
 			"status":   status,
 			"next_run": next,
+			"last_run": lastRun,
 			"last_err": st.lastErr,
 		})
 	}
@@ -353,6 +363,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/system/scheduler", s.handleScheduler)
 	mux.HandleFunc("POST /api/v1/system/runscheduler", s.handleRunScheduler)
 	mux.HandleFunc("GET /api/v1/system/logging", s.handleLogging)
+	mux.HandleFunc("GET /api/v1/system/logging/download/{filename}", s.handleLoggingDownload)
 	s.registerCompatRoutes(mux)
 }
 
@@ -401,6 +412,7 @@ var (
 		"MOVIE_RENAME_FORMAT", "TV_RENAME_FORMAT", "ANIME_GENREIDS",
 		"SUBSCRIBE_MODE", "SUBSCRIBE_RSS_INTERVAL", "SUBSCRIBE_SEARCH", "SUBSCRIBE_SEARCH_INTERVAL",
 		"DOWNLOAD_SUBTITLE", "SCRAP_FOLLOW_TMDB", "LOCAL_EXISTS_SEARCH", "DOH_ENABLE",
+		"LINKED_DELETE_DELAY_SECONDS", "TORRENT_TAG",
 		"LLM_PROVIDER", "LLM_BASE_URL", "LLM_MODEL",
 	}
 )
@@ -428,6 +440,9 @@ func (s *Service) handleGetEnv(w http.ResponseWriter, r *http.Request) {
 	llmKey, _, _ := s.store.GetSetting(r.Context(), "LLM_API_KEY")
 	trimmedKey := strings.TrimSpace(llmKey)
 	data["LLM_API_KEY_CONFIGURED"] = trimmedKey != "" && trimmedKey != "null"
+	whKey, _, _ := s.store.GetSetting(r.Context(), "WEBHOOK_SECRET")
+	trimmedWH := strings.TrimSpace(whKey)
+	data["WEBHOOK_SECRET_CONFIGURED"] = trimmedWH != "" && trimmedWH != "null"
 	httpx.OK(w, data)
 }
 
@@ -529,6 +544,12 @@ func (s *Service) handleSetSetting(w http.ResponseWriter, r *http.Request) {
 		b, _ := json.Marshal(payload)
 		stored = string(b)
 	}
+	if key == "ToolQBAutoClean" {
+		if err := validateAutoCleanSetting(stored); err != nil {
+			httpx.Fail(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
 	if err := s.store.SetSetting(r.Context(), key, stored); err != nil {
 		httpx.Fail(w, http.StatusInternalServerError, err.Error())
 		return
@@ -537,6 +558,28 @@ func (s *Service) handleSetSetting(w http.ResponseWriter, r *http.Request) {
 		s.ReloadIdentifiers(r.Context())
 	}
 	httpx.OK(w, map[string]any{"saved": true})
+}
+
+func validateAutoCleanSetting(raw string) error {
+	var pol struct {
+		MaxDeletePerRun      int     `json:"max_delete_per_run"`
+		AfterCompleteMinutes int     `json:"after_complete_minutes"`
+		MinSeedingHours      int     `json:"min_seeding_hours"`
+		MinRatio             float64 `json:"min_ratio"`
+		DefaultHRHours       int     `json:"default_hr_hours"`
+		DefaultHRRatio       float64 `json:"default_hr_ratio"`
+		HRMode               string  `json:"hr_mode"`
+	}
+	if err := json.Unmarshal([]byte(raw), &pol); err != nil {
+		return fmt.Errorf("保种清理策略格式无效（整数字段不允许小数）: %w", err)
+	}
+	if pol.MaxDeletePerRun < 0 || pol.AfterCompleteMinutes < 0 || pol.MinSeedingHours < 0 || pol.DefaultHRHours < 0 || pol.MinRatio < 0 || pol.DefaultHRRatio < 0 {
+		return fmt.Errorf("保种清理策略数值不能为负数")
+	}
+	if pol.HRMode != "" && pol.HRMode != "any" && pol.HRMode != "all" {
+		return fmt.Errorf("不支持的 HR 判定模式: %s", pol.HRMode)
+	}
+	return nil
 }
 
 func (s *Service) handleNameTest(w http.ResponseWriter, r *http.Request) {
@@ -628,12 +671,32 @@ func (s *Service) handleScheduler(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Service) handleRunScheduler(w http.ResponseWriter, r *http.Request) {
 	jobID := strings.TrimSpace(r.URL.Query().Get("jobid"))
-	if jobID == "" {
-		var body struct {
-			JobID string `json:"jobid"`
-		}
+	syncMode := r.URL.Query().Get("sync") == "1" || strings.EqualFold(r.URL.Query().Get("sync"), "true")
+	var body struct {
+		JobID string `json:"jobid"`
+		Sync  bool   `json:"sync"`
+	}
+	if r.Body != nil {
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		jobID = body.JobID
+	}
+	if jobID == "" {
+		jobID = strings.TrimSpace(body.JobID)
+	}
+	if body.Sync {
+		syncMode = true
+	}
+	if syncMode {
+		elapsed, err := s.RunJobSync(r.Context(), jobID)
+		if err != nil {
+			httpx.Fail(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		httpx.OKMessage(w, fmt.Sprintf("执行完成（耗时 %dms）", elapsed.Milliseconds()), map[string]any{
+			"started":    true,
+			"done":       true,
+			"elapsed_ms": elapsed.Milliseconds(),
+		})
+		return
 	}
 	started, err := s.TriggerJob(jobID)
 	if err != nil {
@@ -645,10 +708,4 @@ func (s *Service) handleRunScheduler(w http.ResponseWriter, r *http.Request) {
 		msg = "任务已在运行中"
 	}
 	httpx.OKMessage(w, msg, map[string]any{"started": started})
-}
-
-func (s *Service) handleLogging(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(strings.Join(s.logs.Snapshot(200), "\n")))
 }

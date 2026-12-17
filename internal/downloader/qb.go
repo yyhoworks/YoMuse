@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -18,23 +19,33 @@ import (
 	"github.com/yyhoworks/YoMuse/internal/store"
 )
 
+// TorrentFile describes one file inside a qBittorrent torrent.
+type TorrentFile struct {
+	Name     string  `json:"name"`
+	Size     int64   `json:"size"`
+	Progress float64 `json:"progress"`
+	Priority int     `json:"priority"`
+}
+
 // Torrent represents a raw qBittorrent WebUI v2 transfer entry.
 type Torrent struct {
-	Hash        string  `json:"hash"`
-	Name        string  `json:"name"`
-	State       string  `json:"state"`
-	Progress    float64 `json:"progress"`
-	Size        int64   `json:"size"`
-	DlSpeed     int64   `json:"dlspeed"`
-	UpSpeed     int64   `json:"upspeed"`
-	Ratio       float64 `json:"ratio"`
-	SeedingTime int64   `json:"seeding_time"`
-	Tags        string  `json:"tags"`
-	Category    string  `json:"category"`
-	SavePath    string  `json:"save_path"`
-	ContentPath string  `json:"content_path"`
-	AddedOn     int64   `json:"added_on"`
-	Tracker     string  `json:"tracker"`
+	Hash         string        `json:"hash"`
+	Name         string        `json:"name"`
+	State        string        `json:"state"`
+	Progress     float64       `json:"progress"`
+	Size         int64         `json:"size"`
+	DlSpeed      int64         `json:"dlspeed"`
+	UpSpeed      int64         `json:"upspeed"`
+	Ratio        float64       `json:"ratio"`
+	SeedingTime  int64         `json:"seeding_time"`
+	CompletionOn int64         `json:"completion_on"`
+	Tags         string        `json:"tags"`
+	Category     string        `json:"category"`
+	SavePath     string        `json:"save_path"`
+	ContentPath  string        `json:"content_path"`
+	AddedOn      int64         `json:"added_on"`
+	Tracker      string        `json:"tracker"`
+	Files        []TorrentFile `json:"files,omitempty"`
 }
 
 // Service talks directly to qBittorrent WebUI v2 and embeds DownloadSiteTag, QBAutoClean, and TrackerEditor.
@@ -170,6 +181,37 @@ func (s *Service) ListTorrents(ctx context.Context) ([]Torrent, error) {
 	return out, nil
 }
 
+// ListTorrentFiles returns the file manifest for one qBittorrent torrent hash.
+func (s *Service) ListTorrentFiles(ctx context.Context, hash string) ([]TorrentFile, error) {
+	host, err := s.ensureAuth(ctx)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, host+"/api/v2/torrents/files?hash="+url.QueryEscape(strings.TrimSpace(hash)), nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusForbidden {
+		s.mu.Lock()
+		s.authed = false
+		s.mu.Unlock()
+		return nil, errors.New("qBittorrent 认证过期")
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("qBittorrent files HTTP %d", resp.StatusCode)
+	}
+	var out []TorrentFile
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // Stats returns live speeds and free disk space for the dashboard Speed card.
 func (s *Service) Stats(ctx context.Context) dashboard.DownloaderStats {
 	host, err := s.ensureAuth(ctx)
@@ -260,26 +302,130 @@ func decodeQBMaindataServerState(r io.Reader) (dashboard.DownloaderStats, bool) 
 	return dashboard.DownloaderStats{}, false
 }
 
-// AddWithTags adds a torrent URL/magnet with built-in DownloadSiteTag (site + media tags + QB category).
-func (s *Service) AddWithTags(ctx context.Context, torrentURL, savePath, category, siteTag, mediaTag string) error {
-	tags := []string{"YoMuse"}
-	if t := strings.TrimSpace(siteTag); t != "" {
-		tags = append(tags, t)
+// DownloadSiteTagConfig configures built-in DownloadSiteTag behavior.
+type DownloadSiteTagConfig struct {
+	Enabled     bool   `json:"enabled"`
+	BaseTag     string `json:"base_tag"`
+	AddSiteTag  bool   `json:"add_site_tag"`
+	AddMediaTag bool   `json:"add_media_tag"`
+	AddHRTag    bool   `json:"add_hr_tag"`
+	HRTag       string `json:"hr_tag"`
+	SetCategory bool   `json:"set_category"`
+}
+
+func (s *Service) loadDownloadSiteTagConfig(ctx context.Context) DownloadSiteTagConfig {
+	cfg := DownloadSiteTagConfig{
+		Enabled:     true,
+		BaseTag:     "YoMuse",
+		AddSiteTag:  true,
+		AddMediaTag: true,
+		AddHRTag:    true,
+		HRTag:       "HR",
+		SetCategory: true,
 	}
-	if t := strings.TrimSpace(mediaTag); t != "" {
-		tags = append(tags, t)
+	if s.store == nil {
+		return cfg
 	}
+	if raw, ok, err := s.store.GetSetting(ctx, "TORRENT_TAG"); err == nil && ok {
+		if trimmed := strings.TrimSpace(strings.Trim(raw, `"`)); trimmed != "" {
+			cfg.BaseTag = trimmed
+		}
+	}
+	if raw, ok, err := s.store.GetSetting(ctx, "ToolDownloadSiteTag"); err == nil && ok && strings.TrimSpace(raw) != "" {
+		// Unmarshal over defaults so legacy saved JSON without add_hr_tag/hr_tag retains HR tagging defaults.
+		saved := cfg
+		if json.Unmarshal([]byte(raw), &saved) == nil {
+			cfg = saved
+			if strings.TrimSpace(cfg.BaseTag) == "" {
+				cfg.BaseTag = "YoMuse"
+			}
+			if strings.TrimSpace(cfg.HRTag) == "" {
+				cfg.HRTag = "HR"
+			}
+		}
+	}
+	return cfg
+}
+
+// buildTorrentTags resolves final qBittorrent tags and category honoring DownloadSiteTagConfig.
+func buildTorrentTags(cfg DownloadSiteTagConfig, category, siteTag, mediaTag string, isHR bool) ([]string, string) {
+	if !cfg.Enabled {
+		return nil, ""
+	}
+	var tags []string
+	seen := map[string]bool{}
+	addTag := func(raw string) {
+		for _, part := range strings.Split(raw, ",") {
+			t := strings.TrimSpace(part)
+			if t == "" {
+				continue
+			}
+			key := strings.ToLower(t)
+			if !seen[key] {
+				seen[key] = true
+				tags = append(tags, t)
+			}
+		}
+	}
+	addTag(cfg.BaseTag)
+	if cfg.AddSiteTag {
+		addTag(siteTag)
+	}
+	if cfg.AddMediaTag {
+		addTag(mediaTag)
+	}
+	if isHR && cfg.AddHRTag {
+		hrTag := strings.TrimSpace(cfg.HRTag)
+		if hrTag == "" {
+			hrTag = "HR"
+		}
+		addTag(hrTag)
+	}
+	outCategory := ""
+	if cfg.SetCategory {
+		outCategory = strings.TrimSpace(category)
+	}
+	return tags, outCategory
+}
+
+func (s *Service) siteHasGlobalHR(ctx context.Context, siteName string) bool {
+	if s.store == nil || strings.TrimSpace(siteName) == "" {
+		return false
+	}
+	var hrHours int
+	var minRatio float64
+	err := s.store.DB().QueryRowContext(
+		ctx,
+		`SELECT hr_hours, min_ratio FROM sites WHERE LOWER(name) = LOWER(?) LIMIT 1`,
+		strings.TrimSpace(siteName),
+	).Scan(&hrHours, &minRatio)
+	return err == nil && (hrHours > 0 || minRatio > 0)
+}
+
+// AddWithTags adds a torrent URL/magnet with built-in DownloadSiteTag (site + media + HR tags + QB category).
+func (s *Service) AddWithTags(ctx context.Context, torrentURL, savePath, category, siteTag, mediaTag string, isHR ...bool) error {
+	hr := len(isHR) > 0 && isHR[0]
+	if !hr && s.siteHasGlobalHR(ctx, siteTag) {
+		hr = true
+	}
+	cfg := s.loadDownloadSiteTagConfig(ctx)
+	tags, resolvedCategory := buildTorrentTags(cfg, category, siteTag, mediaTag, hr)
 	form := url.Values{
 		"urls": {torrentURL},
-		"tags": {strings.Join(tags, ",")},
+	}
+	if len(tags) > 0 {
+		form.Set("tags", strings.Join(tags, ","))
 	}
 	if savePath != "" {
 		form.Set("savepath", savePath)
 	}
-	if category != "" {
-		form.Set("category", category)
+	if resolvedCategory != "" {
+		form.Set("category", resolvedCategory)
 	}
 	_, _, err := s.postForm(ctx, "/api/v2/torrents/add", form)
+	if err == nil {
+		log.Printf("qb push torrent: site=%s hr=%v tags=%s category=%s", strings.TrimSpace(siteTag), hr, strings.Join(tags, ","), resolvedCategory)
+	}
 	return err
 }
 
@@ -324,6 +470,7 @@ func formatSpeed(bps int64) string {
 func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/download/", s.handleList)
 	mux.HandleFunc("POST /api/v1/download/", s.handleAdd)
+	mux.HandleFunc("POST /api/v1/download/add", s.handleAdd)
 	mux.HandleFunc("GET /api/v1/download/start/{hash}", s.handleStart)
 	mux.HandleFunc("GET /api/v1/download/stop/{hash}", s.handleStop)
 	mux.HandleFunc("DELETE /api/v1/download/{hash}", s.handleDelete)
@@ -369,30 +516,49 @@ func (s *Service) handleAdd(w http.ResponseWriter, r *http.Request) {
 		Category  string `json:"category"`
 		SiteTag   string `json:"site_name"`
 		MediaTag  string `json:"media_type"`
+		HitAndRun bool   `json:"hit_and_run"`
 		TorrentIn *struct {
 			Enclosure string `json:"enclosure"`
 			SiteName  string `json:"site_name"`
+			HitAndRun bool   `json:"hit_and_run"`
 		} `json:"torrent_in"`
+		MediaIn *struct {
+			Type string `json:"type"`
+		} `json:"media_in"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, "无效的下载请求体")
 		return
 	}
-	if body.URL == "" && body.TorrentIn != nil {
-		body.URL = body.TorrentIn.Enclosure
+	isHR := body.HitAndRun
+	if body.TorrentIn != nil {
+		if body.URL == "" {
+			body.URL = body.TorrentIn.Enclosure
+		}
 		if body.SiteTag == "" {
 			body.SiteTag = body.TorrentIn.SiteName
+		}
+		if body.TorrentIn.HitAndRun {
+			isHR = true
+		}
+	}
+	if body.MediaIn != nil && strings.TrimSpace(body.MediaIn.Type) != "" {
+		if body.MediaTag == "" {
+			body.MediaTag = body.MediaIn.Type
+		}
+		if body.Category == "" {
+			body.Category = body.MediaIn.Type
 		}
 	}
 	if body.URL == "" {
 		httpx.Fail(w, http.StatusBadRequest, "缺少种子链接")
 		return
 	}
-	if err := s.AddWithTags(r.Context(), body.URL, body.SavePath, body.Category, body.SiteTag, body.MediaTag); err != nil {
+	if err := s.AddWithTags(r.Context(), body.URL, body.SavePath, body.Category, body.SiteTag, body.MediaTag, isHR); err != nil {
 		httpx.Fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	httpx.OKMessage(w, "已推送到 qBittorrent", map[string]any{"added": true})
+	httpx.OKMessage(w, "已推送到 qBittorrent", map[string]any{"added": true, "hit_and_run": isHR})
 }
 
 func (s *Service) handleStart(w http.ResponseWriter, r *http.Request) {

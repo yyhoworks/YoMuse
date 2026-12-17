@@ -150,3 +150,51 @@ func TestSiteMetaHydrationAndCompatRoutes(t *testing.T) {
 		t.Fatalf("expected atomic success count 13 (10 initial + 1 refresh + 2 records), got %+v", statAfter)
 	}
 }
+
+func TestAutoSignIn404AndExcludedSites(t *testing.T) {
+	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "signin.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	srvOK := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`<html>签到已得 100 魔力值</html>`))
+	}))
+	defer srvOK.Close()
+
+	srv404 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	}))
+	defer srv404.Close()
+
+	svc := New(st)
+	for _, entry := range []struct {
+		id, name, url string
+	}{
+		{"s1", "DemoOK", srvOK.URL},
+		{"s2", "DemoNoPage", srv404.URL},
+		{"s3", "DemoIgnored", srvOK.URL},
+	} {
+		s := Site{ID: FlexID(entry.id), Name: entry.name, Kind: "rss", IsActive: true}
+		if err := svc.Save(t.Context(), &s); err != nil {
+			t.Fatal(err)
+		}
+		_ = st.SetSetting(t.Context(), "site_meta:"+entry.id, `{"url":"`+entry.url+`","cookie":"uid=demo"}`)
+	}
+	_ = st.SetSetting(t.Context(), "ToolSignInExcludedSites", `["DemoIgnored"]`)
+
+	res, err := svc.AutoSignIn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]string{}
+	for _, r := range res {
+		name, _ := r["site"].(string)
+		status, _ := r["status"].(string)
+		byName[name] = status
+	}
+	if byName["DemoOK"] != "ok" || byName["DemoNoPage"] != "no_page" || byName["DemoIgnored"] != "ignored" {
+		t.Fatalf("unexpected signin statuses: %+v", byName)
+	}
+}

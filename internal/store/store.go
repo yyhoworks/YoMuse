@@ -186,6 +186,32 @@ CREATE TABLE IF NOT EXISTS strm_jobs (
 	finished_at INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS strm_activity_events (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	source_key TEXT NOT NULL DEFAULT '',
+	kind TEXT NOT NULL,
+	event TEXT NOT NULL DEFAULT '',
+	outcome TEXT NOT NULL,
+	time_ms INTEGER NOT NULL,
+	account_id TEXT NOT NULL DEFAULT '',
+	account_name TEXT NOT NULL DEFAULT '',
+	rule_id TEXT NOT NULL DEFAULT '',
+	rule_name TEXT NOT NULL DEFAULT '',
+	job_id TEXT NOT NULL DEFAULT '',
+	media_id TEXT NOT NULL DEFAULT '',
+	name TEXT NOT NULL DEFAULT '',
+	path TEXT NOT NULL DEFAULT '',
+	http_status INTEGER NOT NULL DEFAULT 0,
+	millis INTEGER NOT NULL DEFAULT 0,
+	cache_hit INTEGER NOT NULL DEFAULT 0,
+	client_ip TEXT NOT NULL DEFAULT '',
+	user_agent TEXT NOT NULL DEFAULT '',
+	message TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_strm_activity_time ON strm_activity_events(time_ms DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_strm_activity_kind ON strm_activity_events(kind, time_ms DESC, id DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_strm_activity_source_key ON strm_activity_events(source_key) WHERE source_key <> '';
+
 CREATE TABLE IF NOT EXISTS linked_delete_queue (
 	id TEXT PRIMARY KEY,
 	media_id TEXT NOT NULL,

@@ -2,6 +2,19 @@
 
 All notable changes to **YoMuse** are documented in this file.
 
+## [v0.2.6] - 2026-12-17
+
+### Added
+- **4K 居中对称悬浮双胶囊壳层与动态品牌 Logo**（`VerticalNavLayout.vue`、`VerticalNav.vue`、`DefaultLayout.vue`、`BrandLogo.vue`、`yomuse-tokens.scss`）：桌面端升级为 `1920px` 居中 1:1 对称大舞台（`236px` 悬浮玻璃左栏 + `56px` 顶部 `16px` 圆角悬浮玻璃胶囊），坚持标准 `16px` Apple 暗房字阶比例；L2 模块切换内置顶栏胶囊、L3 页内筛选位于内容区顶部彻底消除空洞；侧栏 `YOMUSE` 标志启用 2.8s 柔和慢波 `Swiss Columns Pulse` 动效（尊重 `prefers-reduced-motion`）。
+- **「工具箱」原生扩展中心（`/toolbox`）与 7 项内置自动化控制**（`toolbox.vue`、`useToolboxState.ts`、`ToolboxCleanDialog.vue`、`ToolboxDialogs.vue`、`ToolboxResultDialog.vue`）：在 `系统` 分组新增 `工具箱` 导航，3 列对称卡片集中管理保种安全清理、下载自动标签、批量替换 Tracker、Emby 联动删除（Webhook 一键复制 + 延迟秒数 + 独立密钥）、追剧保护助手、站点自动签到与远程识别词同步；新增通用双列居中执行结果弹窗（状态筛选胶囊 + 搜索 + 单站「忽略签到」持久化）。
+- **HR 自动识别打标与双轨定时保种清理**（`internal/downloader/qb.go`、`qb_clean.go`、`qb_test.go`、`internal/subscribe/rss_match.go`、`subscribe.go`、`cmd/yomuse/main.go`）：推种全链路透传 `hit_and_run` 与站点级 HR 规则自动附加 `HR` 标签（兼容 `/api/v1/download/` 与 `/api/v1/download/add`）；保种安全清理支持「非 HR 完成后默认 30 分钟自动清理（校验 `transfer_history` 已入库防误删）+ HR 种子达标后自动释放」双轨引擎、分组试运行预览与每 10 分钟定时任务 `qb_auto_clean`（默认关闭）。
+- **STRM 管理 4 视图运行日志中心与 YoLink 历史日志迁移**（`internal/store/activity.go`、`internal/cloudstrm/logs.go`、`pkg/strm/scanner.go`、`pkg/playback/handler.go`、`internal/migrate/yolink.go`、`StrmLogsTab.vue`）：导航统一命名为 `STRM 管理`，提供生成日志（失败项一键重试）、302 播放日志（90 秒连播聚合）、实时扫描终端与任务历史（居中详情弹窗 + 已归档规则可读化），支持从 YoLink 无损只读导入历史生成日志与任务记录。
+- **全局 SSE 实时日志流与下载接口**（`internal/system/logging.go`、`logging_test.go`、`internal/system/system.go`、`cmd/yomuse/main.go`）：`GET /api/v1/system/logging` 升级为 `text/event-stream` 长连接推送（历史尾部回放 + 20s 心跳）并兼容 `length=-1` 纯文本预览，补齐 `GET /api/v1/system/logging/download/{filename}`，并将全站 Go 运行日志镜像至实时日志流；`POST /api/v1/system/runscheduler` 支持 `sync: true` 同步回执。
+
+### Fixed
+- **全站弹窗开关与语义柔底按钮对比度根治**（`yomuse-tokens.scss`、`_semantic-tonal.scss`、`yomuse-overrides.css`、`StrmDrawer.vue`、`StrmLogsTab.vue`、`strm.vue`）：修复 Teleport 弹窗内 `VSwitch` 隐形及开启态滑块误用暗色 `--ym-primary-ink` 发黑的问题（新增 `--ym-switch-*` 专用 Token，开启滑块纯白 `#ffffff`）；为语义 `tonal` 按钮补齐 `1px solid` 边框并关闭原生 `.v-btn__underlay` 消除暗红发糊，中性取消/关闭按钮显式指定 `color="default"`。
+- **仪表盘、侧栏、媒体整理与站点签到细节修复**（`AnalyticsMediaStatistic.vue`、`AnalyticsWeeklyOverview.vue`、`TransferHistoryView.vue`、`VerticalNav.vue`、`zh-CN.ts`、`internal/site/site.go`）：修复「媒体统计」数字折行与截断、移除「入库统计」多余 Emoji、消除侧栏底部横向灰条与搜索框截字、优化「媒体整理」片名列宽/路径降噪/去除重复大标题；站点签到增加单站 12s 超时、将 `HTTP 404` 归类为「无签到页」并支持按站忽略。
+
 ## [v0.2.5] - 2026-12-16
 
 ### Added

@@ -21,6 +21,9 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	})
 
 	mux.HandleFunc("GET /api/v1/strm/overview", s.handleOverview)
+	mux.HandleFunc("GET /api/v1/strm/logs", s.handleLogs)
+	mux.HandleFunc("GET /api/v1/strm/activity", s.handleLogs)
+	mux.HandleFunc("POST /api/v1/strm/logs/clear", s.handleClearLogs)
 	mux.HandleFunc("POST /api/v1/strm/accounts", s.handleSaveAccount)
 	mux.HandleFunc("DELETE /api/v1/strm/accounts/{id}", s.handleDeleteAccount)
 	mux.HandleFunc("POST /api/v1/strm/accounts/{id}/test", s.handleTestAccount)
@@ -43,12 +46,16 @@ func (s *Service) handleOverview(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	accounts, _ := s.store.ListAccounts(ctx)
 	rules, _ := s.store.ListStrmRules(ctx)
-	jobs, _ := s.store.ListStrmJobs(ctx, 15)
+	jobs, _ := s.store.ListStrmJobs(ctx, 30)
 	deletes, _ := s.store.ListLinkedDeletes(ctx, 20)
 	totalMedia, _ := s.store.CountCloudMedia(ctx)
 	ruleCounts, _ := s.store.CountCloudMediaByRule(ctx)
 	if ruleCounts == nil {
 		ruleCounts = map[string]int{}
+	}
+	ruleNames := make(map[string]string, len(rules))
+	for _, r := range rules {
+		ruleNames[r.ID] = r.Name
 	}
 
 	s.mu.Lock()
@@ -59,19 +66,32 @@ func (s *Service) handleOverview(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 
 	latestJob := map[string]any{
-		"active":   runningID != "",
-		"mode":     "待机",
-		"target":   "全部已启用规则",
-		"progress": 0,
-		"created":  0,
-		"skipped":  0,
-		"failed":   0,
+		"id":            "",
+		"rule_id":       "",
+		"active":        runningID != "",
+		"mode":          "待机",
+		"target":        "全部已启用规则",
+		"progress":      0,
+		"scanned_dirs":  0,
+		"scanned_files": 0,
+		"created":       0,
+		"updated":       0,
+		"skipped":       0,
+		"failed":        0,
 	}
 	if len(jobs) > 0 {
 		j := jobs[0]
+		latestJob["id"] = j.ID
+		latestJob["rule_id"] = j.RuleID
 		latestJob["active"] = j.Status == "running"
-		latestJob["mode"] = j.Mode
+		latestJob["mode"] = modeLabelZH(j.Mode, j.DryRun)
+		if name := ruleNames[j.RuleID]; name != "" {
+			latestJob["target"] = name
+		}
+		latestJob["scanned_dirs"] = j.ScannedDir
+		latestJob["scanned_files"] = j.Scanned
 		latestJob["created"] = j.Created
+		latestJob["updated"] = j.Updated
 		latestJob["skipped"] = j.Skipped
 		latestJob["failed"] = j.Errors
 		if j.Status == "completed" || j.Status == "partial_failed" {
@@ -86,6 +106,7 @@ func (s *Service) handleOverview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	activityCounts, _ := s.store.CountStrmActivityEvents(ctx)
 	httpx.OK(w, map[string]any{
 		"base_url":              s.BaseURL(ctx),
 		"total_strm":            totalMedia,
@@ -98,6 +119,7 @@ func (s *Service) handleOverview(w http.ResponseWriter, r *http.Request) {
 		"rule_counts":           ruleCounts,
 		"jobs":                  jobs,
 		"job":                   latestJob,
+		"activity_counts":       activityCounts,
 		"linked_delete":         deletes,
 		"linked_delete_pending": len(pendingDeletes),
 	})

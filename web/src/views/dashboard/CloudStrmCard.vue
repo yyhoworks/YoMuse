@@ -105,7 +105,7 @@ useDataRefresh('dashboard-cloud-strm', loadCloudSummary, 30000, true)
     <VCardItem class="pb-1">
       <VCardTitle class="d-flex align-center justify-space-between gap-2">
         <span class="text-h6 font-weight-semibold">网盘空间与 302</span>
-        <VBtn size="x-small" variant="text" color="primary" to="/strm" class="tabular-nums">
+        <VBtn size="small" variant="text" color="primary" to="/strm" class="tabular-nums">
           STRM {{ strmTotal.toLocaleString() }} · {{ hitRateText }} →
         </VBtn>
       </VCardTitle>
@@ -179,7 +179,7 @@ useDataRefresh('dashboard-cloud-strm', loadCloudSummary, 30000, true)
   display: flex;
   flex-direction: column;
   block-size: 100%;
-  min-block-size: 160px;
+  min-block-size: 11rem;
 }
 
 .ym-strm-body {
@@ -187,14 +187,14 @@ useDataRefresh('dashboard-cloud-strm', loadCloudSummary, 30000, true)
   flex: 1 1 auto;
   flex-direction: column;
   justify-content: space-between;
-  gap: 8px;
-  padding-block: 4px 12px;
+  gap: 0.625rem;
+  padding-block: 0.375rem 0.875rem;
 }
 
 .ym-cloud-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 0.75rem;
   flex: 1 1 auto;
 
   &.is-single {
@@ -206,10 +206,10 @@ useDataRefresh('dashboard-cloud-strm', loadCloudSummary, 30000, true)
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 4px;
-  padding: 9px 11px;
+  gap: 0.3125rem;
+  padding: 0.6875rem 0.8125rem;
   border: 1px solid var(--ym-border);
-  border-radius: 11px;
+  border-radius: 0.6875rem;
   background: var(--ym-surface-2);
   min-inline-size: 0;
 }
@@ -224,9 +224,9 @@ useDataRefresh('dashboard-cloud-strm', loadCloudSummary, 30000, true)
 .ym-cloud-name {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   color: var(--ym-ink);
-  font-size: 12px;
+  font-size: var(--ym-text-sm, 13px);
   font-weight: 650;
   white-space: nowrap;
   overflow: hidden;
@@ -234,9 +234,9 @@ useDataRefresh('dashboard-cloud-strm', loadCloudSummary, 30000, true)
 }
 
 .ym-pct-pill {
-  padding: 1.5px 6px;
+  padding: 2px 7px;
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: var(--ym-text-xs, 12px);
   font-weight: 700;
   flex-shrink: 0;
 
@@ -264,13 +264,13 @@ useDataRefresh('dashboard-cloud-strm', loadCloudSummary, 30000, true)
 .ym-cloud-main {
   display: flex;
   align-items: baseline;
-  gap: 4px;
+  gap: 0.3125rem;
 
   strong {
     color: var(--ym-ink);
-    font-size: 18px;
-    font-weight: 780;
-    letter-spacing: -0.02em;
+    font-size: 1.375rem;
+    font-weight: 760;
+    letter-spacing: -0.025em;
     line-height: 1.15;
 
     &.is-warn {
@@ -280,21 +280,21 @@ useDataRefresh('dashboard-cloud-strm', loadCloudSummary, 30000, true)
 
   span {
     color: var(--ym-ink-muted);
-    font-size: 11px;
+    font-size: var(--ym-text-xs, 12px);
   }
 }
 
 .ym-cloud-sub {
   color: var(--ym-ink-muted);
-  font-size: 11px;
+  font-size: var(--ym-text-xs, 12px);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .ym-strm-dot {
-  inline-size: 6px;
-  block-size: 6px;
+  inline-size: 7px;
+  block-size: 7px;
   border-radius: 999px;
   background: var(--ym-ink-muted);
   flex-shrink: 0;
@@ -306,7 +306,7 @@ useDataRefresh('dashboard-cloud-strm', loadCloudSummary, 30000, true)
 
 .ym-strm-empty {
   color: var(--ym-ink-muted);
-  font-size: 12px;
+  font-size: var(--ym-text-sm, 13px);
   padding-block: 8px;
 }
 
@@ -316,7 +316,7 @@ useDataRefresh('dashboard-cloud-strm', loadCloudSummary, 30000, true)
   justify-content: space-between;
   gap: 8px;
   color: var(--ym-ink-muted);
-  font-size: 11px;
+  font-size: var(--ym-text-xs, 12px);
 }
 
 .ym-strm-pending--warn {

@@ -131,8 +131,8 @@ onActivated(() => {
     <VCardText class="dashboard-summary-content">
       <div class="dashboard-stat-grid">
         <div v-for="item in statistics" :key="item.title" class="dashboard-stat-item">
-          <VAvatar :color="item.color" size="46" class="dashboard-stat-icon">
-            <VIcon size="24" :icon="item.icon" />
+          <VAvatar :color="item.color" size="40" class="dashboard-stat-icon">
+            <VIcon size="21" :icon="item.icon" />
           </VAvatar>
           <div class="dashboard-stat-copy">
             <span class="dashboard-stat-label">{{ item.title }}</span>
@@ -152,7 +152,7 @@ onActivated(() => {
   display: flex;
   flex-direction: column;
   block-size: 100%;
-  min-block-size: 160px;
+  min-block-size: 11rem;
 }
 
 .dashboard-summary-content {
@@ -172,12 +172,16 @@ onActivated(() => {
   display: flex;
   min-inline-size: 0;
   align-items: center;
-  gap: 0.7rem;
-  padding-inline: 1.1rem;
+  gap: 0.625rem;
+  padding-inline: 0.75rem;
 }
 
 .dashboard-stat-item:first-child {
   padding-inline-start: 0;
+}
+
+.dashboard-stat-item:last-child {
+  padding-inline-end: 0;
 }
 
 .dashboard-stat-item + .dashboard-stat-item {
@@ -190,26 +194,36 @@ onActivated(() => {
   flex-direction: column;
 }
 
-.dashboard-stat-label,
-.dashboard-stat-addition {
-  font-size: 0.72rem;
+.dashboard-stat-icon {
+  flex-shrink: 0;
+  inline-size: 2.5rem !important;
+  block-size: 2.5rem !important;
+
+  :deep(.v-icon) {
+    font-size: 1.3125rem !important;
+  }
 }
 
 .dashboard-stat-label {
+  font-size: var(--ym-text-xs, 0.75rem);
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+  white-space: nowrap;
 }
 
 .dashboard-number {
   color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
-  font-size: 1.15rem;
-  font-weight: 700;
+  font-size: clamp(1.1875rem, 1.35vw, 1.4375rem);
+  font-weight: 740;
   font-variant-numeric: tabular-nums;
-  line-height: 1.4;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 .dashboard-stat-addition {
   overflow: hidden;
   color: var(--mp-success-fg);
+  font-size: var(--ym-text-xs, 0.75rem);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

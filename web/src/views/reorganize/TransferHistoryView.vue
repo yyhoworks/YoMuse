@@ -2308,7 +2308,11 @@ const nativeGroupingMenu = computed<NativeStandaloneMenuBinding>(() => ({
     :style="{ blockSize: `${desktopPageHeight}px` }"
   >
     <header ref="desktopToolbarRef" class="transfer-history-desktop-toolbar">
-      <VPageContentTitle :title="t('navItems.mediaOrganize')" class="my-0" style="margin-block: 0" />
+      <div class="transfer-history-desktop-summary">
+        <span v-if="!desktopEmpty" class="mp-canvas-pill num">
+          {{ t('transferHistory.desktop.summary', { count: totalItems, pages: totalPage }) }}
+        </span>
+      </div>
       <div class="transfer-history-desktop-tools">
         <VCombobox
           key="search_navbar"
@@ -2468,15 +2472,9 @@ const nativeGroupingMenu = computed<NativeStandaloneMenuBinding>(() => ({
           >{{ t('transferHistory.actions.batchDelete') }}</VBtn
         >
       </template>
-      <VBtn v-if="desktopSelectedCount > 0" size="small" variant="text" @click="clearDesktopSelection">
+      <VBtn v-if="desktopSelectedCount > 0" size="small" color="default" variant="text" @click="clearDesktopSelection">
         {{ t('transferHistory.actions.deselectAll') }}
       </VBtn>
-    </div>
-
-    <div v-else-if="!desktopEmpty" class="transfer-history-desktop-summary">
-      <span class="mp-canvas-pill num">
-        {{ t('transferHistory.desktop.summary', { count: totalItems, pages: totalPage }) }}
-      </span>
     </div>
 
     <!-- 仅替换桌面呈现；保留 Vuetify 的虚拟测高、排序、分组和分页数据契约。 -->
@@ -3312,11 +3310,11 @@ html[data-theme='glass'] .transfer-history-desktop-page {
 }
 .transfer-history-desktop-record {
   display: grid;
-  // 状态与元信息内容较短，收窄右列把宽度让给路径，减少长路径折行。
-  grid-template-columns: 36px minmax(9.5rem, 12.5rem) minmax(0, 1fr) minmax(12rem, 14rem);
+  // 适度放宽左列确保剧名+集数单行完整展示，右列收窄把主体宽度让给路径。
+  grid-template-columns: 32px minmax(13.5rem, 16rem) minmax(0, 1fr) minmax(11.5rem, 13rem);
   align-items: center;
-  gap: 12px;
-  padding: 10px 16px;
+  gap: 16px;
+  padding: 14px 20px;
   background: transparent;
   transition:
     background-color 150ms ease,
@@ -3359,16 +3357,17 @@ html[data-theme='glass'] .transfer-history-desktop-page {
 }
 .transfer-history-desktop-record__identity strong {
   display: -webkit-box;
-  // 标题列收窄后允许两行，剧集编号不被省略。
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  font-size: 1.05rem;
+  font-size: 0.9375rem;
+  font-weight: 650;
   line-height: 1.35;
   overflow-wrap: anywhere;
   white-space: normal;
 }
 .transfer-history-desktop-record__identity small {
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+  font-size: 0.78125rem;
 }
 .transfer-history-desktop-record__paths {
   display: grid;
@@ -3377,14 +3376,15 @@ html[data-theme='glass'] .transfer-history-desktop-page {
   row-gap: var(--transfer-history-path-gap);
   align-content: center;
 
-  // 节点与首行文字中线对齐：行高 1.5 × 0.9rem 的一半减去节点半径。
-  --transfer-history-node-offset: calc(0.675rem - 4.5px);
-  --transfer-history-path-gap: 10px;
+  // 节点与首行文字中线对齐：行高 1.5 × 0.78125rem 的一半减去节点半径。
+  --transfer-history-node-offset: calc(0.585rem - 4.5px);
+  --transfer-history-path-gap: 9px;
 }
 // 行本身不建盒，三列直接参与外层网格，来源与目标的存储名列自动对齐。
 .transfer-history-desktop-record__path {
   display: contents;
-  font-size: 0.9rem;
+  font-family: var(--font-mono);
+  font-size: 0.78125rem;
 }
 // 节点列拉伸到整行高度：::before 画节点圆点，::after 画连到下一行节点的细线，长度随来源路径行数变化。
 .transfer-history-path-node {
@@ -3433,7 +3433,7 @@ html[data-theme='glass'] .transfer-history-desktop-page {
 // 完整路径按容器宽度换行；虚拟列表测量实际行高，不截断内容。
 .transfer-history-desktop-record__path-text {
   min-inline-size: 0;
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+  color: var(--ym-ink-muted, rgba(var(--v-theme-on-surface), 0.56));
   white-space: normal;
   line-height: 1.5;
 }
@@ -3447,7 +3447,7 @@ html[data-theme='glass'] .transfer-history-desktop-page {
   word-break: keep-all;
 }
 .transfer-history-path-filename {
-  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
+  color: var(--ym-ink, rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity)));
   font-weight: 500;
 }
 // 状态与整理元信息分成两行，菜单隐藏时也保留稳定的垂直间距。

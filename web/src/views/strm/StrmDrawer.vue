@@ -149,7 +149,7 @@ watch(
         <span class="ym-drawer-title">
           {{ kind === 'rule' ? (isEditing ? '编辑规则' : '新增规则') : (isEditing ? '编辑网盘' : '添加网盘') }}
         </span>
-        <VBtn icon="mdi-close" size="x-small" variant="text" aria-label="关闭" @click="emit('update:modelValue', false)" />
+        <VBtn icon="mdi-close" size="small" color="default" variant="text" aria-label="关闭" @click="emit('update:modelValue', false)" />
       </div>
 
       <div class="ym-drawer-body">
@@ -292,7 +292,7 @@ watch(
           删除账号
         </VBtn>
         <VSpacer />
-        <VBtn size="small" variant="text" :disabled="busy || saving" @click="emit('update:modelValue', false)">取消</VBtn>
+        <VBtn size="small" color="default" variant="text" :disabled="busy || saving" @click="emit('update:modelValue', false)">取消</VBtn>
         <VBtn
           size="small"
           color="primary"

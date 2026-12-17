@@ -7,20 +7,26 @@ import StrmDirPickerDialog, {
 } from '@/views/strm/StrmDirPickerDialog.vue'
 import StrmDrawer, { type AccountDraft, type RuleDraft } from '@/views/strm/StrmDrawer.vue'
 import StrmKpiStrip from '@/views/strm/StrmKpiStrip.vue'
+import StrmLogsTab, { type StrmLogQueryParams } from '@/views/strm/StrmLogsTab.vue'
 import StrmOpsTab from '@/views/strm/StrmOpsTab.vue'
 import type {
   AccountDiagResult,
   CloudAccount,
   LinkedDeleteItem,
+  StrmActivityCounts,
+  StrmActivityEvent,
   StrmGenerateResponse,
+  StrmJobRecord,
   StrmJobStatus,
+  StrmLogEntry,
+  StrmLogsResponse,
   StrmMigrateResponse,
   StrmOverviewResponse,
   StrmRepairResponse,
   StrmRule,
 } from '@/views/strm/strmTypes'
 
-const activeTab = ref<'rules' | 'accounts' | 'ops'>('rules')
+const activeTab = ref<'rules' | 'accounts' | 'logs' | 'ops'>('rules')
 const selectedAccountFilter = ref<string>('all')
 const loading = ref(false)
 const feedbackText = ref('')
@@ -29,6 +35,24 @@ const feedbackType = ref<'info' | 'success' | 'error'>('info')
 const rules = ref<StrmRule[]>([])
 const ruleCounts = ref<Record<string, number>>({})
 const accounts = ref<CloudAccount[]>([])
+const jobs = ref<StrmJobRecord[]>([])
+const strmLogs = ref<StrmLogEntry[]>([])
+const activities = ref<StrmActivityEvent[]>([])
+const activityTotal = ref(0)
+const activityHasMore = ref(false)
+const activityCounts = ref<StrmActivityCounts>({ total: 0, generation: 0, playback: 0, maintenance: 0, issues: 0 })
+const activeLogView = ref<'generation' | 'playback' | 'live' | 'jobs'>('generation')
+const lastLogQuery = ref<StrmLogQueryParams>({
+  kind: 'generation',
+  outcome: 'all',
+  ruleId: '',
+  accountId: '',
+  q: '',
+  limit: 100,
+  summary: true,
+})
+const logsLoading = ref(false)
+const runningJobId = ref('')
 const linkedDeleteQueue = ref<LinkedDeleteItem[]>([])
 const totalStrmCount = ref(0)
 const cacheHits = ref(0)
@@ -106,6 +130,7 @@ const filteredRules = computed(() => {
 })
 
 const pendingDeleteCount = computed(() => linkedDeleteQueue.value.filter(i => i.status === 'pending').length)
+const failedJobCount = computed(() => jobs.value.filter(j => j.status === 'failed' || j.status === 'partial_failed').length)
 
 function accountName(accountId: string) {
   return accountMap.value.get(accountId)?.name || '未知网盘'
@@ -134,11 +159,70 @@ function syncPolling() {
   if (jobStatus.value.active && !pollTimer) {
     pollTimer = setInterval(() => {
       void fetchOverview(true)
-    }, 2500)
+      if (activeTab.value === 'logs') {
+        void fetchLogs(true)
+      }
+    }, 2000)
   } else if (!jobStatus.value.active) {
     stopPolling()
   }
 }
+
+async function fetchLogs(silent = false, query: StrmLogQueryParams = lastLogQuery.value) {
+  lastLogQuery.value = { ...query }
+  if (!silent) logsLoading.value = true
+  try {
+    const data = await api.get<StrmLogsResponse>('strm/logs', {
+      params: {
+        kind: query.kind,
+        outcome: query.outcome,
+        rule_id: query.ruleId || undefined,
+        account_id: query.accountId || undefined,
+        q: query.q || undefined,
+        limit: query.limit,
+        summary: query.summary ? '1' : '0',
+      },
+    })
+    if (data && typeof data === 'object') {
+      strmLogs.value = data.logs ?? []
+      activities.value = data.activities ?? []
+      activityTotal.value = data.activity_total ?? activities.value.length
+      activityHasMore.value = Boolean(data.has_more ?? activities.value.length < activityTotal.value)
+      if (data.activity_counts) activityCounts.value = data.activity_counts
+      if (data.jobs) jobs.value = data.jobs
+      runningJobId.value = data.running_job_id ?? ''
+    }
+  } catch (err: unknown) {
+    if (!silent) showNotice('error', getErrorMessage(err, '加载 STRM 日志失败'))
+  } finally {
+    if (!silent) logsLoading.value = false
+  }
+}
+
+async function clearRuntimeLogs() {
+  try {
+    await api.post('strm/logs/clear', {})
+    strmLogs.value = []
+    showNotice('success', '已清空实时日志缓冲（历史记录已保留）')
+  } catch (err: unknown) {
+    showNotice('error', getErrorMessage(err, '清空日志失败'))
+  }
+}
+
+async function retryRuleById(ruleId: string) {
+  const rule = rules.value.find(r => r.id === ruleId)
+  if (!rule) {
+    showNotice('error', '未找到对应 STRM 规则')
+    return
+  }
+  await runGeneration('incremental', rule)
+}
+
+watch(activeTab, tab => {
+  if (tab === 'logs') {
+    void fetchLogs()
+  }
+})
 
 async function fetchOverview(silent = false) {
   if (!silent) loading.value = true
@@ -148,11 +232,16 @@ async function fetchOverview(silent = false) {
       rules.value = data.rules ?? []
       ruleCounts.value = data.rule_counts ?? {}
       accounts.value = data.accounts ?? []
+      jobs.value = data.jobs ?? []
+      if (data.activity_counts) activityCounts.value = data.activity_counts
       linkedDeleteQueue.value = data.linked_delete ?? []
       totalStrmCount.value = data.total_strm ?? data.strm_total ?? 0
       cacheHits.value = data.cache?.hits ?? 0
       cacheMisses.value = data.cache?.misses ?? 0
-      if (data.job) jobStatus.value = data.job
+      if (data.job) {
+        jobStatus.value = data.job
+        runningJobId.value = data.job.active ? (data.job.id || '') : ''
+      }
       if (!migrateOutputDir.value && rules.value[0]?.output_dir) {
         migrateOutputDir.value = rules.value[0].output_dir
       }
@@ -614,7 +703,7 @@ onBeforeUnmount(stopPolling)
     <VCard class="ym-strm-card">
       <!-- Clean Header: 3 Segmented Tabs + Unique Create Actions -->
       <div class="ym-strm-toolbar">
-        <div class="ym-seg-tabs" role="tablist" aria-label="STRM 与播放视图切换">
+        <div class="ym-seg-tabs" role="tablist" aria-label="STRM 管理视图切换">
           <button
             type="button"
             role="tab"
@@ -638,6 +727,18 @@ onBeforeUnmount(stopPolling)
           <button
             type="button"
             role="tab"
+            :aria-selected="activeTab === 'logs'"
+            class="ym-seg-tab tabular-nums"
+            :class="{ 'is-active': activeTab === 'logs' }"
+            @click="activeTab = 'logs'"
+          >
+            <span v-if="jobStatus.active" class="ym-dot-ok" />
+            运行日志 ({{ activityCounts.generation || jobs.length }})
+            <span v-if="failedJobCount > 0" class="ym-tab-badge tabular-nums">{{ failedJobCount }}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
             :aria-selected="activeTab === 'ops'"
             class="ym-seg-tab"
             :class="{ 'is-active': activeTab === 'ops' }"
@@ -649,13 +750,13 @@ onBeforeUnmount(stopPolling)
         </div>
 
         <div class="d-flex align-center gap-2 flex-wrap">
-          <VBtn size="small" variant="tonal" prepend-icon="mdi-cloud-plus-outline" @click="openAddAccount">
+          <VBtn size="small" color="default" variant="tonal" prepend-icon="mdi-cloud-plus-outline" @click="openAddAccount">
             添加网盘
           </VBtn>
           <VBtn size="small" color="primary" variant="flat" prepend-icon="mdi-plus" @click="openAddRule">
             新增规则
           </VBtn>
-          <VBtn icon="mdi-refresh" size="small" variant="text" :loading="loading" aria-label="刷新" @click="fetchOverview()" />
+          <VBtn icon="mdi-refresh" size="small" color="default" variant="text" :loading="loading" aria-label="刷新" @click="fetchOverview()" />
         </div>
       </div>
 
@@ -670,8 +771,9 @@ onBeforeUnmount(stopPolling)
             </span>
           </div>
           <div class="d-flex gap-2">
-            <VBtn v-if="jobStatus.active" size="x-small" color="error" variant="tonal" @click="cancelJob">取消</VBtn>
-            <VBtn v-if="jobStatus.failed > 0" size="x-small" color="warning" variant="tonal" @click="retryFailed">重试失败项</VBtn>
+            <VBtn size="small" variant="tonal" color="primary" @click="activeTab = 'logs'">查看日志</VBtn>
+            <VBtn v-if="jobStatus.active" size="small" color="error" variant="tonal" @click="cancelJob">取消</VBtn>
+            <VBtn v-if="jobStatus.failed > 0" size="small" color="warning" variant="tonal" @click="retryFailed">重试失败项</VBtn>
           </div>
         </div>
         <VProgressLinear :model-value="jobStatus.active ? (jobStatus.progress || 0) : 100" :indeterminate="jobStatus.active && !jobStatus.progress" color="primary" height="4" rounded />
@@ -683,9 +785,9 @@ onBeforeUnmount(stopPolling)
           <div class="d-flex align-center gap-2 flex-wrap">
             <template v-if="accounts.length >= 2">
               <VBtn
-                size="x-small"
+                size="small"
                 :variant="selectedAccountFilter === 'all' ? 'tonal' : 'text'"
-                :color="selectedAccountFilter === 'all' ? 'primary' : undefined"
+                :color="selectedAccountFilter === 'all' ? 'primary' : 'default'"
                 @click="selectedAccountFilter = 'all'"
               >
                 全部网盘
@@ -693,9 +795,9 @@ onBeforeUnmount(stopPolling)
               <VBtn
                 v-for="acc in accounts"
                 :key="acc.id"
-                size="x-small"
+                size="small"
                 :variant="selectedAccountFilter === acc.id ? 'tonal' : 'text'"
-                :color="selectedAccountFilter === acc.id ? 'primary' : undefined"
+                :color="selectedAccountFilter === acc.id ? 'primary' : 'default'"
                 @click="selectedAccountFilter = acc.id"
               >
                 {{ acc.name }}
@@ -709,15 +811,15 @@ onBeforeUnmount(stopPolling)
                   {{ accounts[0].provider }} · {{ accounts[0].disabled ? '已停用' : accounts[0].allow_proxy ? '中转' : '302' }}
                 </span>
               </span>
-              <VBtn size="x-small" variant="text" color="primary" :loading="testingAccountId === accounts[0].id" @click="testAccount(accounts[0])">测活</VBtn>
-              <VBtn size="x-small" variant="text" @click="openEditAccount(accounts[0])">编辑</VBtn>
+              <VBtn size="small" variant="text" color="primary" :loading="testingAccountId === accounts[0].id" @click="testAccount(accounts[0])">测活</VBtn>
+              <VBtn size="small" variant="text" @click="openEditAccount(accounts[0])">编辑</VBtn>
             </template>
           </div>
 
           <div class="d-flex align-center gap-2">
             <VBtn
               v-if="rules.length > 0"
-              size="x-small"
+              size="small"
               color="primary"
               variant="tonal"
               prepend-icon="mdi-update"
@@ -790,11 +892,11 @@ onBeforeUnmount(stopPolling)
                   />
                 </td>
                 <td class="col-actions">
-                  <div class="d-inline-flex gap-1 align-center">
-                    <VBtn size="x-small" color="primary" variant="flat" @click="openTargetedDir(rule)">定向目录</VBtn>
-                    <VBtn size="x-small" color="success" variant="tonal" @click="runGeneration('incremental', rule)">增量</VBtn>
-                    <VBtn size="x-small" variant="outlined" @click="requestFullScan(rule)">全量</VBtn>
-                    <VBtn icon="mdi-pencil-outline" size="x-small" variant="text" aria-label="编辑规则" @click="openEditRule(rule)" />
+                  <div class="d-inline-flex gap-2 align-center">
+                    <VBtn size="small" color="primary" variant="flat" @click="openTargetedDir(rule)">定向目录</VBtn>
+                    <VBtn size="small" color="success" variant="tonal" @click="runGeneration('incremental', rule)">增量</VBtn>
+                    <VBtn size="small" color="default" variant="outlined" @click="requestFullScan(rule)">全量</VBtn>
+                    <VBtn icon="mdi-pencil-outline" size="small" color="default" variant="text" aria-label="编辑规则" @click="openEditRule(rule)" />
                   </div>
                 </td>
               </tr>
@@ -833,7 +935,7 @@ onBeforeUnmount(stopPolling)
             </div>
             <div class="d-flex gap-2 flex-wrap mt-3">
               <VBtn
-                size="x-small"
+                size="small"
                 color="primary"
                 variant="tonal"
                 :loading="testingAccountId === acc.id"
@@ -841,7 +943,7 @@ onBeforeUnmount(stopPolling)
               >
                 测试 302
               </VBtn>
-              <VBtn size="x-small" variant="outlined" @click="openEditAccount(acc)">编辑</VBtn>
+              <VBtn size="small" color="default" variant="outlined" @click="openEditAccount(acc)">编辑</VBtn>
             </div>
           </div>
         </div>
@@ -883,7 +985,29 @@ onBeforeUnmount(stopPolling)
         </div>
       </div>
 
-      <!-- TAB 3: Consolidated Maintenance / Linked Delete / Migration -->
+      <!-- TAB 3: Real-time Generation Logs & Persistent YoLink-style Activity / Job History -->
+      <div v-else-if="activeTab === 'logs'" class="pa-4">
+        <StrmLogsTab
+          :logs="strmLogs"
+          :activities="activities"
+          :activity-total="activityTotal"
+          :has-more="activityHasMore"
+          :activity-counts="activityCounts"
+          :jobs="jobs"
+          :rules="rules"
+          :accounts="accounts"
+          :initial-view="activeLogView"
+          :initial-query="lastLogQuery"
+          :running-job-id="runningJobId"
+          :loading="logsLoading"
+          @view-change="v => (activeLogView = v)"
+          @query="q => fetchLogs(false, q)"
+          @clear-logs="clearRuntimeLogs"
+          @retry-rule="retryRuleById"
+        />
+      </div>
+
+      <!-- TAB 4: Consolidated Maintenance / Linked Delete / Migration -->
       <div v-else class="pa-4">
         <StrmOpsTab
           v-model:migrate-output-dir="migrateOutputDir"
@@ -984,9 +1108,9 @@ onBeforeUnmount(stopPolling)
 .ym-strm-page {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 1.25rem;
   inline-size: 100%;
-  max-inline-size: 1680px;
+  max-inline-size: none;
   margin-inline: auto;
   min-inline-size: 0;
 }
@@ -1005,7 +1129,7 @@ onBeforeUnmount(stopPolling)
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
-  padding: 13px 16px;
+  padding: 14px 18px;
   border-block-end: 1px solid var(--ym-border);
 }
 
@@ -1022,13 +1146,13 @@ onBeforeUnmount(stopPolling)
 .ym-seg-tab {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 6px 12px;
+  gap: 6px;
+  padding: 7px 14px;
   border: none;
   border-radius: 7px;
   background: transparent;
   color: var(--ym-ink-muted);
-  font-size: 12.5px;
+  font-size: var(--ym-text-base, 14px);
   font-weight: 600;
   cursor: pointer;
   transition: all 140ms ease;
@@ -1045,16 +1169,16 @@ onBeforeUnmount(stopPolling)
 }
 
 .ym-tab-badge {
-  padding: 0 6px;
+  padding: 1px 7px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--ym-warning) 16%, transparent);
   color: var(--ym-warning);
-  font-size: 10.5px;
+  font-size: var(--ym-text-xs, 12px);
   font-weight: 700;
 }
 
 .ym-engine-strip {
-  padding: 11px 16px;
+  padding: 12px 18px;
   border-block-end: 1px solid var(--ym-border);
   background: var(--ym-primary-soft);
 }
@@ -1064,8 +1188,8 @@ onBeforeUnmount(stopPolling)
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px;
-  padding: 9px 16px;
+  gap: 10px;
+  padding: 10px 18px;
   border-block-end: 1px solid var(--ym-border);
   background: var(--ym-surface-2);
 }
@@ -1074,7 +1198,7 @@ onBeforeUnmount(stopPolling)
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 12.5px;
+  font-size: var(--ym-text-sm, 13px);
 }
 
 .ym-dot-ok {
@@ -1103,17 +1227,17 @@ onBeforeUnmount(stopPolling)
   table-layout: fixed;
 
   th {
-    padding: 9px 14px;
+    padding: 0.75rem 1rem;
     border-block-end: 1px solid var(--ym-border);
     background: var(--ym-bg-subtle);
     color: var(--ym-ink-muted);
-    font-size: 11.5px;
+    font-size: var(--ym-text-sm, 0.8125rem);
     font-weight: 600;
     text-align: start;
   }
 
   td {
-    padding: 12px 14px;
+    padding: 0.9375rem 1rem;
     border-block-end: 1px solid var(--ym-border);
     vertical-align: middle;
   }
@@ -1131,17 +1255,17 @@ onBeforeUnmount(stopPolling)
     color: var(--ym-ink-muted);
   }
 
-  .col-rule { inline-size: 21%; }
-  .col-path { inline-size: 33%; }
+  .col-rule { inline-size: 20%; }
+  .col-path { inline-size: 32%; }
   .col-policy { inline-size: 14%; }
   .col-enable { inline-size: 8%; }
-  .col-actions { inline-size: 24%; text-align: end; }
+  .col-actions { inline-size: 26%; text-align: end; }
 }
 
 .ym-rule-name {
   overflow: hidden;
   color: var(--ym-ink);
-  font-size: 13.5px;
+  font-size: var(--ym-text-md, 15px);
   font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1150,13 +1274,13 @@ onBeforeUnmount(stopPolling)
 .ym-rule-meta {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-block-start: 4px;
-  font-size: 11px;
+  gap: 7px;
+  margin-block-start: 5px;
+  font-size: var(--ym-text-xs, 12px);
 }
 
 .ym-cloud-pill {
-  padding: 1px 7px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: var(--ym-primary-soft);
   color: var(--ym-primary);
@@ -1166,23 +1290,23 @@ onBeforeUnmount(stopPolling)
 .ym-path-line {
   overflow: hidden;
   color: var(--ym-ink-secondary);
-  font-size: 12px;
+  font-size: var(--ym-text-sm, 13px);
   text-overflow: ellipsis;
   white-space: nowrap;
 
   &--dest {
-    margin-block-start: 2px;
+    margin-block-start: 3px;
     color: var(--ym-ink-muted);
   }
 }
 
 .ym-policy-chip {
-  padding: 2px 8px;
+  padding: 3px 10px;
   border: 1px solid var(--ym-border);
   border-radius: 999px;
   background: var(--ym-surface-2);
   color: var(--ym-ink-muted);
-  font-size: 11px;
+  font-size: var(--ym-text-xs, 12px);
   font-weight: 600;
   cursor: pointer;
   transition: all 130ms ease;
@@ -1198,8 +1322,8 @@ onBeforeUnmount(stopPolling)
   position: relative;
   display: inline-flex;
   align-items: center;
-  inline-size: 36px;
-  block-size: 20px;
+  inline-size: 2.375rem;
+  block-size: 1.3125rem;
   padding: 0;
   border: 1px solid var(--ym-border-strong);
   border-radius: 999px;
@@ -1209,11 +1333,11 @@ onBeforeUnmount(stopPolling)
 
   &::after {
     content: '';
-    inline-size: 14px;
-    block-size: 14px;
+    inline-size: 0.9375rem;
+    block-size: 0.9375rem;
     border-radius: 999px;
     background: var(--ym-ink-muted);
-    transform: translateX(2px);
+    transform: translateX(0.125rem);
     transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background 160ms ease;
   }
 
@@ -1223,7 +1347,7 @@ onBeforeUnmount(stopPolling)
 
     &::after {
       background: var(--ym-primary-ink);
-      transform: translateX(18px);
+      transform: translateX(1.1875rem);
     }
   }
 }
@@ -1259,30 +1383,30 @@ onBeforeUnmount(stopPolling)
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 9px 11px;
+  padding: 10px 13px;
   border: 1px solid var(--ym-border);
   border-radius: 9px;
   background: var(--ym-surface);
-  font-size: 12px;
+  font-size: var(--ym-text-sm, 13px);
 }
 
 .ym-diag-raw {
   margin: 0;
-  padding: 10px 12px;
+  padding: 12px 14px;
   overflow-x: auto;
   border: 1px solid var(--ym-border);
   border-radius: 9px;
   background: var(--ym-bg-subtle);
   color: var(--ym-ink-muted);
-  font-size: 11.5px;
+  font-size: var(--ym-text-xs, 12px);
   white-space: pre-wrap;
   word-break: break-word;
 }
 
 .ym-empty-state {
-  padding: 32px 16px;
+  padding: 36px 18px;
   color: var(--ym-ink-muted);
-  font-size: 13px;
+  font-size: var(--ym-text-base, 14px);
   text-align: center;
 }
 

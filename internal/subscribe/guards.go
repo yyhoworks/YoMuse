@@ -2,6 +2,7 @@ package subscribe
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -120,6 +121,25 @@ func EvaluateDeletedTorrentSubs(subs []Subscription, tracked []TrackedTorrent, a
 
 // RunGuardCycle applies all 4 SubscribeAssistantEnhanced strategies across active subscriptions.
 func (s *Service) RunGuardCycle(ctx context.Context) error {
+	idleDays, stallHours := 45, 12
+	if raw, ok, err := s.store.GetSetting(ctx, "ToolSubscribeGuard"); err == nil && ok && strings.TrimSpace(raw) != "" {
+		var cfg struct {
+			Enabled    *bool `json:"enabled"`
+			IdleDays   int   `json:"idle_days"`
+			StallHours int   `json:"stall_hours"`
+		}
+		if json.Unmarshal([]byte(raw), &cfg) == nil {
+			if cfg.Enabled != nil && !*cfg.Enabled {
+				return nil
+			}
+			if cfg.IdleDays > 0 {
+				idleDays = cfg.IdleDays
+			}
+			if cfg.StallHours > 0 {
+				stallHours = cfg.StallHours
+			}
+		}
+	}
 	subs, err := s.List(ctx)
 	if err != nil {
 		return err
@@ -132,7 +152,7 @@ func (s *Service) RunGuardCycle(ctx context.Context) error {
 			qbReachable = true
 		}
 	}
-	decisions := EvaluateAssistantGuards(subs, torrents, time.Now(), 45, 12)
+	decisions := EvaluateAssistantGuards(subs, torrents, time.Now(), idleDays, stallHours)
 	if qbReachable {
 		tracked := s.loadActiveTrackedTorrents(ctx)
 		transferred := s.loadTransferredTitles(ctx)

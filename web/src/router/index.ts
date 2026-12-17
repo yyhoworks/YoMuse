@@ -141,6 +141,15 @@ const router = createRouter({
           },
         },
         {
+          path: '/toolbox',
+          component: () => import('../pages/toolbox.vue'),
+          meta: {
+            keepAlive: true,
+            requiresAuth: true,
+            permission: 'admin',
+          },
+        },
+        {
           path: '/site',
           component: () => import('../pages/site.vue'),
           meta: {

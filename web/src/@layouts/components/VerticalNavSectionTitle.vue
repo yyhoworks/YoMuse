@@ -18,15 +18,15 @@ defineProps<{
 .layout-vertical-nav {
   .nav-section-title {
     list-style: none;
-    margin-block-start: 14px;
-    margin-block-end: 4px;
+    margin-block-start: 16px;
+    margin-block-end: 5px;
     padding-inline: 18px 12px;
 
     .title-text {
       color: var(--ym-ink-muted);
-      font-size: 10.5px;
+      font-size: var(--ym-text-xs, 12px);
       font-weight: 650;
-      letter-spacing: 0.08em;
+      letter-spacing: 0.06em;
       text-transform: uppercase;
     }
   }

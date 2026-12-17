@@ -36,6 +36,7 @@ type Service struct {
 	quotaMu    sync.Mutex
 	quotaGen   uint64
 	quotaCache map[string]cachedQuotaEntry
+	logs       *logRing
 }
 
 type cachedQuotaEntry struct {
@@ -63,7 +64,7 @@ func newWithClouds(st *store.Store, clouds cloud.Clouds, providers *cloud.Provid
 	if strings.TrimSpace(baseURL) == "" {
 		baseURL = "http://127.0.0.1:8798"
 	}
-	return &Service{
+	svc := &Service{
 		store:      st,
 		clouds:     clouds,
 		providers:  providers,
@@ -72,7 +73,10 @@ func newWithClouds(st *store.Store, clouds cloud.Clouds, providers *cloud.Provid
 		playKey:    playKey,
 		baseURL:    strings.TrimRight(baseURL, "/"),
 		quotaCache: map[string]cachedQuotaEntry{},
+		logs:       newLogRing(defaultStrmLogCapacity),
 	}
+	svc.playSvc.OnEvent = svc.recordPlayEvent
+	return svc
 }
 
 // InvalidateAccountQuota drops cached quota for an account and advances the cache generation
@@ -206,6 +210,7 @@ func (s *Service) ReloadPlayKey(key []byte) error {
 	s.playMu.Lock()
 	s.playKey = copied
 	s.playSvc = playback.NewService(copied, s.store, s.clouds)
+	s.playSvc.OnEvent = s.recordPlayEvent
 	s.playMu.Unlock()
 	return nil
 }
@@ -339,6 +344,14 @@ func (s *Service) StartGenerate(ctx context.Context, req GenerateRequest) (store
 
 	runTargets := func(execCtx context.Context, dryRun bool, onProgress func(strm.RunResult), onMedia func(cloud.Media, string, string) error) (strm.RunResult, error) {
 		var total strm.RunResult
+		targetDesc := rule.RemotePath
+		if len(req.SubDirs) > 0 {
+			targetDesc = fmt.Sprintf("%d 个选定子目录", len(req.SubDirs))
+		} else if req.SubRelPath != "" {
+			targetDesc = req.SubRelPath
+		}
+		s.AppendLog("info", jobID, rule.ID, rule.Name, fmt.Sprintf("开始%s · 网盘「%s」· 目标 %s → %s", modeLabelZH(mode, dryRun), acc.Name, targetDesc, rule.OutputDir))
+
 		for _, t := range targets {
 			if execCtx.Err() != nil {
 				return total, execCtx.Err()
@@ -356,6 +369,24 @@ func (s *Service) StartGenerate(ctx context.Context, req GenerateRequest) (store
 				CopySubtitles: rule.SyncSubtitles,
 				Existing:      existing,
 				OnMedia:       onMedia,
+				OnLog: func(level, msg string) {
+					s.AppendLog(level, jobID, rule.ID, rule.Name, msg)
+				},
+				OnFileEvent: func(outcome, name, remotePath, detail string) {
+					s.RecordActivity(store.StrmActivityEvent{
+						Kind:        "generation",
+						Event:       mode,
+						Outcome:     outcome,
+						AccountID:   acc.ID,
+						AccountName: acc.Name,
+						RuleID:      rule.ID,
+						RuleName:    rule.Name,
+						JobID:       jobID,
+						Name:        name,
+						Path:        remotePath,
+						Message:     detail,
+					})
+				},
 			}
 			if onProgress != nil {
 				runReq.OnProgress = func(p strm.RunResult) {
@@ -378,6 +409,11 @@ func (s *Service) StartGenerate(ctx context.Context, req GenerateRequest) (store
 			total.Skipped += res.Skipped
 			total.Subtitles += res.Subtitles
 			total.Errors += res.Errors
+			for _, fd := range res.FailureDetail {
+				if len(total.FailureDetail) < 20 {
+					total.FailureDetail = append(total.FailureDetail, fd)
+				}
+			}
 			if rerr != nil {
 				return total, rerr
 			}
@@ -387,7 +423,7 @@ func (s *Service) StartGenerate(ctx context.Context, req GenerateRequest) (store
 
 	if req.DryRun {
 		res, rerr := runTargets(ctx, true, nil, nil)
-		s.finalizeJob(context.Background(), &job, rule.ID, res, rerr)
+		s.finalizeJob(context.Background(), &job, rule.ID, rule.Name, res, rerr)
 		return job, &res, rerr
 	}
 
@@ -424,7 +460,7 @@ func (s *Service) StartGenerate(ctx context.Context, req GenerateRequest) (store
 	if req.SyncWait {
 		defer release()
 		res, rerr := runTargets(runCtx, false, nil, onMedia)
-		s.finalizeJob(context.Background(), &job, rule.ID, res, rerr)
+		s.finalizeJob(context.Background(), &job, rule.ID, rule.Name, res, rerr)
 		return job, &res, rerr
 	}
 
@@ -441,38 +477,60 @@ func (s *Service) StartGenerate(ctx context.Context, req GenerateRequest) (store
 			workerJob.Subtitles, workerJob.Errors = p.Subtitles, p.Errors
 			_ = s.store.SaveStrmJob(context.Background(), workerJob)
 		}, onMedia)
-		s.finalizeJob(context.Background(), &workerJob, rule.ID, res, rerr)
+		s.finalizeJob(context.Background(), &workerJob, rule.ID, rule.Name, res, rerr)
 	}()
 
 	return submitted, nil, nil
 }
 
-func (s *Service) finalizeJob(ctx context.Context, job *store.StrmJobRecord, ruleID string, res strm.RunResult, err error) {
+func (s *Service) finalizeJob(ctx context.Context, job *store.StrmJobRecord, ruleID, ruleName string, res strm.RunResult, err error) {
 	job.ScannedDir, job.Scanned = res.ScannedDirs, res.ScannedFiles
 	job.Created, job.Updated, job.Skipped = res.Created, res.Updated, res.Skipped
 	job.Subtitles, job.Errors = res.Subtitles, res.Errors
 	job.FinishedAt = time.Now().Unix()
+	elapsedSec := max(int64(0), job.FinishedAt-job.StartedAt)
 	switch {
 	case errors.Is(err, context.Canceled):
 		job.Status = "cancelled"
 		job.Message = "任务已手动取消"
+		s.AppendLog("warn", job.ID, ruleID, ruleName, fmt.Sprintf("任务已手动取消（已扫描 %d 目录 / %d 文件，新增 %d · 跳过 %d，耗时 %ds）", res.ScannedDirs, res.ScannedFiles, res.Created, res.Skipped, elapsedSec))
 	case err != nil:
 		job.Status = "failed"
 		job.Message = err.Error()
+		s.AppendLog("error", job.ID, ruleID, ruleName, fmt.Sprintf("任务执行失败：%v（耗时 %ds）", err, elapsedSec))
 	case res.Errors > 0:
 		job.Status = "partial_failed"
-		job.Message = fmt.Sprintf("新增 %d · 更新 %d · 跳过 %d · 失败 %d", res.Created, res.Updated, res.Skipped, res.Errors)
+		summary := fmt.Sprintf("新增 %d · 更新 %d · 跳过 %d · 失败 %d", res.Created, res.Updated, res.Skipped, res.Errors)
+		if len(res.FailureDetail) > 0 {
+			summary += "（" + res.FailureDetail[0] + "）"
+		}
+		job.Message = summary
+		s.AppendLog("warn", job.ID, ruleID, ruleName, fmt.Sprintf("任务部分失败：扫描 %d 目录 / %d 文件，%s（耗时 %ds）", res.ScannedDirs, res.ScannedFiles, summary, elapsedSec))
 		if !job.DryRun {
 			_ = s.store.UpdateStrmRuleLastRun(ctx, ruleID, job.FinishedAt)
 		}
 	default:
 		job.Status = "completed"
 		job.Message = fmt.Sprintf("新增 %d · 更新 %d · 跳过 %d · 字幕 %d", res.Created, res.Updated, res.Skipped, res.Subtitles)
+		s.AppendLog("success", job.ID, ruleID, ruleName, fmt.Sprintf("任务完成：扫描 %d 目录 / %d 文件，%s（耗时 %ds）", res.ScannedDirs, res.ScannedFiles, job.Message, elapsedSec))
 		if !job.DryRun {
 			_ = s.store.UpdateStrmRuleLastRun(ctx, ruleID, job.FinishedAt)
 		}
 	}
 	_ = s.store.SaveStrmJob(ctx, *job)
+	s.RecordActivity(store.StrmActivityEvent{
+		Kind:      "generation",
+		Event:     job.Mode,
+		Outcome:   job.Status,
+		TimeMs:    job.FinishedAt * 1000,
+		AccountID: job.AccountID,
+		RuleID:    ruleID,
+		RuleName:  ruleName,
+		JobID:     job.ID,
+		Name:      fmt.Sprintf("%s · %s", modeLabelZH(job.Mode, job.DryRun), ruleName),
+		Millis:    elapsedSec * 1000,
+		Message:   job.Message,
+	})
 }
 
 // CancelActive cancels any running STRM generation job.
@@ -482,7 +540,9 @@ func (s *Service) CancelActive() bool {
 	if s.activeJob == nil {
 		return false
 	}
+	id := s.activeJob.id
 	s.activeJob.cancel()
+	s.AppendLog("warn", id, "", "", "收到取消请求，正在中止当前 STRM 生成任务")
 	return true
 }
 
@@ -492,7 +552,23 @@ func (s *Service) RepairMissing(ctx context.Context, ruleID string, dryRun bool)
 	if err != nil {
 		return strm.RepairReport{}, err
 	}
-	return strm.RepairMissing(expected, dryRun)
+	rep, err := strm.RepairMissing(expected, dryRun)
+	if err == nil {
+		action := "缺失修复"
+		if dryRun {
+			action = "缺失巡检(预览)"
+		}
+		s.AppendLog("info", "", ruleID, "", fmt.Sprintf("%s：校验 %d · 缺失 %d · 漂移 %d · 修复 %d", action, rep.Checked, rep.Missing, rep.Drifted, rep.Repaired))
+		s.RecordActivity(store.StrmActivityEvent{
+			Kind:    "maintenance",
+			Event:   "repair",
+			Outcome: "completed",
+			RuleID:  ruleID,
+			Name:    action,
+			Message: fmt.Sprintf("校验 %d · 缺失 %d · 漂移 %d · 修复 %d", rep.Checked, rep.Missing, rep.Drifted, rep.Repaired),
+		})
+	}
+	return rep, err
 }
 
 // MigratePrefix batch-rewrites old playback host prefixes on disk AND syncs DB strm_url + STRM_BASE_URL.
@@ -512,6 +588,19 @@ func (s *Service) MigratePrefix(ctx context.Context, outputDir, oldPrefix, newPr
 		_ = s.store.UpdateStrmURLPrefix(ctx, strings.TrimRight(strings.TrimSpace(oldPrefix), "/"), strings.TrimRight(strings.TrimSpace(newPrefix), "/"))
 		_ = s.store.SetSetting(ctx, "STRM_BASE_URL", strings.TrimRight(strings.TrimSpace(newPrefix), "/"))
 	}
+	action := "入口迁移"
+	if dryRun {
+		action = "入口迁移(预览)"
+	}
+	s.AppendLog("info", "", "", "", fmt.Sprintf("%s：扫描 %d · 命中 %d · 更新 %d", action, rep.Scanned, rep.Matched, rep.Updated))
+	s.RecordActivity(store.StrmActivityEvent{
+		Kind:    "maintenance",
+		Event:   "migrate",
+		Outcome: "completed",
+		Name:    action,
+		Path:    outputDir,
+		Message: fmt.Sprintf("扫描 %d · 命中 %d · 更新 %d", rep.Scanned, rep.Matched, rep.Updated),
+	})
 	return rep, nil
 }
 

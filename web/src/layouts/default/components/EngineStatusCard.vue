@@ -38,10 +38,10 @@ const tooltipText = computed(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 6px 2px;
+  padding: 11px 6px 3px;
   border-block-start: 1px solid var(--ym-border);
   color: var(--ym-ink-muted);
-  font-size: 11.5px;
+  font-size: var(--ym-text-xs, 12px);
   text-decoration: none;
   transition: color 140ms ease;
 
@@ -69,15 +69,15 @@ const tooltipText = computed(() => {
 
 .ym-engine-ver {
   color: var(--ym-ink-muted);
-  font-size: 11px;
+  font-size: var(--ym-text-xs, 12px);
   opacity: 0.85;
 }
 
 .ym-engine-dot {
   display: inline-block;
   flex-shrink: 0;
-  inline-size: 7px;
-  block-size: 7px;
+  inline-size: 8px;
+  block-size: 8px;
   border-radius: 999px;
   background: var(--ym-success);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ym-success) 20%, transparent);

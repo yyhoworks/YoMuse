@@ -145,11 +145,22 @@ func TestCloudStrmEndToEndGeneratePlayRepairAndLinkedDelete(t *testing.T) {
 		t.Fatalf("expected local strm removed after linked delete")
 	}
 
-	// 5. Overview includes per-rule counts and DELETE /api/v1/strm/rules/{id} deletes the rule.
+	// 5. Overview includes per-rule counts and GET /api/v1/strm/logs exposes generation logs.
 	ovRec := httptest.NewRecorder()
 	mux.ServeHTTP(ovRec, httptest.NewRequest(http.MethodGet, "/api/v1/strm/overview", nil))
 	if ovRec.Code != http.StatusOK || !strings.Contains(ovRec.Body.String(), `"rule_counts"`) {
 		t.Fatalf("expected overview rule_counts, got %d %s", ovRec.Code, ovRec.Body.String())
+	}
+
+	logsRec := httptest.NewRecorder()
+	mux.ServeHTTP(logsRec, httptest.NewRequest(http.MethodGet, "/api/v1/strm/logs", nil))
+	if logsRec.Code != http.StatusOK || !strings.Contains(logsRec.Body.String(), "新增 STRM") || !strings.Contains(logsRec.Body.String(), "任务完成") || !strings.Contains(logsRec.Body.String(), `"redirected"`) {
+		t.Fatalf("expected generation & playback logs in /api/v1/strm/logs, got %d %s", logsRec.Code, logsRec.Body.String())
+	}
+	clearRec := httptest.NewRecorder()
+	mux.ServeHTTP(clearRec, httptest.NewRequest(http.MethodPost, "/api/v1/strm/logs/clear", nil))
+	if clearRec.Code != http.StatusOK || len(svc.Logs("", "", 50)) != 0 {
+		t.Fatalf("expected logs cleared, got %d remaining=%d", clearRec.Code, len(svc.Logs("", "", 50)))
 	}
 
 	delRec := httptest.NewRecorder()

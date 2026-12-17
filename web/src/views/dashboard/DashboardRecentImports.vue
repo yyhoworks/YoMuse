@@ -146,25 +146,25 @@ onMounted(refreshRecentImports)
 
 .ym-recent-title {
   color: var(--ym-ink);
-  font-size: 13.5px;
+  font-size: var(--ym-text-md, 15px);
   font-weight: 700;
 }
 
 .ym-recent-count {
-  padding: 1px 7px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: var(--ym-surface-2);
   color: var(--ym-ink-muted);
-  font-size: 11px;
+  font-size: var(--ym-text-xs, 12px);
   font-weight: 600;
 }
 
 .ym-recent-alert {
-  padding: 1.5px 8px;
+  padding: 2px 9px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--ym-warning) 16%, transparent);
   color: var(--ym-warning);
-  font-size: 11px;
+  font-size: var(--ym-text-xs, 12px);
   font-weight: 600;
   text-decoration: none;
   transition: background-color 140ms ease;
@@ -218,13 +218,13 @@ onMounted(refreshRecentImports)
 
 .ym-poster-badge {
   position: absolute;
-  inset-inline-end: 5px;
-  inset-block-end: 5px;
-  padding: 1.5px 5px;
+  inset-inline-end: 6px;
+  inset-block-end: 6px;
+  padding: 2px 6px;
   border-radius: 5px;
   background: var(--ym-glass);
   color: var(--ym-ink);
-  font-size: 10px;
+  font-size: var(--ym-text-xs, 12px);
   font-weight: 650;
   backdrop-filter: blur(8px);
 }
@@ -236,7 +236,7 @@ onMounted(refreshRecentImports)
 .ym-poster-name {
   overflow: hidden;
   color: var(--ym-ink);
-  font-size: 12px;
+  font-size: var(--ym-text-sm, 13px);
   font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -244,9 +244,9 @@ onMounted(refreshRecentImports)
 
 .ym-poster-meta {
   overflow: hidden;
-  margin-block-start: 1px;
+  margin-block-start: 2px;
   color: var(--ym-ink-muted);
-  font-size: 10.5px;
+  font-size: var(--ym-text-xs, 12px);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -257,7 +257,7 @@ onMounted(refreshRecentImports)
   justify-content: space-between;
   margin-block-start: 2px;
   color: var(--ym-ink-muted);
-  font-size: 10.5px;
+  font-size: var(--ym-text-xs, 12px);
 }
 
 .ym-recent-empty {
@@ -268,6 +268,6 @@ onMounted(refreshRecentImports)
   gap: 8px;
   min-block-size: 120px;
   color: var(--ym-ink-muted);
-  font-size: 12.5px;
+  font-size: var(--ym-text-base, 14px);
 }
 </style>

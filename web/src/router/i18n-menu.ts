@@ -4,11 +4,11 @@ import { PERMISSION_FEATURE } from '@/utils/permission'
 import { getMediaSourceCatalog, isMediaSourceCatalogLoaded } from '@/utils/mediaId'
 
 /**
- * YoMuse 3 组 9 项紧凑主导航菜单：
+ * YoMuse 3 组 10 项紧凑主导航菜单：
  * - 顶部：仪表盘
  * - 影视与订阅（discovery）：探索发现（推荐/探索/搜索结果）、订阅管理（电视剧/电影/追剧日历）
- * - 整理与网盘（organize）：下载管理、媒体整理、文件管理、STRM 与播放
- * - 系统（system）：站点管理、设定
+ * - 整理与网盘（organize）：下载管理、媒体整理、文件管理、STRM 管理
+ * - 系统（system）：工具箱、站点管理、设定
  */
 export function getNavMenus(t: Composer['t']): NavMenu[] {
   return [
@@ -81,8 +81,8 @@ export function getNavMenus(t: Composer['t']): NavMenu[] {
       feature: PERMISSION_FEATURE.MANAGE_FILEMANAGER,
     },
     {
-      title: 'STRM 与播放',
-      full_title: 'STRM 与播放',
+      title: 'STRM 管理',
+      full_title: 'STRM 管理',
       icon: 'mdi-cloud-outline',
       iconColor: 'primary',
       to: '/strm',
@@ -90,6 +90,16 @@ export function getNavMenus(t: Composer['t']): NavMenu[] {
       admin: true,
       footer: true,
       permission: 'manage',
+    },
+    {
+      title: '工具箱',
+      full_title: '工具箱',
+      icon: 'mdi-toolbox-outline',
+      iconColor: 'primary',
+      to: '/toolbox',
+      header: t('menu.system'),
+      admin: true,
+      permission: 'admin',
     },
     {
       title: t('navItems.siteManager'),

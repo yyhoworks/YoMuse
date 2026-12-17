@@ -92,8 +92,8 @@ const hitRateText = computed(() => {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 10px;
-  padding: 14px 16px;
+  gap: 0.75rem;
+  padding: 1.25rem 1.375rem;
   border: 1px solid var(--ym-border);
   border-radius: var(--ym-radius-card, 14px);
   background: var(--ym-surface);
@@ -121,15 +121,15 @@ const hitRateText = computed(() => {
 .ym-strm-kpi__label {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   color: var(--ym-ink-muted);
-  font-size: 12px;
+  font-size: var(--ym-text-sm, 13px);
 }
 
 .ym-strm-kpi__val {
-  margin-block-start: 4px;
+  margin-block-start: 6px;
   color: var(--ym-ink);
-  font-size: 22px;
+  font-size: var(--ym-text-kpi, 26px);
   font-weight: 760;
   letter-spacing: -0.02em;
   line-height: 1.15;
@@ -137,16 +137,16 @@ const hitRateText = computed(() => {
 
 .ym-strm-kpi__sub {
   color: var(--ym-ink-muted);
-  font-size: 11.5px;
+  font-size: var(--ym-text-xs, 12px);
   white-space: nowrap;
 }
 
 .ym-strm-kpi__badge {
-  padding: 2px 8px;
+  padding: 3px 9px;
   border-radius: 999px;
   background: var(--ym-surface-2);
   color: var(--ym-ink-muted);
-  font-size: 11px;
+  font-size: var(--ym-text-xs, 12px);
   font-weight: 600;
   white-space: nowrap;
 
@@ -162,8 +162,8 @@ const hitRateText = computed(() => {
 }
 
 .ym-dot {
-  inline-size: 7px;
-  block-size: 7px;
+  inline-size: 8px;
+  block-size: 8px;
   border-radius: 999px;
   flex-shrink: 0;
 

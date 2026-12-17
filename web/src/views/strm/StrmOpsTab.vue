@@ -212,14 +212,14 @@ function formatDeleteStatus(status: string) {
 
 .ym-ops-title {
   color: var(--ym-ink);
-  font-size: 14px;
+  font-size: var(--ym-text-md, 15px);
   font-weight: 700;
 }
 
 .ym-ops-desc {
-  margin-block-start: 4px;
+  margin-block-start: 5px;
   color: var(--ym-ink-muted);
-  font-size: 12px;
+  font-size: var(--ym-text-sm, 13px);
 }
 
 .ym-del-list {
@@ -246,7 +246,7 @@ function formatDeleteStatus(status: string) {
 
 .ym-del-name {
   overflow: hidden;
-  font-size: 12.5px;
+  font-size: var(--ym-text-base, 14px);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -255,7 +255,7 @@ function formatDeleteStatus(status: string) {
 .ym-del-path {
   overflow: hidden;
   color: var(--ym-ink-muted);
-  font-size: 11px;
+  font-size: var(--ym-text-xs, 12px);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

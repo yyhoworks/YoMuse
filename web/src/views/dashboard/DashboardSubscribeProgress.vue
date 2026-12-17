@@ -81,7 +81,7 @@ onMounted(refresh)
         <span class="ym-sub-title">追剧订阅进度</span>
         <span class="ym-sub-count tabular-nums">{{ activeCount }} / {{ items.length }}</span>
       </div>
-      <VBtn size="x-small" variant="text" color="primary" to="/subscribe/tv">管理</VBtn>
+      <VBtn size="small" variant="text" color="primary" to="/subscribe/tv">管理</VBtn>
     </div>
 
     <div class="ym-sub-body">
@@ -120,7 +120,7 @@ onMounted(refresh)
       <div v-else-if="!loading" class="ym-sub-empty">
         <VIcon icon="mdi-television-classic" size="26" class="mb-1" />
         <span>暂无订阅</span>
-        <VBtn size="x-small" variant="tonal" color="primary" to="/discover" class="mt-1">去探索发现</VBtn>
+        <VBtn size="small" variant="tonal" color="primary" to="/discover" class="mt-1">去探索发现</VBtn>
       </div>
     </div>
   </VCard>
@@ -142,7 +142,7 @@ onMounted(refresh)
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 16px 9px;
+  padding: 13px 16px 10px;
   border-block-end: 1px solid var(--ym-border);
 }
 
@@ -154,21 +154,21 @@ onMounted(refresh)
 
 .ym-sub-title {
   color: var(--ym-ink);
-  font-size: 13.5px;
+  font-size: var(--ym-text-md, 15px);
   font-weight: 700;
 }
 
 .ym-sub-count {
   color: var(--ym-ink-muted);
-  font-size: 11.5px;
+  font-size: var(--ym-text-sm, 13px);
 }
 
 .ym-sub-body {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 7px;
-  padding: 10px 14px 12px;
+  gap: 8px;
+  padding: 12px 14px 14px;
   overflow-y: auto;
   min-block-size: 0;
 }
@@ -177,10 +177,10 @@ onMounted(refresh)
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 6px 9px;
+  gap: 0.75rem;
+  padding: 0.5rem 0.6875rem;
   border: 1px solid var(--ym-border);
-  border-radius: 10px;
+  border-radius: 0.625rem;
   background: var(--ym-surface-2);
   color: inherit;
   text-decoration: none;
@@ -194,36 +194,36 @@ onMounted(refresh)
 .ym-sub-left {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 0.6875rem;
   min-inline-size: 0;
 }
 
 .ym-sub-poster {
   flex-shrink: 0;
-  inline-size: 28px;
-  block-size: 38px;
-  border-radius: 5px;
+  inline-size: 2.125rem;
+  block-size: 2.875rem;
+  border-radius: 0.375rem;
   background: var(--ym-surface);
 }
 
 .ym-sub-info {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   min-inline-size: 0;
 }
 
 .ym-sub-name-row {
   display: flex;
   align-items: baseline;
-  gap: 5px;
+  gap: 6px;
   min-inline-size: 0;
 }
 
 .ym-sub-name {
   overflow: hidden;
   color: var(--ym-ink);
-  font-size: 12.5px;
+  font-size: var(--ym-text-base, 14px);
   font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -232,33 +232,33 @@ onMounted(refresh)
 .ym-sub-season {
   flex-shrink: 0;
   color: var(--ym-ink-muted);
-  font-size: 10.5px;
+  font-size: var(--ym-text-xs, 12px);
 }
 
 .ym-sub-ep {
   color: var(--ym-ink-muted);
-  font-size: 11px;
+  font-size: var(--ym-text-xs, 12px);
 }
 
 .ym-sub-right {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-shrink: 0;
 }
 
 .ym-sub-pct {
-  padding: 2px 7px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: var(--ym-primary-soft);
   color: var(--ym-primary);
-  font-size: 11px;
+  font-size: var(--ym-text-xs, 12px);
   font-weight: 700;
 }
 
 .ym-sub-state {
   color: var(--ym-ink-muted);
-  font-size: 10.5px;
+  font-size: var(--ym-text-xs, 12px);
 
   &.is-active {
     color: var(--ym-success);
@@ -272,8 +272,8 @@ onMounted(refresh)
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 6px;
   color: var(--ym-ink-muted);
-  font-size: 12.5px;
+  font-size: var(--ym-text-base, 14px);
 }
 </style>

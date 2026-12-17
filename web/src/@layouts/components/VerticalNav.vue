@@ -50,18 +50,22 @@ function handleNavScroll(evt: Event) {
         <RouterLink to="/dashboard" class="app-logo" :title="props.collapsed ? 'YOMUSE' : undefined">
           <BrandLogo
             :layout="props.collapsed && !mdAndDown ? 'icon-only' : 'horizontal'"
-            :icon-size="26"
-            :wordmark-height="13.5"
-            :gap="9"
+            :icon-size="28"
+            :wordmark-height="14.5"
+            :gap="10"
+            animated
           />
         </RouterLink>
       </slot>
+    </div>
+    <div v-if="$slots['before-nav-items']" class="nav-before-slot">
+      <slot name="before-nav-items" />
     </div>
     <slot name="nav-items" :update-is-vertical-nav-scrolled="updateIsVerticalNavScrolled">
       <PerfectScrollbar
         tag="ul"
         class="nav-items"
-        :options="{ wheelPropagation: false }"
+        :options="{ wheelPropagation: false, suppressScrollX: true }"
         @ps-scroll-y="handleNavScroll"
       >
         <slot />
@@ -100,15 +104,30 @@ function handleNavScroll(evt: Event) {
   will-change: transform, inline-size;
 
   &:not(.overlay-nav) {
+    position: sticky;
     visibility: visible;
+    inset-block-start: 20px;
+    inset-inline-start: auto;
+    block-size: calc(100dvh - 40px);
+    inline-size: 100%;
+    border: 1px solid var(--ym-border-strong);
+    border-radius: 18px;
+    background: var(--ym-sidebar-glass, var(--ym-bg-subtle));
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+    box-shadow: var(--ym-shadow);
   }
 
   .nav-header {
     display: flex;
     align-items: center;
-    block-size: variables.$layout-vertical-nav-navbar-height;
-    border-block-end: 1px solid var(--ym-border);
-    padding-inline: 16px;
+    block-size: 3.75rem;
+    padding-inline: 18px;
+  }
+
+  .nav-before-slot {
+    flex-shrink: 0;
+    padding: 0 12px 6px;
   }
 
   .app-logo {
@@ -120,12 +139,17 @@ function handleNavScroll(evt: Event) {
   .nav-items {
     flex: 1 1 auto;
     min-block-size: 0;
-    padding-block: 10px 6px;
+    padding-block: 6px;
+    overflow-x: hidden;
+
+    :deep(.ps__rail-x) {
+      display: none !important;
+    }
   }
 
   .nav-footer-slot {
     flex-shrink: 0;
-    padding: 10px 10px calc(12px + env(safe-area-inset-bottom, 0px));
+    padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px));
   }
 
   .nav-item-title {

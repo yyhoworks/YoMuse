@@ -126,12 +126,12 @@ onMounted(refreshStorage)
   display: flex;
   flex-direction: column;
   block-size: 100%;
-  min-block-size: 160px;
+  min-block-size: 11rem;
 }
 
 .ym-storage-meta {
   color: var(--ym-ink-muted);
-  font-size: 12px;
+  font-size: var(--ym-text-sm, 0.8125rem);
   font-weight: 500;
 }
 
@@ -139,21 +139,21 @@ onMounted(refreshStorage)
   display: flex;
   flex: 1 1 auto;
   align-items: center;
-  padding-block: 4px 12px;
+  padding-block: 0.375rem 0.875rem;
 }
 
 .ym-storage-ring-layout {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 1.125rem;
   inline-size: 100%;
   min-inline-size: 0;
 }
 
 .ym-storage-ring {
   flex-shrink: 0;
-  inline-size: 84px;
-  block-size: 84px;
+  inline-size: 5.75rem;
+  block-size: 5.75rem;
 }
 
 .ym-ring-track {
@@ -175,7 +175,7 @@ onMounted(refreshStorage)
 
 .ym-ring-text {
   fill: var(--ym-ink);
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 780;
 }
 
@@ -183,21 +183,21 @@ onMounted(refreshStorage)
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
   min-inline-size: 0;
 }
 
 .ym-storage-value {
   margin: 0;
   color: var(--ym-ink);
-  font-size: clamp(1.35rem, 1.65vw, 1.65rem);
+  font-size: clamp(1.55rem, 1.85vw, 1.9rem);
   font-weight: 760;
   line-height: 1.15;
 }
 
 .ym-storage-caption {
   color: var(--ym-ink-muted);
-  font-size: 11.5px;
+  font-size: var(--ym-text-sm, 13px);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -206,17 +206,17 @@ onMounted(refreshStorage)
 .ym-storage-vols {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
-  margin-block-start: 2px;
+  gap: 6px;
+  margin-block-start: 3px;
 }
 
 .ym-vol-chip {
-  padding: 1.5px 6px;
+  padding: 2px 8px;
   border: 1px solid var(--ym-border);
   border-radius: 6px;
   background: var(--ym-surface-2);
   color: var(--ym-ink-secondary);
-  font-size: 10.5px;
+  font-size: var(--ym-text-xs, 12px);
   font-weight: 550;
   white-space: nowrap;
 
