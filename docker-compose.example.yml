@@ -1,6 +1,7 @@
 services:
   yomuse:
-    image: yomuse:local
+    image: yyhoworks/yomuse:latest
+    # 也可使用 GHCR 镜像源：ghcr.io/yyhoworks/yomuse:latest
     container_name: yomuse
     restart: unless-stopped
     ports:
@@ -10,14 +11,16 @@ services:
       - YOMUSE_ADDR=:8798
       - YOMUSE_DATA_DIR=/data
       - YOMUSE_BASE_URL=http://192.168.1.10:8798
-      - YOMUSE_ADMIN_USER=demo_user
-      - YOMUSE_ADMIN_PASSWORD=change-me-on-first-boot
+      # 首次启动可不设置密码，程序会自动生成随机管理员密码并输出到容器日志
+      # - YOMUSE_ADMIN_USER=admin
+      # - YOMUSE_ADMIN_PASSWORD=change-me-on-first-boot
     volumes:
       - ./data:/data
+      - ./strm:/strm
       - /volume1/downloads:/downloads
       - /volume1/media:/media
-      - /volume1/strm:/strm
 
+  # 可选：搭配 Prowlarr 作为 Torznab 聚合索引器
   prowlarr:
     image: lscr.io/linuxserver/prowlarr:latest
     container_name: prowlarr
