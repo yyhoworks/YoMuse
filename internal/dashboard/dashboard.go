@@ -57,20 +57,8 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 
 func (s *Service) handleStatistic(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	var movieCnt, tvCnt, epCnt, movieMonth, tvMonth, epMonth, activeSubCnt, totalSubCnt, pausedSubCnt, failedTransferCnt, todayImportCnt int
-	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM transfer_history WHERE status = 1 AND media_type = '电影'`).Scan(&movieCnt)
-	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(DISTINCT tmdb_id) FROM transfer_history WHERE status = 1 AND media_type = '电视剧'`).Scan(&tvCnt)
-	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM transfer_history WHERE status = 1 AND media_type = '电视剧'`).Scan(&epCnt)
-	monthAgo := time.Now().AddDate(0, 0, -30).Format("2006-01-02")
-	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM transfer_history WHERE status = 1 AND media_type = '电影' AND created_at >= ?`, monthAgo).Scan(&movieMonth)
-	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(DISTINCT tmdb_id) FROM transfer_history WHERE status = 1 AND media_type = '电视剧' AND created_at >= ?`, monthAgo).Scan(&tvMonth)
-	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM transfer_history WHERE status = 1 AND media_type = '电视剧' AND created_at >= ?`, monthAgo).Scan(&epMonth)
-	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM subscriptions WHERE state = 'R'`).Scan(&activeSubCnt)
-	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM subscriptions`).Scan(&totalSubCnt)
-	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM subscriptions WHERE state IN ('P', 'S')`).Scan(&pausedSubCnt)
-	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM transfer_history WHERE status = 0`).Scan(&failedTransferCnt)
-	todayPrefix := time.Now().Format("2006-01-02") + "%"
-	_ = s.store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM transfer_history WHERE status = 1 AND created_at LIKE ?`, todayPrefix).Scan(&todayImportCnt)
+	counts := s.store.GetDashboardCounts(ctx, time.Now())
+	movieCnt, tvCnt, epCnt := counts.Movies, counts.TVShows, counts.Episodes
 	strmCnt, _ := s.store.CountCloudMedia(ctx)
 	userCnt := 1
 	if s.sys != nil {
@@ -87,16 +75,16 @@ func (s *Service) handleStatistic(w http.ResponseWriter, r *http.Request) {
 		"movie_count":            movieCnt,
 		"tv_count":               tvCnt,
 		"episode_count":          epCnt,
-		"movie_count_month":      movieMonth,
-		"tv_count_month":         tvMonth,
-		"episode_count_month":    epMonth,
+		"movie_count_month":      counts.MoviesMonth,
+		"tv_count_month":         counts.TVMonth,
+		"episode_count_month":    counts.EpisodesMonth,
 		"user_count":             userCnt,
 		"strm_count":             strmCnt,
-		"active_subscribe_count": activeSubCnt,
-		"total_subscribe_count":  totalSubCnt,
-		"paused_subscribe_count": pausedSubCnt,
-		"failed_transfer_count":  failedTransferCnt,
-		"today_import_count":     todayImportCnt,
+		"active_subscribe_count": counts.ActiveSubs,
+		"total_subscribe_count":  counts.TotalSubs,
+		"paused_subscribe_count": counts.PausedSubs,
+		"failed_transfer_count":  counts.FailedTrans,
+		"today_import_count":     counts.TodayImports,
 	})
 }
 
@@ -212,23 +200,10 @@ func (s *Service) handleTransferTrend(w http.ResponseWriter, r *http.Request) {
 	for i := 0; i < 7; i++ {
 		days[i] = now.AddDate(0, 0, i-6).Format("2006-01-02")
 	}
-	rows, err := s.store.DB().QueryContext(r.Context(), `
-		SELECT substr(created_at, 1, 10) AS day, COUNT(*) FROM transfer_history
-		WHERE status = 1 AND substr(created_at, 1, 10) >= ?
-		GROUP BY day
-	`, days[0])
+	byDay, err := s.store.GetTransferCountsByDay(r.Context(), days[0])
 	if err != nil {
 		httpx.OK(w, make([]int, 7))
 		return
-	}
-	defer rows.Close()
-	byDay := make(map[string]int, 7)
-	for rows.Next() {
-		var day string
-		var cnt int
-		if rows.Scan(&day, &cnt) == nil {
-			byDay[day] = cnt
-		}
 	}
 	counts := make([]int, 7)
 	for i, day := range days {
@@ -238,34 +213,26 @@ func (s *Service) handleTransferTrend(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleRecentImports(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.store.DB().QueryContext(r.Context(), `
-		SELECT id, title, year, media_type, season, episode, mode, dest_path, status,
-		       image, src_storage, dest_storage, file_size, category, created_at
-		FROM transfer_history ORDER BY created_at DESC, id DESC LIMIT 24
-	`)
+	list, err := s.store.ListRecentTransfers(r.Context(), 24)
 	if err != nil {
 		httpx.OK(w, []any{})
 		return
 	}
-	defer rows.Close()
-	out := []map[string]any{}
-	for rows.Next() {
-		var id, season, ep, status int
-		var fileSize int64
-		var title, year, mtype, mode, dest, image, srcSt, destSt, cat, created string
-		if err := rows.Scan(&id, &title, &year, &mtype, &season, &ep, &mode, &dest, &status, &image, &srcSt, &destSt, &fileSize, &cat, &created); err != nil {
-			continue
-		}
+	out := make([]map[string]any, 0, len(list))
+	for _, row := range list {
 		seasonStr, epStr := "", ""
-		if season > 0 {
-			seasonStr = fmt.Sprintf("S%02d", season)
+		if row.Season > 0 {
+			seasonStr = fmt.Sprintf("S%02d", row.Season)
 		}
-		if ep > 0 {
-			epStr = fmt.Sprintf("E%02d", ep)
+		if row.Episode > 0 {
+			epStr = fmt.Sprintf("E%02d", row.Episode)
 		}
+		destSt := row.DestStorage
 		if destSt == "" {
 			destSt = "local"
 		}
+		id, title, year, mtype, mode, dest, status, image, srcSt, fileSize, cat, created :=
+			row.ID, row.Title, row.Year, row.MediaType, row.Mode, row.DestPath, row.Status, row.Image, row.SrcStorage, row.FileSize, row.Category, row.CreatedAt
 		out = append(out, map[string]any{
 			"id":           id,
 			"title":        title,

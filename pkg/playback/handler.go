@@ -125,7 +125,7 @@ func (s *Service) ServePlay(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-YoMovie-Mode", target.Mode)
+	w.Header().Set("X-YoMuse-Mode", target.Mode)
 	if target.Mode == "proxy-required" {
 		http.Error(w, "此账号的原文件地址需要配套请求头；请在账号设置允许服务器中转", http.StatusConflict)
 		emit(PlayEvent{

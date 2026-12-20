@@ -1,8 +1,6 @@
 import { clearSharedDialogs } from '@/composables/useSharedDialog'
-import { clearAgentPetCache } from '@/utils/agentPetCache'
 import { defineStore } from 'pinia'
 import type { authState } from '@/stores/types'
-import { usePluginSidebarNavStore } from '@/stores/pluginSidebarNav'
 import { useUserStore } from '@/stores/user'
 import { clearCachedMediaSubscribeStatuses } from '@/utils/mediaStatusCache'
 import { invalidateSharedData } from '@/utils/sharedDataCache'
@@ -60,21 +58,21 @@ export const useAuthStore = defineStore('auth', {
       this.setOriginalPath(null)
       // 身份和权限属于登录会话；退出后不得被同一浏览器中的下一个账号继承。
       const userStore = useUserStore()
-      clearAgentPetCache(userStore.userName)
       userStore.reset()
       clearCachedMediaSubscribeStatuses()
-      usePluginSidebarNavStore().reset()
     },
-    /** 用户主动退出时先撤销本机及配对网页通知、清除服务端认证 Cookie，再清理当前登录会话。 */
+    /** 用户主动退出时先撤销本机及配对网页通知、清除服务端认证 Cookie 并吊销当前 Token，再清理当前登录会话。 */
     logout() {
+      const currentToken = this.token
       // 撤销需要当前认证；重启和认证失效只调用 resetSession，不能借此解绑设备。
-      revokeNativeNotificationBinding(this.token)
-      void revokeBrowserPushBinding(this.token, String(useUserStore().userID)).then(confirmed => {
+      revokeNativeNotificationBinding(currentToken)
+      void revokeBrowserPushBinding(currentToken, String(useUserStore().userID)).then(confirmed => {
         if (!confirmed) window.dispatchEvent(new Event(BROWSER_PUSH_REVOKE_WARNING_EVENT))
       })
       if (typeof fetch === 'function') {
         void fetch('/api/v1/login/logout', {
           method: 'POST',
+          headers: currentToken ? { Authorization: `Bearer ${currentToken}` } : undefined,
           credentials: 'same-origin',
           keepalive: true,
         }).catch(() => {})

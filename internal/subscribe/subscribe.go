@@ -2,7 +2,9 @@ package subscribe
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -11,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yyhoworks/YoMuse/internal/auth"
 	"github.com/yyhoworks/YoMuse/internal/downloader"
 	"github.com/yyhoworks/YoMuse/internal/httpx"
 	"github.com/yyhoworks/YoMuse/internal/indexer"
@@ -39,6 +42,7 @@ type Subscription struct {
 	Backdrop     string  `json:"backdrop,omitempty"`
 	Vote         float64 `json:"vote,omitempty"`
 	Description  string  `json:"description,omitempty"`
+	Username     string  `json:"username,omitempty"`
 	UpdatedAt    string  `json:"last_update,omitempty"`
 }
 
@@ -78,7 +82,7 @@ func (s *Service) Shutdown() {
 
 func (s *Service) List(ctx context.Context) ([]Subscription, error) {
 	rows, err := s.store.DB().QueryContext(ctx, `
-		SELECT id, media_type, tmdb_id, title, year, season, total_episode, lack_episode, best_version, promoted, filter_rule, save_path, state, poster, backdrop, vote, description, updated_at
+		SELECT id, media_type, tmdb_id, title, year, season, total_episode, lack_episode, best_version, promoted, filter_rule, save_path, state, poster, backdrop, vote, description, username, updated_at
 		FROM subscriptions ORDER BY updated_at DESC, id ASC
 	`)
 	if err != nil {
@@ -89,7 +93,7 @@ func (s *Service) List(ctx context.Context) ([]Subscription, error) {
 	for rows.Next() {
 		var sub Subscription
 		var promoted int
-		if err := rows.Scan(&sub.ID, &sub.Type, &sub.TmdbID, &sub.Name, &sub.Year, &sub.Season, &sub.TotalEpisode, &sub.LackEpisode, &sub.BestVersion, &promoted, &sub.Filter, &sub.SavePath, &sub.State, &sub.Poster, &sub.Backdrop, &sub.Vote, &sub.Description, &sub.UpdatedAt); err != nil {
+		if err := rows.Scan(&sub.ID, &sub.Type, &sub.TmdbID, &sub.Name, &sub.Year, &sub.Season, &sub.TotalEpisode, &sub.LackEpisode, &sub.BestVersion, &promoted, &sub.Filter, &sub.SavePath, &sub.State, &sub.Poster, &sub.Backdrop, &sub.Vote, &sub.Description, &sub.Username, &sub.UpdatedAt); err != nil {
 			return nil, err
 		}
 		sub.Promoted = promoted == 1
@@ -106,9 +110,9 @@ func (s *Service) GetByID(ctx context.Context, id string) (Subscription, error) 
 	var sub Subscription
 	var promoted int
 	err := s.store.DB().QueryRowContext(ctx, `
-		SELECT id, media_type, tmdb_id, title, year, season, total_episode, lack_episode, best_version, promoted, filter_rule, save_path, state, poster, backdrop, vote, description, updated_at
+		SELECT id, media_type, tmdb_id, title, year, season, total_episode, lack_episode, best_version, promoted, filter_rule, save_path, state, poster, backdrop, vote, description, username, updated_at
 		FROM subscriptions WHERE id = ?
-	`, id).Scan(&sub.ID, &sub.Type, &sub.TmdbID, &sub.Name, &sub.Year, &sub.Season, &sub.TotalEpisode, &sub.LackEpisode, &sub.BestVersion, &promoted, &sub.Filter, &sub.SavePath, &sub.State, &sub.Poster, &sub.Backdrop, &sub.Vote, &sub.Description, &sub.UpdatedAt)
+	`, id).Scan(&sub.ID, &sub.Type, &sub.TmdbID, &sub.Name, &sub.Year, &sub.Season, &sub.TotalEpisode, &sub.LackEpisode, &sub.BestVersion, &promoted, &sub.Filter, &sub.SavePath, &sub.State, &sub.Poster, &sub.Backdrop, &sub.Vote, &sub.Description, &sub.Username, &sub.UpdatedAt)
 	if err == nil {
 		sub.Promoted = promoted == 1
 		if sub.TmdbID > 0 {
@@ -145,8 +149,8 @@ func (s *Service) saveWithCreated(ctx context.Context, sub Subscription) (Subscr
 		promoted = 1
 	}
 	_, err := s.store.DB().ExecContext(ctx, `
-		INSERT INTO subscriptions(id, media_type, tmdb_id, title, year, season, total_episode, lack_episode, best_version, promoted, filter_rule, save_path, state, poster, backdrop, vote, description, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+		INSERT INTO subscriptions(id, media_type, tmdb_id, title, year, season, total_episode, lack_episode, best_version, promoted, filter_rule, save_path, state, poster, backdrop, vote, description, username, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
 		ON CONFLICT(id) DO UPDATE SET
 			media_type = excluded.media_type, tmdb_id = excluded.tmdb_id, title = excluded.title,
 			year = excluded.year, season = excluded.season, total_episode = excluded.total_episode,
@@ -157,8 +161,9 @@ func (s *Service) saveWithCreated(ctx context.Context, sub Subscription) (Subscr
 			backdrop = CASE WHEN excluded.backdrop != '' THEN excluded.backdrop ELSE subscriptions.backdrop END,
 			vote = CASE WHEN excluded.vote > 0 THEN excluded.vote ELSE subscriptions.vote END,
 			description = CASE WHEN excluded.description != '' THEN excluded.description ELSE subscriptions.description END,
+			username = CASE WHEN subscriptions.username != '' THEN subscriptions.username ELSE excluded.username END,
 			updated_at = CURRENT_TIMESTAMP
-	`, sub.ID, sub.Type, sub.TmdbID, sub.Name, sub.Year, sub.Season, sub.TotalEpisode, sub.LackEpisode, sub.BestVersion, promoted, sub.Filter, sub.SavePath, sub.State, sub.Poster, sub.Backdrop, sub.Vote, sub.Description)
+	`, sub.ID, sub.Type, sub.TmdbID, sub.Name, sub.Year, sub.Season, sub.TotalEpisode, sub.LackEpisode, sub.BestVersion, promoted, sub.Filter, sub.SavePath, sub.State, sub.Poster, sub.Backdrop, sub.Vote, sub.Description, sub.Username)
 	return sub, isNew, err
 }
 
@@ -398,41 +403,28 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/subscribe/{id}", s.handleDelete)
 }
 
-func (s *Service) handleList(w http.ResponseWriter, r *http.Request) {
-	subs, err := s.List(r.Context())
-	if err != nil {
-		httpx.Fail(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-	count, _ := strconv.Atoi(r.URL.Query().Get("count"))
-	if page > 0 && count > 0 {
-		start := (page - 1) * count
-		if start >= len(subs) {
-			httpx.OK(w, []Subscription{})
-			return
-		}
-		end := min(start+count, len(subs))
-		httpx.OK(w, subs[start:end])
-		return
-	}
-	httpx.OK(w, subs)
-}
-
-func (s *Service) handleGetOne(w http.ResponseWriter, r *http.Request) {
-	sub, err := s.GetByID(r.Context(), r.PathValue("id"))
-	if err != nil {
-		httpx.Fail(w, http.StatusNotFound, "未找到该订阅")
-		return
-	}
-	httpx.OK(w, sub)
-}
-
 func (s *Service) handleSave(w http.ResponseWriter, r *http.Request) {
 	var sub Subscription
 	if err := json.NewDecoder(r.Body).Decode(&sub); err != nil || strings.TrimSpace(sub.Name) == "" {
 		httpx.Fail(w, http.StatusBadRequest, "订阅标题不能为空")
 		return
+	}
+	actor := strings.TrimSpace(auth.UserFromContext(r.Context()))
+	if sub.ID != "" {
+		existing, err := s.GetByID(r.Context(), sub.ID)
+		if err == nil {
+			if !canAccessSubscription(r.Context(), existing.Username) {
+				httpx.Fail(w, http.StatusForbidden, "仅订阅创建者或管理员可修改该订阅")
+				return
+			}
+			sub.Username = existing.Username
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			httpx.Fail(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	if actor != "" && (!auth.IsSuperuserFromContext(r.Context()) || strings.TrimSpace(sub.Username) == "") {
+		sub.Username = actor
 	}
 	saved, isNew, err := s.saveWithCreated(r.Context(), sub)
 	if err != nil {
@@ -447,6 +439,19 @@ func (s *Service) handleSave(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) handleDelete(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	existing, err := s.GetByID(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			httpx.OK(w, map[string]any{"deleted": true})
+			return
+		}
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !canAccessSubscription(r.Context(), existing.Username) {
+		httpx.Fail(w, http.StatusForbidden, "仅订阅创建者或管理员可删除该订阅")
+		return
+	}
 	if _, err := s.store.DB().ExecContext(r.Context(), `DELETE FROM subscriptions WHERE id = ?`, id); err != nil {
 		httpx.Fail(w, http.StatusInternalServerError, err.Error())
 		return
@@ -455,29 +460,18 @@ func (s *Service) handleDelete(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"deleted": true})
 }
 
-func (s *Service) handleCalendar(w http.ResponseWriter, r *http.Request) {
-	subs, _ := s.List(r.Context())
-	items := make([]map[string]any, 0, len(subs))
-	for _, sub := range subs {
-		if sub.State != "R" {
-			continue
-		}
-		items = append(items, map[string]any{
-			"id":     sub.ID,
-			"title":  sub.Name,
-			"type":   sub.Type,
-			"season": sub.Season,
-			"tmdbid": sub.TmdbID,
-			"date":   sub.UpdatedAt,
-		})
-	}
-	httpx.OK(w, map[string]any{"items": items, "total": len(items)})
-}
-
 func (s *Service) handleSearch(w http.ResponseWriter, r *http.Request) {
 	sub, err := s.GetByID(r.Context(), r.PathValue("id"))
 	if err != nil {
-		httpx.Fail(w, http.StatusNotFound, "未找到该订阅")
+		if errors.Is(err, sql.ErrNoRows) {
+			httpx.Fail(w, http.StatusNotFound, "未找到该订阅")
+			return
+		}
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !canAccessSubscription(r.Context(), sub.Username) {
+		httpx.Fail(w, http.StatusForbidden, "仅订阅创建者或管理员可手动触发搜索")
 		return
 	}
 	matched, submitted, err := s.SearchOne(r.Context(), sub)

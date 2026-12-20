@@ -30,6 +30,9 @@ jobs:
         with:
           workspaces: rust/mp-core-wasm
 
+      - name: Run Rust WASM unit tests
+        run: cargo test --manifest-path rust/mp-core-wasm/Cargo.toml
+
       - name: Build mp_core_wasm.wasm
         run: |
           cargo build --manifest-path rust/mp-core-wasm/Cargo.toml --release --target wasm32-wasip1
@@ -41,10 +44,10 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Run go vet and tests
+      - name: Run go vet and tests (with race detector)
         run: |
           go vet ./...
-          go test -v ./... -count=1
+          go test -race -v ./... -count=1
 
   frontend:
     if: github.repository_visibility == 'public'
@@ -66,5 +69,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build production bundle
-        run: npm run build
+      - name: Lint, typecheck, test, and build production bundle
+        run: |
+          npm run lint
+          npm run typecheck
+          npx vitest run src/views/strm/__tests__/useStrmWorkbench.spec.ts src/views/toolbox/__tests__/useToolboxState.spec.ts src/views/dashboard/__tests__/useDashboardLayout.spec.ts src/stores/__tests__/auth.spec.ts src/composables/__tests__/useGithubTokenAuth.spec.ts
+          npm run build

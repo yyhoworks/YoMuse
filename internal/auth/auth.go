@@ -5,7 +5,6 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -14,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -67,13 +67,29 @@ type Service struct {
 	store     *store.Store
 	tokenKey  []byte
 	bootstrap string // one-time generated password (only populated on first init without env)
+	limiter   *loginRateLimiter
 }
 
 type tokenClaims struct {
+	JTI string `json:"jti,omitempty"`
 	UID int64  `json:"uid,omitempty"`
 	Sub string `json:"sub"`
 	Ver string `json:"ver,omitempty"`
 	Exp int64  `json:"exp"`
+}
+
+func newTokenJTI() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func tokenRevocationID(rawToken string, c tokenClaims) string {
+	if strings.TrimSpace(c.JTI) != "" {
+		return strings.TrimSpace(c.JTI)
+	}
+	sum := sha256.Sum256([]byte(strings.TrimSpace(rawToken)))
+	return "sha:" + hex.EncodeToString(sum[:16])
 }
 
 func passwordVersion(hash string) string {
@@ -87,7 +103,7 @@ func New(ctx context.Context, st *store.Store) (*Service, error) {
 	if err != nil {
 		return nil, fmt.Errorf("auth: load key: %w", err)
 	}
-	svc := &Service{store: st, tokenKey: key}
+	svc := &Service{store: st, tokenKey: key, limiter: newLoginRateLimiter()}
 	if err := svc.ensureAdmin(ctx); err != nil {
 		return nil, err
 	}
@@ -221,6 +237,7 @@ func loadOrCreateKey(path string) ([]byte, error) {
 // IssueTokenForUser signs an HMAC-SHA256 bearer token bound to immutable user ID and password hash version.
 func (s *Service) IssueTokenForUser(u store.User) string {
 	claims, _ := json.Marshal(tokenClaims{
+		JTI: newTokenJTI(),
 		UID: u.ID,
 		Sub: u.Name,
 		Ver: passwordVersion(u.HashedPassword),
@@ -240,7 +257,7 @@ func (s *Service) IssueToken(username string) string {
 			return s.IssueTokenForUser(u)
 		}
 	}
-	claims, _ := json.Marshal(tokenClaims{Sub: username, Exp: time.Now().Add(tokenTTL).Unix()})
+	claims, _ := json.Marshal(tokenClaims{JTI: newTokenJTI(), Sub: username, Exp: time.Now().Add(tokenTTL).Unix()})
 	payload := base64.RawURLEncoding.EncodeToString(claims)
 	mac := hmac.New(sha256.New, s.tokenKey)
 	mac.Write([]byte(payload))
@@ -283,144 +300,6 @@ func (s *Service) VerifyToken(token string) (string, error) {
 	return c.Sub, nil
 }
 
-// isNonAdminAllowedRoute defines the default-deny allowlist of /api/v1/* endpoints accessible to standard users.
-// All system settings, migration, credentials, site management, downloads, STRM, and user CRUD require superuser.
-func isNonAdminAllowedRoute(method, p string) bool {
-	if p == "/api/v1/user/current" && (method == http.MethodGet || method == http.MethodPut) {
-		return true
-	}
-	if strings.HasPrefix(p, "/api/v1/user/config/") && (method == http.MethodGet || method == http.MethodPost) {
-		return true
-	}
-	if method == http.MethodGet && (p == "/api/v1/system/version" || p == "/api/v1/message/notification") {
-		return true
-	}
-	if method == http.MethodGet && strings.HasPrefix(p, "/api/v1/dashboard/") {
-		return true
-	}
-	for _, prefix := range []string{
-		"/api/v1/discover/",
-		"/api/v1/media/",
-		"/api/v1/search/",
-		"/api/v1/subscribe/",
-	} {
-		if strings.HasPrefix(p, prefix) {
-			return true
-		}
-	}
-	switch p {
-	case "/api/v1/mediaserver/exists",
-		"/api/v1/mediaserver/episodes",
-		"/api/v1/mediaserver/exists_remote",
-		"/api/v1/mediaserver/notexists",
-		"/api/v1/mediaserver/latest",
-		"/api/v1/mediaserver/playing",
-		"/api/v1/mediaserver/library":
-		return true
-	}
-	if method == http.MethodGet && strings.HasPrefix(p, "/api/v1/mediaserver/play/") {
-		return true
-	}
-	return false
-}
-
-// Middleware protects /api/v1/* routes except login, public health, and signed /play endpoints,
-// and enforces a default-deny superuser boundary for administrative APIs.
-func (s *Service) Middleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p := r.URL.Path
-		if !strings.HasPrefix(p, "/api/v1/") ||
-			p == "/api/v1/login/access-token" ||
-			p == "/api/v1/login/logout" ||
-			p == "/api/v1/auth/providers" ||
-			p == "/api/v1/mfa/passkey/authenticate/start" ||
-			p == "/api/v1/system/global" ||
-			p == "/api/v1/system/ping" ||
-			p == "/api/v1/system/cache/image" ||
-			strings.HasPrefix(p, "/api/v1/system/img/") {
-			next.ServeHTTP(w, r)
-			return
-		}
-		if (p == "/api/v1/strm/webhook/emby" || p == "/api/v1/webhook/emby") && s.validWebhookSecret(r) {
-			next.ServeHTTP(w, r)
-			return
-		}
-		tok := extractBearer(r)
-		claims, err := s.VerifyClaims(tok)
-		if err != nil {
-			httpx.Fail(w, http.StatusUnauthorized, "认证已失效，请重新登录")
-			return
-		}
-		var u store.User
-		var ok bool
-		if claims.UID > 0 {
-			u, ok, err = s.store.GetUserByID(r.Context(), claims.UID)
-		} else {
-			u, ok, err = s.store.GetUserByName(r.Context(), claims.Sub)
-		}
-		if err != nil || !ok || !u.IsActive {
-			httpx.Fail(w, http.StatusUnauthorized, "用户不存在或已停用，请重新登录")
-			return
-		}
-		if claims.Ver != "" && claims.Ver != passwordVersion(u.HashedPassword) {
-			httpx.Fail(w, http.StatusUnauthorized, "登录凭据已失效，请重新登录")
-			return
-		}
-		if !u.IsSuperuser && !isNonAdminAllowedRoute(r.Method, p) {
-			httpx.Fail(w, http.StatusForbidden, "仅管理员可执行此操作")
-			return
-		}
-		ctx := context.WithValue(r.Context(), ctxUserKey, u.Name)
-		ctx = context.WithValue(ctx, ctxUserIDKey, u.ID)
-		ctx = context.WithValue(ctx, ctxSuperuserKey, u.IsSuperuser)
-		next.ServeHTTP(w, r.WithContext(ctx))
-	})
-}
-
-func (s *Service) validWebhookSecret(r *http.Request) bool {
-	if s.store == nil {
-		return false
-	}
-	var expected string
-	for _, key := range []string{"WEBHOOK_SECRET", "EMBY_WEBHOOK_SECRET", "EMBY_API_KEY"} {
-		if v, ok, _ := s.store.GetSetting(r.Context(), key); ok && strings.TrimSpace(v) != "" {
-			expected = strings.TrimSpace(v)
-			break
-		}
-	}
-	if expected == "" {
-		return false
-	}
-	candidates := []string{
-		r.URL.Query().Get("secret"),
-		r.URL.Query().Get("token"),
-		r.URL.Query().Get("api_key"),
-		r.Header.Get("X-Webhook-Secret"),
-		r.Header.Get("X-Emby-Token"),
-	}
-	for _, cand := range candidates {
-		c := strings.TrimSpace(cand)
-		if c != "" && len(c) == len(expected) && subtle.ConstantTimeCompare([]byte(c), []byte(expected)) == 1 {
-			return true
-		}
-	}
-	return false
-}
-
-func extractBearer(r *http.Request) string {
-	authz := strings.TrimSpace(r.Header.Get("Authorization"))
-	if strings.HasPrefix(strings.ToLower(authz), "bearer ") {
-		return strings.TrimSpace(authz[7:])
-	}
-	if q := strings.TrimSpace(r.URL.Query().Get("token")); q != "" {
-		return q
-	}
-	if c, err := r.Cookie("yomuse_token"); err == nil && c.Value != "" {
-		return c.Value
-	}
-	return ""
-}
-
 // RegisterRoutes mounts login, current user, multi-user CRUD, and user-config routes.
 func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/login/access-token", s.handleLogin)
@@ -446,7 +325,14 @@ func (s *Service) handlePasskeyDisabled(w http.ResponseWriter, _ *http.Request) 
 	httpx.OK(w, map[string]any{"enabled": false})
 }
 
-func (s *Service) handleLogout(w http.ResponseWriter, _ *http.Request) {
+func (s *Service) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if s.store != nil {
+		if tok := extractBearer(r); tok != "" {
+			if claims, err := s.VerifyClaims(tok); err == nil {
+				_ = s.store.RevokeToken(r.Context(), tokenRevocationID(tok, claims), claims.Exp, time.Now().Unix())
+			}
+		}
+	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     "yomuse_token",
 		Value:    "",
@@ -507,16 +393,31 @@ func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	username = strings.TrimSpace(username)
+	ipKey := "ip:" + clientIP(r)
+	userKey := ""
+	if username != "" {
+		userKey = "user:" + strings.ToLower(username)
+	}
+	if allowed, wait := s.limiter.Allow(ipKey, userKey); !allowed {
+		secs := int(wait.Seconds()) + 1
+		w.Header().Set("Retry-After", strconv.Itoa(secs))
+		httpx.RawJSON(w, http.StatusTooManyRequests, map[string]any{"detail": fmt.Sprintf("登录失败次数过多，请在 %d 秒后重试", secs)})
+		return
+	}
+
 	u, found, err := s.store.GetUserByName(r.Context(), username)
 	if err != nil || !found || !u.IsActive {
+		s.limiter.RecordFailure(ipKey, userKey)
 		httpx.RawJSON(w, http.StatusUnauthorized, map[string]any{"detail": "用户名或密码错误"})
 		return
 	}
 	ok, needsRehash := verifyPassword(u.HashedPassword, password)
 	if !ok {
+		s.limiter.RecordFailure(ipKey, userKey)
 		httpx.RawJSON(w, http.StatusUnauthorized, map[string]any{"detail": "用户名或密码错误"})
 		return
 	}
+	s.limiter.Reset(ipKey, userKey)
 	if needsRehash {
 		if upgraded, herr := hashPassword(password); herr == nil {
 			u.HashedPassword = upgraded

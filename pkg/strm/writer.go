@@ -24,7 +24,7 @@ func AtomicPublish(dest string, content []byte) (created bool, changed bool, err
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return false, false, err
 	}
-	tmp, err := os.CreateTemp(dir, ".yomovie-strm-*")
+	tmp, err := os.CreateTemp(dir, ".yomuse-strm-*")
 	if err != nil {
 		return false, false, err
 	}

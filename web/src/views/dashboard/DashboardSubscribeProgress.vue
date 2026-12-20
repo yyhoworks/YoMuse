@@ -3,6 +3,7 @@ import api from '@/api'
 import { useKeepAliveRefresh } from '@/composables/useKeepAliveRefresh'
 import { getProxyImageUrl } from '@/utils/imageUtils'
 import noImage from '@images/no-image.jpeg'
+import DashboardCardError from './DashboardCardError.vue'
 
 interface SubscribeSummary {
   id: number
@@ -18,6 +19,9 @@ interface SubscribeSummary {
 
 const items = ref<SubscribeSummary[]>([])
 const loading = ref(true)
+const hasLoaded = ref(false)
+const loadFailed = ref(false)
+const retrying = ref(false)
 
 const sortedItems = computed(() => {
   const rank = (s?: string) => (s === 'R' ? 0 : s === 'N' ? 1 : s === 'S' ? 2 : 3)
@@ -60,13 +64,17 @@ function stateLabel(state?: string) {
 }
 
 async function loadSubscribes() {
+  retrying.value = loadFailed.value
   try {
     const res = await api.get<SubscribeSummary[]>('subscribe/', { feedback: 'silent' })
     items.value = Array.isArray(res) ? res : []
+    hasLoaded.value = true
+    loadFailed.value = false
   } catch {
-    // Preserve last snapshot on transient failure.
+    loadFailed.value = true
   } finally {
     loading.value = false
+    retrying.value = false
   }
 }
 
@@ -81,7 +89,15 @@ onMounted(refresh)
         <span class="ym-sub-title">追剧订阅进度</span>
         <span class="ym-sub-count tabular-nums">{{ activeCount }} / {{ items.length }}</span>
       </div>
-      <VBtn size="small" variant="text" color="primary" to="/subscribe/tv">管理</VBtn>
+      <div class="d-flex align-center gap-2">
+        <DashboardCardError
+          v-if="loadFailed && hasLoaded"
+          mode="stale"
+          :loading="retrying"
+          @retry="loadSubscribes"
+        />
+        <VBtn size="small" variant="text" color="primary" to="/subscribe/tv">管理</VBtn>
+      </div>
     </div>
 
     <div class="ym-sub-body">
@@ -116,6 +132,14 @@ onMounted(refresh)
           </div>
         </RouterLink>
       </template>
+
+      <DashboardCardError
+        v-else-if="loadFailed && !hasLoaded"
+        title="订阅列表加载失败"
+        subtitle="暂未拉取到追剧进度，点击重试恢复"
+        :loading="retrying"
+        @retry="loadSubscribes"
+      />
 
       <div v-else-if="!loading" class="ym-sub-empty">
         <VIcon icon="mdi-television-classic" size="26" class="mb-1" />

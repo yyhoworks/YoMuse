@@ -4,7 +4,10 @@ import '@fontsource/inter/400.css'
 import '@fontsource/inter/500.css'
 import '@fontsource/inter/600.css'
 import '@fontsource/inter/700.css'
-import 'harmonyos-sans-sc-webfont-splitted'
+import '@harmonyos-font/Regular.css'
+import '@harmonyos-font/Medium.css'
+import '@harmonyos-font/Semibold.css'
+import '@harmonyos-font/Bold.css'
 import '@fontsource/jetbrains-mono/400.css'
 import '@fontsource/jetbrains-mono/500.css'
 import '@fontsource/jetbrains-mono/600.css'
@@ -40,9 +43,6 @@ import PageContentTitle from './@core/components/PageContentTitle.vue'
 // 6. 样式文件 - 合并为单一导入
 import '@/styles/main.scss'
 import '@/styles/yomuse-overrides.css'
-import { installPluginStyleGuard } from '@/utils/pluginStyleGuard'
-
-installPluginStyleGuard()
 
 // 7. 状态恢复插件
 import stateRestorePlugin from '@/plugins/stateRestore'
@@ -63,14 +63,6 @@ function loadIconBundle() {
   import('@/@iconify/icons-bundle').catch(error => {
     console.error('Failed to load icon bundle', error)
   })
-}
-
-function loadRemoteComponentsAfterLogin() {
-  import('./utils/federationLoader')
-    .then(({ loadRemoteComponents }) => loadRemoteComponents())
-    .catch(error => {
-      console.error('Failed to load remote components', error)
-    })
 }
 
 function shouldUseAgentAssistantToastBubble() {
@@ -127,8 +119,6 @@ function routeToastToAgentAssistantBubble(toast: ToastFilterPayload) {
 
   return false
 }
-
-let remoteComponentsInitialized = false
 
 const AsyncAceEditor = defineAsyncComponent(async () => {
   await import('./ace-config')
@@ -197,16 +187,3 @@ app.mount('#app')
 
 // 图标全集很大，延后到首屏挂载后的空闲时间加载，避免阻塞登录页首次渲染。
 runWhenBrowserIdle(loadIconBundle)
-
-// 插件远程入口只在登录后有用，延后初始化可以减少未登录首屏请求和解析成本。
-router.isReady().then(() => {
-  const loadIfAuthenticated = () => {
-    if (!remoteComponentsInitialized && pinia.state.value.auth?.token) {
-      remoteComponentsInitialized = true
-      runWhenBrowserIdle(loadRemoteComponentsAfterLogin)
-    }
-  }
-
-  loadIfAuthenticated()
-  router.afterEach(loadIfAuthenticated)
-})

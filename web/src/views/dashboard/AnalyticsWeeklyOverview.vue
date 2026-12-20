@@ -4,6 +4,7 @@ import api from '@/api'
 import { hexToRgb } from '@layouts/utils'
 import { formatDashboardCount, useAnimatedDashboardNumber } from '@/composables/useDashboardMotion'
 import { useI18n } from 'vue-i18n'
+import DashboardCardError from './DashboardCardError.vue'
 
 // 国际化
 const { t } = useI18n()
@@ -131,6 +132,8 @@ const options = computed(() => {
 const series = ref([{ data: [0, 0, 0, 0, 0, 0, 0] }])
 const hasWeeklyData = ref(false)
 const isWeeklyLayoutReady = ref(false)
+const loadFailed = ref(false)
+const retrying = ref(false)
 
 // 总数
 const totalCount = computed(() => series.value[0].data.reduce((a, b) => a + b, 0))
@@ -144,16 +147,18 @@ const animatedTotalCountText = computed(() => formatDashboardCount(animatedTotal
  * 调用 API 接口获取近 7 天入库数据。
  */
 async function getWeeklyData() {
-  hasWeeklyData.value = false
-  isWeeklyLayoutReady.value = false
+  retrying.value = loadFailed.value
   try {
-    const res: number[] = await api.get('dashboard/transfer')
+    const res: number[] = await api.get('dashboard/transfer', { feedback: 'silent' })
     // 使用nextTick确保DOM更新完成后再更新图表数据
     await nextTick()
     series.value = [{ data: res }]
     hasWeeklyData.value = true
-  } catch (e) {
-    console.log(e)
+    loadFailed.value = false
+  } catch {
+    loadFailed.value = true
+  } finally {
+    retrying.value = false
   }
 }
 
@@ -180,27 +185,45 @@ onActivated(() => {
 <template>
   <VCard class="dashboard-work-card dashboard-grid-fill">
     <VCardItem>
-      <VCardTitle>{{ t('dashboard.weeklyOverview') }}</VCardTitle>
+      <VCardTitle class="d-flex align-center justify-space-between gap-2">
+        <span>{{ t('dashboard.weeklyOverview') }}</span>
+        <DashboardCardError
+          v-if="loadFailed && hasWeeklyData"
+          mode="stale"
+          :loading="retrying"
+          @retry="getWeeklyData"
+        />
+      </VCardTitle>
     </VCardItem>
 
     <VCardText class="dashboard-work-content" :data-layout-size-source="isWeeklyLayoutReady ? '' : undefined">
-      <div class="dashboard-work-chart dashboard-chart-plot">
-        <VApexChart
-          v-if="props.allowRefresh"
-          type="bar"
-          :options="options"
-          :series="series"
-          height="100%"
-          @mounted="markWeeklyLayoutReady"
-          @updated="markWeeklyLayoutReady"
+      <div v-if="loadFailed && !hasWeeklyData" class="d-flex flex-column justify-center flex-grow-1 mb-3">
+        <DashboardCardError
+          title="近 7 天入库趋势拉取失败"
+          subtitle="无法加载入库统计数据，点击重试恢复"
+          :loading="retrying"
+          @retry="getWeeklyData"
         />
       </div>
-      <div class="d-flex align-center mb-3">
-        <h5 class="dashboard-weekly-count text-h5 me-4">
-          {{ animatedTotalCountText }}
-        </h5>
-        <p>{{ t('dashboard.weeklyOverviewDescription', { count: animatedTotalCountText }) }}</p>
-      </div>
+      <template v-else>
+        <div class="dashboard-work-chart dashboard-chart-plot">
+          <VApexChart
+            v-if="props.allowRefresh"
+            type="bar"
+            :options="options"
+            :series="series"
+            height="100%"
+            @mounted="markWeeklyLayoutReady"
+            @updated="markWeeklyLayoutReady"
+          />
+        </div>
+        <div class="d-flex align-center mb-3">
+          <h5 class="dashboard-weekly-count text-h5 me-4">
+            {{ animatedTotalCountText }}
+          </h5>
+          <p>{{ t('dashboard.weeklyOverviewDescription', { count: animatedTotalCountText }) }}</p>
+        </div>
+      </template>
       <div>
         <VBtn block to="/history"> {{ t('common.viewDetails') }} </VBtn>
       </div>

@@ -12,11 +12,11 @@ export interface ModuleOption {
 
 /** YoMuse 内置支持的原生模块目录（剪枝 Python 动态模块发现接口）。 */
 const YOMUSE_BUILTIN_MODULE_CATALOG: ModuleCatalogInfo[] = [
-  { id: 'QbittorrentModule', name: 'qBittorrent', type: 'downloader', option_value: 'qbittorrent', enabled: true, active: true },
-  { id: 'EmbyModule', name: 'Emby', type: 'mediaserver', option_value: 'emby', enabled: true, active: true },
-  { id: 'TelegramModule', name: 'Telegram', type: 'notification', option_value: 'telegram', enabled: true, active: true },
-  { id: 'WeChatModule', name: '企业微信', type: 'notification', option_value: 'wechat', enabled: true, active: true },
-  { id: 'WebHookModule', name: 'Webhook', type: 'notification', option_value: 'webhook', enabled: true, active: true },
+  { id: 'QbittorrentModule', name: 'qBittorrent', name_i18n: 'qBittorrent', name_key: 'downloader.qbittorrent', description_i18n: 'qBittorrent', description_key: 'downloader.qbittorrent', type: 'downloader', subtype: 'qbittorrent', option_value: 'qbittorrent', enabled: true, active: true },
+  { id: 'EmbyModule', name: 'Emby', name_i18n: 'Emby', name_key: 'mediaserver.emby', description_i18n: 'Emby', description_key: 'mediaserver.emby', type: 'mediaserver', subtype: 'emby', option_value: 'emby', enabled: true, active: true },
+  { id: 'TelegramModule', name: 'Telegram', name_i18n: 'Telegram', name_key: 'notification.telegram', description_i18n: 'Telegram', description_key: 'notification.telegram', type: 'notification', subtype: 'telegram', option_value: 'telegram', enabled: true, active: true },
+  { id: 'WeChatModule', name: '企业微信', name_i18n: '企业微信', name_key: 'notification.wechat', description_i18n: '企业微信', description_key: 'notification.wechat', type: 'notification', subtype: 'wechat', option_value: 'wechat', enabled: true, active: true },
+  { id: 'WebHookModule', name: 'Webhook', name_i18n: 'Webhook', name_key: 'notification.webhook', description_i18n: 'Webhook', description_key: 'notification.webhook', type: 'notification', subtype: 'webhook', option_value: 'webhook', enabled: true, active: true },
 ]
 
 const moduleCatalog = ref<ModuleCatalogInfo[]>([...YOMUSE_BUILTIN_MODULE_CATALOG])

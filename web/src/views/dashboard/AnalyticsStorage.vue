@@ -4,6 +4,7 @@ import type { Storage } from '@/api/types'
 import { formatDashboardFileSize, useAnimatedDashboardNumber } from '@/composables/useDashboardMotion'
 import { useI18n } from 'vue-i18n'
 import { useKeepAliveRefresh } from '@/composables/useKeepAliveRefresh'
+import DashboardCardError from './DashboardCardError.vue'
 
 interface StorageVolumeItem {
   label: string
@@ -24,6 +25,9 @@ const { t } = useI18n()
 const storage = ref(0)
 const used = ref(0)
 const volumes = ref<StorageVolumeItem[]>([])
+const hasLoaded = ref(false)
+const loadFailed = ref(false)
+const retrying = ref(false)
 
 const usedPercent = computed(() => {
   const percent = Math.round((used.value / (storage.value || 1)) * 1000) / 10
@@ -51,13 +55,18 @@ const ringToneClass = computed(() => {
 })
 
 async function getStorage() {
+  retrying.value = loadFailed.value
   try {
-    const res: StorageWithVolumes = await api.get('dashboard/storage')
+    const res: StorageWithVolumes = await api.get('dashboard/storage', { feedback: 'silent' })
     storage.value = Number(res.total_storage) || 0
     used.value = Number(res.used_storage) || 0
     volumes.value = Array.isArray(res.volumes) ? res.volumes.slice(0, 5) : []
-  } catch (e) {
-    console.log(e)
+    hasLoaded.value = true
+    loadFailed.value = false
+  } catch {
+    loadFailed.value = true
+  } finally {
+    retrying.value = false
   }
 }
 
@@ -70,12 +79,26 @@ onMounted(refreshStorage)
     <VCardItem class="pb-1">
       <VCardTitle class="d-flex align-center justify-space-between gap-2">
         <span>{{ t('dashboard.storage') }}</span>
-        <span class="ym-storage-meta tabular-nums">{{ t('storage.usedPercent', { percent: animatedUsedPercentText }) }}</span>
+        <DashboardCardError
+          v-if="loadFailed && hasLoaded"
+          mode="stale"
+          :loading="retrying"
+          @retry="getStorage"
+        />
+        <span v-else-if="loadFailed" class="ym-storage-meta">状态异常</span>
+        <span v-else class="ym-storage-meta tabular-nums">{{ t('storage.usedPercent', { percent: animatedUsedPercentText }) }}</span>
       </VCardTitle>
     </VCardItem>
 
     <VCardText class="ym-storage-body">
-      <div class="ym-storage-ring-layout">
+      <DashboardCardError
+        v-if="loadFailed && !hasLoaded"
+        title="存储卷状态拉取失败"
+        subtitle="暂未获取到磁盘容量，点击重试恢复"
+        :loading="retrying"
+        @retry="getStorage"
+      />
+      <div v-else class="ym-storage-ring-layout">
         <svg class="ym-storage-ring" viewBox="0 0 90 90" aria-hidden="true">
           <circle cx="45" cy="45" r="36" class="ym-ring-track" />
           <circle

@@ -2,6 +2,21 @@
 
 All notable changes to **YoMuse** are documented in this file.
 
+## [v0.2.7] - 2026-12-20
+
+### Security
+- **鉴权边界、登出吊销与防爆破全面加固**（`internal/auth/auth.go`、`middleware.go`、`ratelimit.go`、`web/src/stores/auth.ts`）：收紧非管理员路由白名单（禁止普通用户修改全局分类策略或触发全站 RSS 匹配）；收窄 URL `?token=` 鉴权仅限 SSE 与日志下载端点；新增 `revoked_tokens` 服务端 JTI 吊销（前端登出自动携带 `Authorization: Bearer` 触发吊销）与按 IP/用户名双维度滑动窗口登录失败限流（返回 HTTP 429 与 `Retry-After`）。
+- **多用户订阅读写归属隔离与 fail-closed 防护**（`internal/subscribe/subscribe.go`、`media_handlers.go`、`media_handlers_test.go`）：`subscriptions` 补齐 `username` 归属列，普通用户仅可查看、搜索、修改与删除本人订阅（列表、追剧日历、详情与按媒体反查同步隔离，超管保有全局管理权限），并区分 `sql.ErrNoRows` 与数据库异常，彻底消除存储报错时 fail-open 绕过。
+- **敏感配置 AES-256-GCM 静态加密与旧库自动升级**（`internal/store/secrets.go`、`store.go`、`internal/migrate/mp3.go`、`internal/system/compat.go`）：对站点 Cookie、下载器/媒体服务器/通知渠道配置、各类密码与 API Key（含 `MediaServerAccountBindings`）落地 `enc:v1:` 静态加密；引入 `schema_migrations` 版本化迁移（v1–v3），旧库升级时自动在事务内回填加密存量明文敏感行并保留向后兼容读取；MP3 迁移导入改经 `SetSettingTx` 加密落盘。
+
+### Changed & Improved
+- **前端 214 个历史废弃文件彻底退役与体积瘦身 37%**（`web/src/main.ts`、`web/package.json`、`web/vite.config.ts`）：卸载模块联邦、引导等 4 个废弃重依赖，移除已由原生工具箱替代的 MP3 插件市场/联邦运行时/社区徽章/宠物组件及冗余字重（HarmonyOS 字体按需收口为 4 字重）；`web/dist` 从 51.88 MB（1,045 文件）降至 **32.57 MB（723 文件）**，PWA 预缓存由 473 条降至 397 条；修正 PWA 死快捷方式 `./apps` → `./strm` 与遗留 `YoMovie` 临时文件/响应头命名。
+- **仪表盘 5 张核心卡片错误态统一与 STRM 规则表窄屏优化**（`DashboardCardError.vue`、`AnalyticsStorage.vue`、`AnalyticsMediaStatistic.vue`、`DashboardSubscribeProgress.vue`、`AnalyticsScheduler.vue`、`AnalyticsWeeklyOverview.vue`、`StrmRulesTab.vue`、`strm.vue`）：消除 5 张核心仪表盘卡静默吞错，统一提供首屏失败重试与刷新失败保留快照预警胶囊；STRM 规则行保留高频「定向目录 / 增量」直出，将「编辑规则 / 全量扫描（高耗时）/ 删除规则」收口至 `⋯` 菜单并接入二次确认弹窗，消除窄屏横向拥挤。
+- **全仓大文件模块化拆分、SQL 收口与测试/CI 补强**（`internal/store/queries.go`、`rust/mp-core-wasm/src/lib.rs`、`.github/workflows/ci.yml`、`AGENTS.md`）：拆分全仓全部 9 个超 550 行非测试 Go 文件及 `dashboard.vue` / `strm.vue` 实现全仓 0 超限；首批 19 处跨包裸 SQL 收口至强类型 `Store` 方法；补齐 Rust 解析核 38 项纯逻辑单测、Go 薄弱包单测（`httpx` 100%、`filemgr` 60%、`cloud` 36.8%、`discover` 25%）、前端 5 套核心单测及 `vue-tsc` 0 报错基线，并将 Rust、Go `-race` 与前端门禁全面接入 CI。
+
+### Fixed
+- **媒体服务器账号绑定持久化修复**（`internal/system/compat.go`）：修复 `GET/POST /api/v1/mediaserver/account-bindings` 仅返回假成功未落库的问题，改为加密持久化至 `MediaServerAccountBindings`。
+
 ## [v0.2.6] - 2026-12-17
 
 ### Added

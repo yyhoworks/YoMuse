@@ -1,5 +1,4 @@
 import api, { getApiBusinessErrorMessage } from '@/api'
-import { notifyCommunityAuthChanged } from '@/composables/useCommunityContribution'
 
 /** GitHub 授权流程所处的页面上下文。 */
 export type GithubTokenAuthMode = 'settings' | 'initialization'
@@ -118,7 +117,6 @@ export function useGithubTokenAuth(mode: GithubTokenAuthMode) {
       if (disposed || generation !== authGeneration || session.value?.session_id !== activeSession.session_id) return
       if (result.status) status.value = result.status
       if (result.state === 'authorized') {
-        notifyCommunityAuthChanged()
         clearPollTimer()
         session.value = null
       } else if (result.state === 'pending' || result.state === 'slow_down') {
@@ -156,7 +154,6 @@ export function useGithubTokenAuth(mode: GithubTokenAuthMode) {
     loading.value = true
     try {
       status.value = await api.post<GithubTokenStatus>(`${endpoint.value}/manual`, { token }, { feedback: 'silent' })
-      notifyCommunityAuthChanged()
       return true
     } catch (reason) {
       error.value = resolveErrorMessage(reason)
@@ -172,7 +169,6 @@ export function useGithubTokenAuth(mode: GithubTokenAuthMode) {
     loading.value = true
     try {
       await api.delete(`${endpoint.value}/token`, { feedback: 'silent' })
-      notifyCommunityAuthChanged()
       status.value = await refreshStatus()
       return true
     } catch (reason) {

@@ -1,6 +1,6 @@
 {
   "name": "yomuse-web",
-  "version": "0.1.0",
+  "version": "0.2.7",
   "private": true,
   "type": "module",
   "scripts": {
@@ -33,7 +33,6 @@
     "@fullcalendar/timegrid": "^6.1.15",
     "@fullcalendar/vue3": "^6.1.15",
     "@iconify/utils": "^2.2.1",
-    "@module-federation/enhanced": "2.9.3",
     "@types/crypto-js": "^4.2.2",
     "@types/js-cookie": "^3.0.6",
     "@vue-js-cron/vuetify": "^5.0.9",
@@ -42,7 +41,6 @@
     "ace-builds": "^1.37.4",
     "apexcharts": "^4.0.0",
     "axios": "^1.20.0",
-    "body-scroll-lock": "^3.1.5",
     "colorthief": "^2.6.0",
     "copy-to-clipboard": "^3.3.3",
     "crypto-js": "^4.2.0",
@@ -78,7 +76,6 @@
     "@iconify/tools": "^4.2.0",
     "@iconify/vue": "^4.3.0",
     "@intlify/unplugin-vue-i18n": "^6.0.3",
-    "@module-federation/vite": "1.23.10",
     "@pinia/testing": "1.0.3",
     "@tailwindcss/aspect-ratio": "^0.4.2",
     "@testing-library/dom": "9.3.4",
@@ -128,7 +125,6 @@
     "vite-plugin-vuetify": "2.0.4",
     "vitest": "3.2.7",
     "vue-eslint-parser": "^10.4.1",
-    "vue-shepherd": "^4.1.0",
     "vue-tsc": "^2.0.10",
     "workbox-build": "^7.4.1",
     "workbox-window": "^7.3.0"

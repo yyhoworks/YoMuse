@@ -13,7 +13,5 @@ export default pinia
 import { useAuthStore } from './auth'
 import { useUserStore } from './user'
 import { useGlobalSettingsStore } from './global'
-import { usePluginSidebarNavStore } from './pluginSidebarNav'
-import { usePluginRuntimeStore } from './pluginRuntime'
 
-export { useAuthStore, useUserStore, useGlobalSettingsStore, usePluginSidebarNavStore, usePluginRuntimeStore }
+export { useAuthStore, useUserStore, useGlobalSettingsStore }

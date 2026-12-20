@@ -91,27 +91,19 @@ func (s *Service) handleListDirectories(w http.ResponseWriter, r *http.Request) 
 			}
 		}
 		if len(out) == 0 {
-			if rows, err := s.store.DB().QueryContext(r.Context(), `
-				SELECT name, media_type, src_path, dest_path, transfer_mode, write_nfo, notify
-				FROM directories WHERE enabled = 1 ORDER BY name ASC
-			`); err == nil {
-				defer rows.Close()
-				for i := 1; rows.Next(); i++ {
-					var name, mt, src, dst, mode string
-					var nfo, not int
-					if rows.Scan(&name, &mt, &src, &dst, &mode, &nfo, &not) == nil {
-						out = append(out, map[string]any{
-							"name":          name,
-							"priority":      i,
-							"storage":       "local",
-							"download_path": src,
-							"library_path":  dst,
-							"media_type":    mt,
-							"transfer_type": mode,
-							"scraping":      nfo == 1,
-							"notify":        not == 1,
-						})
-					}
+			if dirs, err := s.store.ListEnabledDirectories(r.Context()); err == nil {
+				for i, d := range dirs {
+					out = append(out, map[string]any{
+						"name":          d.Name,
+						"priority":      i + 1,
+						"storage":       "local",
+						"download_path": d.SrcPath,
+						"library_path":  d.DestPath,
+						"media_type":    d.MediaType,
+						"transfer_type": d.TransferMode,
+						"scraping":      d.WriteNFO,
+						"notify":        d.Notify,
+					})
 				}
 			}
 		}
@@ -122,14 +114,8 @@ func (s *Service) handleListDirectories(w http.ResponseWriter, r *http.Request) 
 func (s *Service) handleDownloadPaths(w http.ResponseWriter, r *http.Request) {
 	paths := []string{}
 	if s.store != nil {
-		if rows, err := s.store.DB().QueryContext(r.Context(), `SELECT DISTINCT src_path FROM directories WHERE src_path != ''`); err == nil {
-			defer rows.Close()
-			for rows.Next() {
-				var p string
-				if rows.Scan(&p) == nil {
-					paths = append(paths, p)
-				}
-			}
+		if list, err := s.store.ListDownloadSourcePaths(r.Context()); err == nil {
+			paths = list
 		}
 	}
 	httpx.OK(w, paths)

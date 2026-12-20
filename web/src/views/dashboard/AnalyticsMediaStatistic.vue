@@ -7,12 +7,16 @@ import type { MediaStatistic } from '@/api/types'
 import { formatDashboardCount, useAnimatedDashboardNumber } from '@/composables/useDashboardMotion'
 import { useDashboardSnapshot } from '@/composables/useDashboardSnapshot'
 import { useI18n } from 'vue-i18n'
+import DashboardCardError from './DashboardCardError.vue'
 
 // 国际化
 const { t } = useI18n()
 
 const { readSnapshot, writeSnapshot } = useDashboardSnapshot<MediaStatistic>('media-statistic-v1')
 const currentSnapshot = readSnapshot()
+const hasSnapshot = ref(Boolean(currentSnapshot))
+const loadFailed = ref(false)
+const retrying = ref(false)
 
 const movieCount = ref(Number(currentSnapshot?.value.movie_count) || 0)
 const tvCount = ref(Number(currentSnapshot?.value.tv_count) || 0)
@@ -84,8 +88,9 @@ const statistics = computed(() =>
 // 调用API加载媒体统计数据
 async function loadMediaStatistic() {
   const loadId = ++statisticLoadId
+  retrying.value = loadFailed.value
   try {
-    const res: MediaStatistic = await api.get('dashboard/statistic')
+    const res: MediaStatistic = await api.get('dashboard/statistic', { feedback: 'silent' })
     if (loadId !== statisticLoadId) return
 
     const statistic: MediaStatistic = {
@@ -107,9 +112,13 @@ async function loadMediaStatistic() {
     tvCountMonth.value = statistic.tv_count_month
     episodeCountMonth.value = statistic.episode_count_month
     musicCountMonth.value = statistic.music_count_month
+    hasSnapshot.value = true
+    loadFailed.value = false
     writeSnapshot(statistic)
-  } catch (e) {
-    console.log(e)
+  } catch {
+    if (loadId === statisticLoadId) loadFailed.value = true
+  } finally {
+    if (loadId === statisticLoadId) retrying.value = false
   }
 }
 
@@ -125,11 +134,26 @@ onActivated(() => {
 <template>
   <VCard class="dashboard-summary-card dashboard-grid-fill">
     <VCardItem>
-      <VCardTitle>{{ t('dashboard.mediaStatistic') }}</VCardTitle>
+      <VCardTitle class="d-flex align-center justify-space-between gap-2">
+        <span>{{ t('dashboard.mediaStatistic') }}</span>
+        <DashboardCardError
+          v-if="loadFailed && hasSnapshot"
+          mode="stale"
+          :loading="retrying"
+          @retry="loadMediaStatistic"
+        />
+      </VCardTitle>
     </VCardItem>
 
     <VCardText class="dashboard-summary-content">
-      <div class="dashboard-stat-grid">
+      <DashboardCardError
+        v-if="loadFailed && !hasSnapshot"
+        title="媒体统计拉取失败"
+        subtitle="暂未获取到片库计数，点击重试恢复"
+        :loading="retrying"
+        @retry="loadMediaStatistic"
+      />
+      <div v-else class="dashboard-stat-grid">
         <div v-for="item in statistics" :key="item.title" class="dashboard-stat-item">
           <VAvatar :color="item.color" size="40" class="dashboard-stat-icon">
             <VIcon size="21" :icon="item.icon" />

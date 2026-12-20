@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest'
 
 const projectRoot = process.cwd()
 const indexHtml = readFileSync(resolve(projectRoot, 'index.html'), 'utf8')
-const packageJson = JSON.parse(readFileSync(resolve(projectRoot, 'package.json'), 'utf8'))
 const viteConfig = readFileSync(resolve(projectRoot, 'vite.config.ts'), 'utf8')
 
 const iconSpecs = [

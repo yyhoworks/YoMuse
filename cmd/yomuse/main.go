@@ -32,7 +32,7 @@ import (
 	"github.com/yyhoworks/YoMuse/internal/transfer"
 )
 
-var Version = "v0.2.3"
+var Version = "v0.2.7"
 
 func envOr(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {

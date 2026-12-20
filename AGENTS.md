@@ -6,7 +6,7 @@
 
 ## 1. 项目定位与架构边界
 
-- **定位**：面向 NAS 的轻量一体化影视自动化与网盘 STRM 中枢（Go + SQLite 单静态二进制容器，前端经 `go:embed` 打包）。
+- **定位**：面向 NAS 的轻量一体化影视自动化与网盘 STRM 中枢（Go + SQLite 单静态二进制容器，前端经外置 `YOMUSE_WEB_DIST` 静态目录托管，支持 NAS 零重启热更新）。
 - **核心引擎分工**：
   - **识别 / 过滤 / RSS 核**：`rust/mp-core-wasm` 极薄封装上游子模块 `third_party/MoviePilot-Rust`（GPL-3.0）编译为 `wasm32-wasip1`，由 `internal/mpcore` 的 `wazero` 并发实例池零 CGO 调用（支持 `set_options(cache_key)` 预热）；仅在规则 + 识别词 + TMDB 全失败时调一次 OpenAI 兼容 LLM JSON 兜底。
   - **网盘 / STRM / 302 播放 / Emby 联动删除核**：仓内自包含 `pkg/cloud`、`pkg/strm`、`pkg/playback`（源自 `YoLink` 抽离的共享内核，按 AGPL-3.0 协议分发，**明确不做网盘上传子系统**，保持职责纯粹）。

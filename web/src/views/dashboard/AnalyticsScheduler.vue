@@ -12,6 +12,7 @@ import {
   useScheduleProgress,
 } from '@/composables/useScheduleProgress'
 import { getSchedulerVisual } from '@/utils/schedulerVisual'
+import DashboardCardError from './DashboardCardError.vue'
 
 // 国际化
 const { t } = useI18n()
@@ -29,6 +30,9 @@ const props = defineProps({
 // 定时服务列表
 const schedulerList = ref<ScheduleInfo[]>([])
 const transferQueue = ref<TransferQueue[]>([])
+const hasLoaded = ref(false)
+const loadFailed = ref(false)
+const retrying = ref(false)
 const { getScheduleProgressText, getScheduleProgressValue } = useScheduleProgress(
   schedulerList,
   'dashboard-scheduler-progress',
@@ -91,20 +95,26 @@ async function loadSchedulerList() {
   if (!props.allowRefresh) {
     return
   }
+  retrying.value = loadFailed.value
   try {
     const [schedulers, queue] = await Promise.all([
-      api.get('dashboard/schedule'),
+      api.get('dashboard/schedule', { feedback: 'silent' }),
       api.get<TransferQueuePage | TransferQueue[]>('transfer/queue/page', {
         params: {
           page: 1,
           count: 20,
         },
+        feedback: 'silent',
       }),
     ])
     schedulerList.value = schedulers as unknown as ScheduleInfo[]
     transferQueue.value = Array.isArray(queue) ? queue : queue.items
-  } catch (e) {
-    console.log(e)
+    hasLoaded.value = true
+    loadFailed.value = false
+  } catch {
+    loadFailed.value = true
+  } finally {
+    retrying.value = false
   }
 }
 
@@ -120,11 +130,26 @@ useDataRefresh(
 <template>
   <VCard class="dashboard-work-card dashboard-grid-fill">
     <VCardItem>
-      <VCardTitle>{{ t('dashboard.scheduler') }}</VCardTitle>
+      <VCardTitle class="d-flex align-center justify-space-between gap-2">
+        <span>{{ t('dashboard.scheduler') }}</span>
+        <DashboardCardError
+          v-if="loadFailed && hasLoaded"
+          mode="stale"
+          :loading="retrying"
+          @retry="loadSchedulerList"
+        />
+      </VCardTitle>
     </VCardItem>
 
     <VCardText class="dashboard-work-content">
-      <VList class="card-list">
+      <DashboardCardError
+        v-if="loadFailed && !hasLoaded"
+        title="后台任务状态拉取失败"
+        subtitle="暂未获取到定时任务与整理队列，点击重试恢复"
+        :loading="retrying"
+        @retry="loadSchedulerList"
+      />
+      <VList v-else class="card-list">
         <VListItem v-for="item in backgroundTasks" :key="item.id" class="background-task-item">
           <template #prepend>
             <VAvatar size="38" variant="tonal" :color="item.color" class="me-3">

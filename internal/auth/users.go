@@ -403,17 +403,16 @@ func (s *Service) handleGetUserConfig(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusUnauthorized, "当前用户不存在")
 		return
 	}
-	var raw string
-	err := s.store.DB().QueryRowContext(r.Context(), `SELECT value FROM user_configs WHERE key = ?`, fmt.Sprintf("uid:%d:%s", actor.ID, key)).Scan(&raw)
-	if err != nil {
+	raw, found, err := s.store.GetUserConfig(r.Context(), fmt.Sprintf("uid:%d:%s", actor.ID, key))
+	if err == nil && !found {
 		// Read-only fallback to MP3-migrated username-scoped key for this same authenticated user.
-		err = s.store.DB().QueryRowContext(r.Context(), `SELECT value FROM user_configs WHERE key = ?`, "u:"+actor.Name+":"+key).Scan(&raw)
+		raw, found, err = s.store.GetUserConfig(r.Context(), "u:"+actor.Name+":"+key)
 	}
-	if err != nil && actor.IsSuperuser {
+	if err == nil && !found && actor.IsSuperuser {
 		// Legacy single-admin bare key fallback is restricted to superusers and non-namespaced keys.
-		err = s.store.DB().QueryRowContext(r.Context(), `SELECT value FROM user_configs WHERE key = ?`, key).Scan(&raw)
+		raw, found, err = s.store.GetUserConfig(r.Context(), key)
 	}
-	if err != nil {
+	if err != nil || !found {
 		httpx.OK(w, map[string]any{"value": nil})
 		return
 	}
@@ -442,11 +441,7 @@ func (s *Service) handleSetUserConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, _ := json.Marshal(payload)
 	storageKey := fmt.Sprintf("uid:%d:%s", actor.ID, key)
-	_, err := s.store.DB().ExecContext(r.Context(), `
-		INSERT INTO user_configs(key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
-		ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
-	`, storageKey, string(raw))
-	if err != nil {
+	if err := s.store.SetUserConfig(r.Context(), storageKey, string(raw)); err != nil {
 		httpx.Fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}

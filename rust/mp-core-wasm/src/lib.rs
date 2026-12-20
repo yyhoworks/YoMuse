@@ -114,35 +114,38 @@ struct SetOptionsResp {
     error: Option<String>,
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn set_options(ptr: u32, len: u32) -> u64 {
-    let input = read_input(ptr, len);
+fn set_options_inner(input: &[u8]) -> SetOptionsResp {
     let req: SetOptionsReq = match serde_json::from_slice(input) {
         Ok(r) => r,
         Err(e) => {
-            return encode_json(&SetOptionsResp {
+            return SetOptionsResp {
                 ok: false,
                 cache_key: String::new(),
                 error: Some(e.to_string()),
-            })
+            }
         }
     };
     if req.cache_key.trim().is_empty() {
-        return encode_json(&SetOptionsResp {
+        return SetOptionsResp {
             ok: false,
             cache_key: String::new(),
             error: Some("cache_key is required".to_string()),
-        });
+        };
     }
     let _ = metainfo::ParseOptions::cached_by_external_key_from_input(
         req.cache_key.clone(),
         req.options.into(),
     );
-    encode_json(&SetOptionsResp {
+    SetOptionsResp {
         ok: true,
         cache_key: req.cache_key,
         error: None,
-    })
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn set_options(ptr: u32, len: u32) -> u64 {
+    encode_json(&set_options_inner(read_input(ptr, len)))
 }
 
 #[derive(Deserialize)]
@@ -250,16 +253,14 @@ struct MetaBatchResp {
     error: Option<String>,
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn parse_meta_batch(ptr: u32, len: u32) -> u64 {
-    let input = read_input(ptr, len);
+fn parse_meta_batch_inner(input: &[u8]) -> MetaBatchResp {
     let req: MetaBatchReq = match serde_json::from_slice(input) {
         Ok(r) => r,
         Err(e) => {
-            return encode_json(&MetaBatchResp {
+            return MetaBatchResp {
                 results: Vec::new(),
                 error: Some(e.to_string()),
-            })
+            }
         }
     };
     let opts = resolve_options(req.cache_key.as_deref(), req.options);
@@ -271,10 +272,15 @@ pub unsafe extern "C" fn parse_meta_batch(ptr: u32, len: u32) -> u64 {
                 .into()
         })
         .collect();
-    encode_json(&MetaBatchResp {
+    MetaBatchResp {
         results,
         error: None,
-    })
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn parse_meta_batch(ptr: u32, len: u32) -> u64 {
+    encode_json(&parse_meta_batch_inner(read_input(ptr, len)))
 }
 
 #[no_mangle]
@@ -477,20 +483,18 @@ struct RssResp {
     error: Option<String>,
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn parse_rss_json(ptr: u32, len: u32) -> u64 {
-    let input = read_input(ptr, len);
+fn parse_rss_inner(input: &[u8]) -> RssResp {
     let req: RssReq = match serde_json::from_slice(input) {
         Ok(r) => r,
         Err(e) => {
-            return encode_json(&RssResp {
+            return RssResp {
                 items: vec![],
                 error: Some(e.to_string()),
-            })
+            }
         }
     };
     match rss::parse_rss_items(&req.xml, req.max_items) {
-        Ok(items) => encode_json(&RssResp {
+        Ok(items) => RssResp {
             items: items
                 .into_iter()
                 .map(|i| RssItemOut {
@@ -504,10 +508,50 @@ pub unsafe extern "C" fn parse_rss_json(ptr: u32, len: u32) -> u64 {
                 })
                 .collect(),
             error: None,
-        }),
-        Err(e) => encode_json(&RssResp {
+        },
+        Err(e) => RssResp {
             items: vec![],
             error: Some(e.to_string()),
-        }),
+        },
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn parse_rss_json(ptr: u32, len: u32) -> u64 {
+    encode_json(&parse_rss_inner(read_input(ptr, len)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_meta_batch_and_options_cache_work() {
+        let set_out = set_options_inner(br#"{"cache_key":"test-v1","options":{"custom_words":["DemoWord"]}}"#);
+        assert!(set_out.ok);
+        assert!(set_out.error.is_none());
+
+        let resp = parse_meta_batch_inner(
+            r#"{"cache_key":"test-v1","items":[{"title":"Dune.Part.Two.2024.2160p.WEB-DL.H265-DemoGrp","subtitle":"沙丘2","isfile":false}]}"#.as_bytes(),
+        );
+        assert!(resp.error.is_none());
+        assert_eq!(resp.results.len(), 1);
+        assert_eq!(resp.results[0].year.as_deref(), Some("2024"));
+        assert_eq!(resp.results[0].resource_pix.as_deref(), Some("2160p"));
+    }
+
+    #[test]
+    fn parse_rss_json_extracts_items_and_handles_invalid_json() {
+        let rss_req = serde_json::json!({
+            "xml": r#"<rss><channel><item><title>Demo.Show.S01E01.1080p</title><link>https://example.test/1</link><enclosure url="https://example.test/1.torrent" length="1024"/></item></channel></rss>"#,
+            "max_items": 10
+        })
+        .to_string();
+        let resp = parse_rss_inner(rss_req.as_bytes());
+        assert!(resp.error.is_none());
+        assert_eq!(resp.items.len(), 1);
+
+        let bad = parse_rss_inner(b"{not-json");
+        assert!(bad.error.is_some());
     }
 }

@@ -1,5 +1,4 @@
 import { useAuthStore } from '@/stores/auth'
-import { usePluginSidebarNavStore } from '@/stores/pluginSidebarNav'
 import { useUserStore } from '@/stores/user'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -43,12 +42,10 @@ describe('auth store', () => {
 
   it.each(['logout', 'resetSession'] as const)('%s 清理全部账号会话状态', action => {
     const authStore = useAuthStore()
-    const pluginNavStore = usePluginSidebarNavStore()
     const userStore = useUserStore()
-    const pendingRequest = Promise.resolve()
 
     authStore.login({ token: 'test-token', remember: true })
-    authStore.setOriginalPath('/plugins')
+    authStore.setOriginalPath('/strm')
     userStore.loginUser({
       avatar: '/avatar.png',
       level: 3,
@@ -57,29 +54,12 @@ describe('auth store', () => {
       userID: 42,
       userName: 'previous-user',
     })
-    pluginNavStore.$patch({
-      inflight: pendingRequest,
-      items: [
-        {
-          icon: 'mdi-test-tube',
-          nav_key: 'main',
-          order: 1,
-          plugin_id: 'demo',
-          section: 'system',
-          title: 'Demo',
-        },
-      ],
-      loaded: true,
-    })
 
     authStore[action]()
 
     expect(authStore.token).toBeNull()
     expect(authStore.originalPath).toBeNull()
     expect(authStore.remember).toBe(true)
-    expect(pluginNavStore.items).toEqual([])
-    expect(pluginNavStore.loaded).toBe(false)
-    expect(pluginNavStore.inflight).toBeNull()
     expect(userStore.$state).toEqual({
       avatar: '',
       level: 1,
@@ -119,7 +99,11 @@ describe('auth store', () => {
       origin: location.origin,
     })
     expect(logoutCall).toBeDefined()
-    expect(logoutCall?.[1]).toMatchObject({ method: 'POST', credentials: 'same-origin' })
+    expect(logoutCall?.[1]).toMatchObject({
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { Authorization: 'Bearer after-restart' },
+    })
     expect(authStore.token).toBeNull()
   })
 

@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS subscriptions (
 	backdrop TEXT NOT NULL DEFAULT '',
 	vote REAL NOT NULL DEFAULT 0,
 	description TEXT NOT NULL DEFAULT '',
+	username TEXT NOT NULL DEFAULT '',
 	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -269,6 +270,18 @@ CREATE TABLE IF NOT EXISTS sub_torrents (
 	created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_sub_torrents_sub ON sub_torrents(sub_id, state);
+
+CREATE TABLE IF NOT EXISTS revoked_tokens (
+	jti TEXT PRIMARY KEY,
+	exp INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_revoked_tokens_exp ON revoked_tokens(exp);
+
+CREATE TABLE IF NOT EXISTS schema_migrations (
+	version INTEGER PRIMARY KEY,
+	name TEXT NOT NULL,
+	applied_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
 `
 
 // Store encapsulates SQLite persistence for YoMuse.
@@ -296,17 +309,66 @@ func Open(ctx context.Context, dbPath string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("store: migrate: %w", err)
 	}
-	if err := migrateAdditiveColumns(ctx, db); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("store: column migrate: %w", err)
-	}
 	dir := filepath.Dir(dbPath)
 	secKey, err := loadOrCreateSecretKey(filepath.Join(dir, "secret.key"))
 	if err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("store: secret key: %w", err)
 	}
+	if err := runSchemaMigrations(ctx, db, secKey); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("store: schema migrate: %w", err)
+	}
 	return &Store{db: db, dataDir: dir, secretKey: secKey}, nil
+}
+
+// runSchemaMigrations applies versioned, idempotent schema migrations tracked in schema_migrations.
+func runSchemaMigrations(ctx context.Context, db *sql.DB, secretKey []byte) error {
+	steps := []struct {
+		version int
+		name    string
+		fn      func(context.Context, *sql.DB) error
+	}{
+		{1, "additive_columns_baseline", migrateAdditiveColumns},
+		{2, "auth_revocation_and_subscription_owner", func(ctx context.Context, db *sql.DB) error {
+			has, err := tableHasColumn(ctx, db, "subscriptions", "username")
+			if err != nil {
+				return err
+			}
+			if !has {
+				if _, err := db.ExecContext(ctx, `ALTER TABLE subscriptions ADD COLUMN username TEXT NOT NULL DEFAULT ''`); err != nil {
+					return err
+				}
+			}
+			return nil
+		}},
+		{3, "seal_legacy_sensitive_settings", func(ctx context.Context, db *sql.DB) error {
+			return sealLegacySensitiveSettings(ctx, db, secretKey)
+		}},
+	}
+	for _, step := range steps {
+		var exists int
+		if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations WHERE version = ?`, step.version).Scan(&exists); err != nil {
+			return err
+		}
+		if exists > 0 {
+			continue
+		}
+		if err := step.fn(ctx, db); err != nil {
+			return fmt.Errorf("migration v%d (%s): %w", step.version, step.name, err)
+		}
+		if _, err := db.ExecContext(ctx, `INSERT INTO schema_migrations(version, name) VALUES (?, ?)`, step.version, step.name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// SchemaVersion returns the highest applied migration version recorded in schema_migrations.
+func (s *Store) SchemaVersion(ctx context.Context) (int, error) {
+	var v int
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&v)
+	return v, err
 }
 
 // migrateAdditiveColumns upgrades databases created by earlier revisions (e.g. 7689214)
@@ -327,6 +389,7 @@ func migrateAdditiveColumns(ctx context.Context, db *sql.DB) error {
 		{"subscriptions", "backdrop", `ALTER TABLE subscriptions ADD COLUMN backdrop TEXT NOT NULL DEFAULT ''`},
 		{"subscriptions", "vote", `ALTER TABLE subscriptions ADD COLUMN vote REAL NOT NULL DEFAULT 0`},
 		{"subscriptions", "description", `ALTER TABLE subscriptions ADD COLUMN description TEXT NOT NULL DEFAULT ''`},
+		{"subscriptions", "username", `ALTER TABLE subscriptions ADD COLUMN username TEXT NOT NULL DEFAULT ''`},
 		{"transfer_history", "image", `ALTER TABLE transfer_history ADD COLUMN image TEXT NOT NULL DEFAULT ''`},
 		{"transfer_history", "src_storage", `ALTER TABLE transfer_history ADD COLUMN src_storage TEXT NOT NULL DEFAULT 'local'`},
 		{"transfer_history", "dest_storage", `ALTER TABLE transfer_history ADD COLUMN dest_storage TEXT NOT NULL DEFAULT 'local'`},
@@ -380,11 +443,29 @@ func (s *Store) Close() error {
 }
 
 func (s *Store) SetSetting(ctx context.Context, key, value string) error {
-	_, err := s.db.ExecContext(ctx, `
+	stored, err := s.sealSettingValue(key, value)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `
 		INSERT INTO settings(key, value, updated_at)
 		VALUES (?, ?, CURRENT_TIMESTAMP)
 		ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
-	`, key, value)
+	`, key, stored)
+	return err
+}
+
+// SetSettingTx upserts a setting within an existing SQL transaction while applying at-rest encryption for sensitive keys.
+func (s *Store) SetSettingTx(ctx context.Context, tx *sql.Tx, key, value string) error {
+	stored, err := s.sealSettingValue(key, value)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO settings(key, value, updated_at)
+		VALUES (?, ?, CURRENT_TIMESTAMP)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
+	`, key, stored)
 	return err
 }
 
@@ -397,5 +478,41 @@ func (s *Store) GetSetting(ctx context.Context, key string) (string, bool, error
 	if err != nil {
 		return "", false, err
 	}
-	return val, true, nil
+	plain, err := s.openSettingValue(key, val)
+	if err != nil {
+		return "", false, err
+	}
+	return plain, true, nil
+}
+
+// RevokeToken persists a revoked token identifier until its expiry timestamp and prunes expired rows.
+func (s *Store) RevokeToken(ctx context.Context, jti string, exp, now int64) error {
+	if jti == "" {
+		return nil
+	}
+	if exp <= 0 {
+		exp = now + 86400
+	}
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM revoked_tokens WHERE exp < ?`, now)
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO revoked_tokens(jti, exp) VALUES (?, ?)
+		ON CONFLICT(jti) DO UPDATE SET exp = excluded.exp
+	`, jti, exp)
+	return err
+}
+
+// IsTokenRevoked reports whether jti has been explicitly revoked and has not yet expired.
+func (s *Store) IsTokenRevoked(ctx context.Context, jti string, now int64) (bool, error) {
+	if jti == "" {
+		return false, nil
+	}
+	var exp int64
+	err := s.db.QueryRowContext(ctx, `SELECT exp FROM revoked_tokens WHERE jti = ?`, jti).Scan(&exp)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return exp >= now, nil
 }

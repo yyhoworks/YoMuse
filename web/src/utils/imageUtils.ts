@@ -42,7 +42,6 @@ import traceMoeLogo from '@/assets/images/logos/tracemoe.png'
 import tmdbLogo from '@/assets/images/logos/tmdb.png'
 import fanartLogo from '@/assets/images/logos/fanart.webp'
 import pythonLogo from '@/assets/images/logos/python.png'
-import pluginLogo from '@/assets/images/logos/plugin.png'
 import siteLogo from '@/assets/images/logos/site.webp'
 import bangumiLogo from '@/assets/images/logos/bangumi.png'
 import doubanBlackLogo from '@/assets/images/logos/douban-black.png'
@@ -87,7 +86,6 @@ const logoMap: Record<string, string> = {
   tmdb: tmdbLogo,
   fanart: fanartLogo,
   python: pythonLogo,
-  plugin: pluginLogo,
   site: siteLogo,
   bangumi: bangumiLogo,
   'douban-black': doubanBlackLogo,

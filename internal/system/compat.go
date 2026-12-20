@@ -50,11 +50,32 @@ func (s *Service) registerCompatRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/message/notification", s.handleClearBellNotifications)
 	mux.HandleFunc("GET /api/v1/download/clients", s.handleDownloadClients)
 	mux.HandleFunc("GET /api/v1/mediaserver/clients", s.handleMediaServerClients)
-	mux.HandleFunc("GET /api/v1/mediaserver/account-bindings", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /api/v1/mediaserver/account-bindings", func(w http.ResponseWriter, r *http.Request) {
+		if raw, ok, _ := s.store.GetSetting(r.Context(), "MediaServerAccountBindings"); ok && strings.TrimSpace(raw) != "" {
+			var list any
+			if json.Unmarshal([]byte(raw), &list) == nil && list != nil {
+				httpx.OK(w, list)
+				return
+			}
+		}
 		httpx.OK(w, []any{})
 	})
-	mux.HandleFunc("POST /api/v1/mediaserver/account-bindings", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, map[string]any{})
+	mux.HandleFunc("POST /api/v1/mediaserver/account-bindings", func(w http.ResponseWriter, r *http.Request) {
+		var body any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			httpx.Fail(w, http.StatusBadRequest, "无效的媒体服务器账号绑定数据")
+			return
+		}
+		b, err := json.Marshal(body)
+		if err != nil {
+			httpx.Fail(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if err := s.store.SetSetting(r.Context(), "MediaServerAccountBindings", string(b)); err != nil {
+			httpx.Fail(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		httpx.OK(w, body)
 	})
 	mux.HandleFunc("GET /api/v1/system/usage/statistic", func(w http.ResponseWriter, _ *http.Request) {
 		httpx.OK(w, map[string]any{})

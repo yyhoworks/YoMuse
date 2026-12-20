@@ -281,3 +281,122 @@ func TestRBACTokenBindingLastSuperuserAndConfigIsolation(t *testing.T) {
 		t.Fatalf("old token must not authenticate recreated user with same name, got %d", rec.Code)
 	}
 }
+
+func TestHardenedRBACLogoutRevocationQueryTokenAndRateLimit(t *testing.T) {
+	t.Setenv("YOMUSE_ADMIN_USER", "demo_admin")
+	t.Setenv("YOMUSE_ADMIN_PASSWORD", "admin-pass-123")
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "hardened.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	svc, err := New(ctx, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	regHash, _ := hashPassword("member-pass-1")
+	regUser, err := st.UpsertUser(ctx, store.User{
+		Name:           "demo_member",
+		HashedPassword: regHash,
+		IsActive:       true,
+		IsSuperuser:    false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	memberTok1 := svc.IssueTokenForUser(regUser)
+	memberTok2 := svc.IssueTokenForUser(regUser)
+
+	mux := http.NewServeMux()
+	svc.RegisterRoutes(mux)
+	mux.HandleFunc("PUT /api/v1/media/classification/policy", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.HandleFunc("GET /api/v1/media/classification/policy", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.HandleFunc("POST /api/v1/subscribe/rss-match", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.HandleFunc("GET /api/v1/search/title/stream", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	handler := svc.Middleware(mux)
+
+	// 1. Non-admin blocked from PUT classification policy and POST rss-match, allowed GET classification policy.
+	for _, tc := range []struct {
+		method, path string
+		want         int
+	}{
+		{http.MethodPut, "/api/v1/media/classification/policy", http.StatusForbidden},
+		{http.MethodPost, "/api/v1/subscribe/rss-match", http.StatusForbidden},
+		{http.MethodGet, "/api/v1/media/classification/policy", http.StatusOK},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req.Header.Set("Authorization", "Bearer "+memberTok1)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != tc.want {
+			t.Fatalf("%s %s expected %d, got %d", tc.method, tc.path, tc.want, rec.Code)
+		}
+	}
+
+	// 2. ?token= rejected on normal JSON APIs, allowed on SSE streams.
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/user/current?token="+memberTok1, nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for ?token= on JSON endpoint, got %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/search/title/stream?token="+memberTok1, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for ?token= on SSE stream endpoint, got %d", rec.Code)
+	}
+
+	// 3. Logout revokes only the logged-out bearer token; another active token remains valid.
+	logoutReq := httptest.NewRequest(http.MethodPost, "/api/v1/login/logout", nil)
+	logoutReq.Header.Set("Authorization", "Bearer "+memberTok1)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, logoutReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("logout expected 200, got %d", rec.Code)
+	}
+	checkRevoked := httptest.NewRequest(http.MethodGet, "/api/v1/user/current", nil)
+	checkRevoked.Header.Set("Authorization", "Bearer "+memberTok1)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, checkRevoked)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("revoked token expected 401, got %d", rec.Code)
+	}
+	checkSibling := httptest.NewRequest(http.MethodGet, "/api/v1/user/current", nil)
+	checkSibling.Header.Set("Authorization", "Bearer "+memberTok2)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, checkSibling)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("sibling token expected 200, got %d", rec.Code)
+	}
+
+	// 4. Repeated failed logins trigger 429 Too Many Requests with Retry-After header.
+	for i := 0; i < loginMaxFailures; i++ {
+		form := url.Values{"username": {"demo_admin"}, "password": {"wrong-pass"}}
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/login/access-token", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.RemoteAddr = "192.0.2.10:12345"
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d expected 401, got %d", i+1, rec.Code)
+		}
+	}
+	form := url.Values{"username": {"demo_admin"}, "password": {"admin-pass-123"}}
+	lockedReq := httptest.NewRequest(http.MethodPost, "/api/v1/login/access-token", strings.NewReader(form.Encode()))
+	lockedReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	lockedReq.RemoteAddr = "192.0.2.10:12345"
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, lockedReq)
+	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") == "" {
+		t.Fatalf("expected 429 with Retry-After after max failures, got %d hdr=%q", rec.Code, rec.Header().Get("Retry-After"))
+	}
+}

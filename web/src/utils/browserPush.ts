@@ -76,8 +76,13 @@ export function finishBrowserPushRotation(owner: BrowserPushOwner): boolean {
 }
 
 /** 支持 Web Locks 时串行同源标签页；其余浏览器仍逐步复核共享代次与端点隔离。 */
-export function withBrowserPushLock<T>(action: () => Promise<T>): Promise<T> {
-  return navigator.locks ? navigator.locks.request('moviepilot:webpush', action) : action()
+export async function withBrowserPushLock<T>(action: () => Promise<T>): Promise<T> {
+  if (!navigator.locks) return await action()
+  let result!: T
+  await navigator.locks.request('moviepilot:webpush', async () => {
+    result = await action()
+  })
+  return result
 }
 
 /** 冻结请求账号，避免全局 HTTP 拦截器在异步期间把身份替换成新账号。 */

@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import type { AxiosError } from 'axios'
-import type { Component } from 'vue'
 import { useAuthStore, useUserStore } from '@/stores'
 import { authState, userState } from '@/stores/types'
-import api, { createPluginInstanceApi, pluginApi } from '@/api'
+import api, { pluginApi } from '@/api'
 import router from '@/router'
 import LoginMfaStep from '@/components/auth/LoginMfaStep.vue'
 import BrandLogo from '@/components/brand/BrandLogo.vue'
@@ -12,8 +11,6 @@ import { SUPPORTED_LOCALES, SupportedLocale } from '@/types/i18n'
 import { getCurrentLocale, setI18nLanguage } from '@/plugins/i18n'
 import { getNavMenus } from '@/router/i18n-menu'
 import { buildUserPermissionContext, filterMenusByPermission } from '@/utils/permission'
-import { loadRemoteComponentFromModule, type RemoteModule } from '@/utils/federationLoader'
-import { usePluginStyleLease } from '@/composables/usePluginStyleLease'
 import type { MfaMethod } from '@/types/auth'
 import { useThemeCustomizer } from '@/composables/useThemeCustomizer'
 
@@ -86,18 +83,11 @@ let isManualPassKeyActive = false
 
 interface LoginAuthProvider {
   id: string
-  type: 'system' | 'plugin'
+  type: 'system'
   method?: string
   name: string
   icon?: string
   enabled?: boolean
-  plugin_id?: string
-  component?: string
-  remote?: RemoteModule
-}
-
-interface PluginAuthPayload {
-  ticket?: string
 }
 
 interface ApiErrorPayload {
@@ -148,32 +138,7 @@ function getApiErrorPayload(error: unknown): ApiErrorPayload | undefined {
 
 // 登录认证提供方
 const authProviders = ref<LoginAuthProvider[]>([])
-const selectedAuthProvider = ref<LoginAuthProvider | null>(null)
-
-// 登录插件也使用实例作用域客户端；系统内置登录请求仍使用全局插件客户端。
-const selectedPluginApi = computed(() => {
-  const pluginId = selectedAuthProvider.value?.plugin_id || ''
-  return createPluginInstanceApi(pluginId, selectedAuthProvider.value?.remote?.source_plugin_id)
-})
-const RemoteAuthView = shallowRef<Component | null>(null)
-const pluginAuthDialog = ref(false)
-const pluginAuthLoading = ref(false)
-const pluginAuthError = ref('')
-
-// 登录页插件认证弹窗仅在打开期间持有该插件样式租约，关闭后立即停用其样式表。
-usePluginStyleLease(() =>
-  pluginAuthDialog.value
-    ? [
-        selectedAuthProvider.value?.plugin_id,
-        selectedAuthProvider.value?.remote?.id,
-        selectedAuthProvider.value?.remote?.source_plugin_id,
-      ]
-    : [],
-)
-// Remote generation 只保护组件加载；login generation 统一保护不同认证方式的会话写入。
-let pluginAuthLoadGeneration = 0
 let loginAttemptGeneration = 0
-let pluginLoginAttemptGeneration = 0
 let isPageActive = true
 
 function beginLoginAttempt() {
@@ -198,9 +163,6 @@ function beginPasswordLoginRequest() {
 
 const systemPasskeyProvider = computed(() =>
   authProviders.value.find(provider => provider.type === 'system' && provider.method === 'passkey'),
-)
-const pluginAuthProviders = computed(() =>
-  authProviders.value.filter(provider => provider.type === 'plugin' && provider.remote && provider.enabled !== false),
 )
 const showPasskeyLogin = computed(() => !!systemPasskeyProvider.value?.enabled)
 
@@ -271,91 +233,6 @@ async function loadAuthProviders() {
     console.error('加载认证提供方失败:', error)
     authProviders.value = []
   }
-}
-
-// 打开插件认证联邦页面。
-async function openPluginAuth(provider: LoginAuthProvider) {
-  if (!provider.remote) return
-  abortPasswordLoginRequest()
-  conditionalAbortController?.abort()
-  conditionalAbortController = null
-  manualAbortController?.abort()
-  manualAbortController = null
-  isManualPassKeyActive = false
-  passkeyLoading.value = false
-  pluginLoginAttemptGeneration = beginLoginAttempt()
-  loading.value = false
-  const loadGeneration = ++pluginAuthLoadGeneration
-  selectedAuthProvider.value = provider
-  RemoteAuthView.value = null
-  pluginAuthError.value = ''
-  pluginAuthLoading.value = true
-  pluginAuthDialog.value = true
-  try {
-    const remoteAuthView = (await loadRemoteComponentFromModule(
-      provider.remote,
-      provider.component || 'AuthPage',
-    )) as Component
-    if (loadGeneration !== pluginAuthLoadGeneration) return
-    RemoteAuthView.value = remoteAuthView
-  } catch (error: unknown) {
-    if (loadGeneration !== pluginAuthLoadGeneration) return
-    console.error('加载插件认证页面失败:', error)
-    pluginAuthError.value = getErrorMessage(error) || t('login.authFailure')
-  } finally {
-    if (loadGeneration === pluginAuthLoadGeneration) pluginAuthLoading.value = false
-  }
-}
-
-// 关闭插件认证弹窗。
-function closePluginAuth() {
-  beginLoginAttempt()
-  pluginAuthLoadGeneration += 1
-  pluginAuthDialog.value = false
-  pluginAuthLoading.value = false
-  selectedAuthProvider.value = null
-  RemoteAuthView.value = null
-  pluginAuthError.value = ''
-}
-
-// 兑换插件认证票据并完成系统登录。
-async function exchangePluginAuthTicket(ticket: string) {
-  const loginGeneration = pluginLoginAttemptGeneration
-  pluginAuthLoading.value = true
-  try {
-    const response = await pluginApi.post<PassKeyFinishResponse, PassKeyFinishResponse>(
-      'auth/exchange',
-      { ticket },
-      { feedback: 'silent' },
-    )
-    if (!isCurrentLoginAttempt(loginGeneration)) return
-    closePluginAuth()
-    await handleLoginSuccess(response)
-  } catch (error: unknown) {
-    if (!isCurrentLoginAttempt(loginGeneration)) return
-    console.error('插件认证票据兑换失败:', error)
-    const payload = getApiErrorPayload(error)
-    const message = payload?.message || payload?.detail
-    pluginAuthError.value =
-      (typeof message === 'string' ? message : undefined) || getErrorMessage(error) || t('login.authFailure')
-  } finally {
-    if (isCurrentLoginAttempt(loginGeneration)) pluginAuthLoading.value = false
-  }
-}
-
-// 处理插件认证成功事件。
-async function handlePluginAuthenticated(payload: PluginAuthPayload) {
-  if (!payload?.ticket) {
-    pluginAuthError.value = t('login.authFailure')
-    return
-  }
-  if (pluginAuthLoading.value) return
-  await exchangePluginAuthTicket(payload.ticket)
-}
-
-// 处理插件认证失败事件。
-function handlePluginAuthError(error: unknown) {
-  pluginAuthError.value = getErrorMessage(error) || String(error || '') || t('login.authFailure')
 }
 
 // PassKey 认证核心函数 - 处理 WebAuthn 认证流程
@@ -950,7 +827,7 @@ onUnmounted(() => {
                 </VBtn>
 
                 <!-- or divider -->
-                <div v-if="showPasskeyLogin || pluginAuthProviders.length > 0" class="or-divider my-5">
+                <div v-if="showPasskeyLogin" class="or-divider my-5">
                   <span class="or-divider-text">{{ t('login.orDivider') }}</span>
                 </div>
 
@@ -967,20 +844,6 @@ onUnmounted(() => {
                 >
                   {{ t('login.loginWithPasskey') }}
                 </VBtn>
-                <VBtn
-                  v-for="provider in pluginAuthProviders"
-                  :key="provider.id"
-                  block
-                  variant="outlined"
-                  color="primary"
-                  class="mt-3 plugin-auth-btn"
-                  :prepend-icon="provider.icon || 'mdi-login-variant'"
-                  :loading="pluginAuthLoading && selectedAuthProvider?.id === provider.id"
-                  rounded="lg"
-                  @click="openPluginAuth(provider)"
-                >
-                  {{ provider.name }}
-                </VBtn>
                 <VAlert v-if="errorMessage" type="error" variant="tonal" class="mt-4 login-alert">
                   {{ errorMessage }}
                 </VAlert>
@@ -996,33 +859,6 @@ onUnmounted(() => {
         </div>
       </VCard>
     </div>
-    <VDialog v-model="pluginAuthDialog" max-width="520" persistent>
-      <VCard class="plugin-auth-card">
-        <VCardItem>
-          <VCardTitle>{{ selectedAuthProvider?.name }}</VCardTitle>
-          <template #append>
-            <VBtn icon="mdi-close" variant="text" @click="closePluginAuth" />
-          </template>
-        </VCardItem>
-        <VCardText>
-          <VSkeletonLoader v-if="pluginAuthLoading && !RemoteAuthView" type="article" />
-          <VAlert v-else-if="pluginAuthError" type="error" variant="tonal">
-            {{ pluginAuthError }}
-          </VAlert>
-          <component
-            v-else-if="RemoteAuthView && selectedAuthProvider"
-            :is="RemoteAuthView"
-            :api="selectedPluginApi"
-            :provider="selectedAuthProvider"
-            :plugin-id="selectedAuthProvider.plugin_id"
-            :source-plugin-id="selectedAuthProvider.remote?.source_plugin_id"
-            @authenticated="handlePluginAuthenticated"
-            @error="handlePluginAuthError"
-            @close="closePluginAuth"
-          />
-        </VCardText>
-      </VCard>
-    </VDialog>
   </div>
 </template>
 

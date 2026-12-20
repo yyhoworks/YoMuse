@@ -6,7 +6,7 @@ import { NativeStandaloneMenuAdapter } from '@/native/standaloneInteraction'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useTheme } from 'vuetify'
-import { useAuthStore, useUserStore, usePluginSidebarNavStore } from '@/stores'
+import { useAuthStore, useUserStore } from '@/stores'
 import { getNavMenus } from '@/router/i18n-menu'
 import {
   buildUserPermissionContext,
@@ -18,7 +18,6 @@ import { useNativeStartupCatalogs } from '@/composables/useNativeStartupCatalogs
 import { dynamicButtonRegistry } from '@/composables/dynamicButtonRegistry'
 import { buildFooterMenus } from '@/utils/footerNavigation'
 import { groupAppMenus } from '@/utils/appNavigation'
-import { filterPluginSidebarNavEntries } from '@/utils/pluginSidebarNav'
 import { nativeGlobalActions, nativeHeaderRegistration, nativeRequestedPanel } from '@/native/registry'
 import { dispatchNativePanel, projectNativePanel } from '@/native/panel'
 import { readNativePresentation } from '@/native/presentation'
@@ -44,7 +43,6 @@ const { t, te } = useI18n()
 const theme = useTheme()
 const auth = useAuthStore()
 const user = useUserStore()
-const pluginMenus = usePluginSidebarNavStore()
 const routerReady = ref(false)
 const overlayOpen = ref(false)
 const fullscreenOverlay = ref(false)
@@ -301,7 +299,7 @@ const model = computed(() => {
     ? Object.entries(
         groupAppMenus(
           menus.value,
-          filterPluginSidebarNavEntries(pluginMenus.items, t, permissions.value).map(entry => entry.navMenu),
+          [],
           t('appcenter.others'),
         ),
       ).map(([title, items], section) => ({

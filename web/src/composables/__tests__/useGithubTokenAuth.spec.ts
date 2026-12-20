@@ -3,12 +3,11 @@ import { mount } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ post: vi.fn(), changed: vi.fn() }))
+const mocks = vi.hoisted(() => ({ post: vi.fn() }))
 vi.mock('@/api', () => ({
   default: { post: mocks.post },
   getApiBusinessErrorMessage: () => '',
 }))
-vi.mock('@/composables/useCommunityContribution', () => ({ notifyCommunityAuthChanged: mocks.changed }))
 
 function mountAuth() {
   let auth!: ReturnType<typeof useGithubTokenAuth>
@@ -34,7 +33,6 @@ const session = (id: string) => ({
 describe('GitHub 授权取消与生命周期', () => {
   beforeEach(() => {
     mocks.post.mockReset()
-    mocks.changed.mockReset()
   })
 
   it.each(['cancel', 'unmount'])('准备请求在 %s 后返回时不恢复会话或打开授权页', async action => {
@@ -82,7 +80,6 @@ describe('GitHub 授权取消与生命周期', () => {
     await pending
     expect(auth.session.value?.session_id).toBe('new')
     expect(auth.status.value).toBeNull()
-    expect(mocks.changed).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
@@ -117,7 +114,6 @@ describe('GitHub 授权取消与生命周期', () => {
     expect(mocks.post).toHaveBeenCalledTimes(3)
     expect(auth.session.value).toBeNull()
     expect(auth.status.value?.configured).toBe(true)
-    expect(mocks.changed).toHaveBeenCalledOnce()
     wrapper.unmount()
   })
 })
