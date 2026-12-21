@@ -120,4 +120,35 @@ describe('useToolboxState', () => {
     expect(mocks.post).toHaveBeenLastCalledWith('download/butler/refresh-site-cache', {})
     expect(mocks.toast.success).toHaveBeenCalledWith(expect.stringContaining('站方 H&R 缓存'))
   })
+
+  it('updates tool enable/visible preferences and applies scene presets', async () => {
+    const tb = useToolboxState()
+    mocks.post.mockResolvedValueOnce({
+      preset: 'custom',
+      strm_enabled: true,
+      tools: tb.registryTools.value.map(t => (t.id === 'site_signin' ? { ...t, enabled: false, visible: false } : t)),
+    })
+
+    await tb.handleUpdateToolPref({ id: 'site_signin', enabled: false, visible: false })
+    expect(mocks.post).toHaveBeenCalledWith(
+      'toolbox/preferences',
+      { id: 'site_signin', enabled: false, visible: false },
+      { feedback: 'silent' },
+    )
+    expect(tb.isToolEnabled('site_signin')).toBe(false)
+    expect(tb.isToolVisible('site_signin')).toBe(false)
+    expect(tb.visibleToolCount.value).toBe(5)
+    expect(tb.disabledToolCount.value).toBe(1)
+
+    mocks.post.mockResolvedValueOnce({
+      preset: 'local',
+      strm_enabled: false,
+      tools: tb.registryTools.value.map(t => ({ ...t, enabled: true, visible: true })),
+    })
+    await tb.handleApplyPreset('local')
+    expect(mocks.post).toHaveBeenCalledWith('toolbox/preset', { preset: 'local' }, { feedback: 'silent' })
+    expect(tb.activePreset.value).toBe('local')
+    expect(tb.strmEnabled.value).toBe(false)
+    expect(tb.visibleToolCount.value).toBe(6)
+  })
 })

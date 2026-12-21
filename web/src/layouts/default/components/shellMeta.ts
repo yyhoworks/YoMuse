@@ -25,10 +25,19 @@ const PAGE_META_MAP: Array<{ prefix: string } & PageHeaderMeta> = [
   { prefix: '/setting', title: '系统设定', subtitle: '媒体目录、过滤优先级、Emby 与通知策略' },
 ]
 
-export function resolvePageHeaderMeta(path: string, routeTitle?: unknown): PageHeaderMeta {
+export function resolvePageHeaderMeta(
+  path: string,
+  routeTitle?: unknown,
+  options?: { enableStrm?: boolean },
+): PageHeaderMeta {
   const normalized = path || '/dashboard'
   const match = PAGE_META_MAP.find(item => normalized === item.prefix || normalized.startsWith(`${item.prefix}/`))
-  if (match) return { title: match.title, subtitle: match.subtitle }
+  if (match) {
+    if (match.prefix === '/dashboard' && options?.enableStrm === false) {
+      return { title: match.title, subtitle: '订阅追更、下载整理与媒体库实时状态' }
+    }
+    return { title: match.title, subtitle: match.subtitle }
+  }
   return {
     title: String(routeTitle || 'YOMUSE'),
     subtitle: '私人云端影音编排控制台',

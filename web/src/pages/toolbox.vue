@@ -2,7 +2,9 @@
 import { useRouter } from 'vue-router'
 import ToolboxButlerDialog from '@/views/toolbox/ToolboxButlerDialog.vue'
 import ToolboxDialogs from '@/views/toolbox/ToolboxDialogs.vue'
+import ToolboxManagerDialog from '@/views/toolbox/ToolboxManagerDialog.vue'
 import ToolboxResultDialog from '@/views/toolbox/ToolboxResultDialog.vue'
+import ToolboxToolCard from '@/views/toolbox/ToolboxToolCard.vue'
 import { useToolboxState } from '@/views/toolbox/useToolboxState'
 
 const router = useRouter()
@@ -10,9 +12,20 @@ const {
   loading,
   busy,
   runningToolId,
+  savingToolId,
   activeDialog,
+  managerDialogOpen,
   activeResultToolId,
   activeResultRecord,
+  activePreset,
+  registryTools,
+  visibleToolCount,
+  disabledToolCount,
+  strmEnabled,
+  isToolEnabled,
+  isToolVisible,
+  handleUpdateToolPref,
+  handleApplyPreset,
   cleanPolicy,
   cleanReport,
   butlerStatus,
@@ -52,106 +65,157 @@ onMounted(() => {
   <div class="ym-toolbox-page">
     <div class="ym-toolbox-strip">
       <div class="ym-toolbox-summary">
-        <span class="ym-toolbox-pill tabular-nums">6 项原生内置工具</span>
-        <span class="ym-toolbox-note">零 Python 插件开销 · 统一 Go 引擎执行与安全熔断</span>
+        <span class="ym-toolbox-pill tabular-nums">
+          显示 {{ visibleToolCount }} / {{ registryTools.length }} 项工具
+        </span>
+        <span v-if="disabledToolCount > 0" class="ym-toolbox-pill ym-toolbox-pill--muted tabular-nums">
+          已停用 {{ disabledToolCount }} 项
+        </span>
+        <span class="ym-toolbox-note">零 Python 插件开销 · 统一 Go 引擎执行、按需启停与卡片管理</span>
       </div>
-      <VBtn size="small" color="default" variant="outlined" prepend-icon="mdi-refresh" :loading="loading" @click="loadAll">
-        刷新状态
-      </VBtn>
+      <div class="ym-toolbox-bar-actions">
+        <VBtn
+          size="small"
+          color="primary"
+          variant="tonal"
+          prepend-icon="mdi-tune-variant"
+          @click="managerDialogOpen = true"
+        >
+          管理工具箱
+        </VBtn>
+        <VBtn size="small" color="default" variant="outlined" prepend-icon="mdi-refresh" :loading="loading" @click="loadAll">
+          刷新状态
+        </VBtn>
+      </div>
     </div>
 
-    <div class="ym-toolbox-grid">
-      <!-- 1. QB Task Butler (synced with QBAutoClean v1.4.3) -->
-      <VCard class="ym-tool-card">
-        <div class="ym-tool-head">
-          <div class="ym-tool-icon ym-tool-icon--sky"><VIcon icon="mdi-broom" size="21" /></div>
-          <div class="ym-tool-titles">
-            <div class="ym-tool-name">QB 任务管家</div>
-            <div class="ym-tool-meta">qBittorrent · H&amp;R 核验与安全清理</div>
-          </div>
-          <VChip size="x-small" :color="cleanPolicy.enabled ? 'success' : 'primary'" variant="tonal">
-            {{ cleanPolicy.enabled ? '每 10 分钟巡检' : '手动 / 演练' }}
-          </VChip>
-        </div>
-        <p class="ym-tool-desc">
-          三路 H&amp;R 精准保护、单种详情页与站方状态页双重核验、非 H&amp;R 自动快清、站点补标与孤儿空标签回收。
-        </p>
-        <div class="ym-tool-foot">
-          <span class="ym-tool-state tabular-nums">
-            保护中 {{ butlerStatus.stats.protected_total }} · 非 H&amp;R {{ cleanPolicy.after_complete_minutes }} 分钟 · 缓冲 +{{ cleanPolicy.hr_buffer_hours }}h
-          </span>
-          <div class="ym-tool-actions">
-            <VBtn size="small" color="primary" variant="tonal" @click="openButlerDialog">
-              打开工作台
-            </VBtn>
-          </div>
-        </div>
-      </VCard>
+    <VCard v-if="visibleToolCount === 0" class="ym-toolbox-empty">
+      <VIcon icon="mdi-toolbox-outline" size="34" color="primary" />
+      <div class="ym-toolbox-empty-title">当前已隐藏全部工具卡片</div>
+      <p class="ym-toolbox-empty-desc">
+        你可以在「管理工具箱」中重新勾选要显示的工具卡片，或一键切换场景预设。
+      </p>
+      <VBtn color="primary" variant="tonal" prepend-icon="mdi-tune-variant" @click="managerDialogOpen = true">
+        打开管理工具箱
+      </VBtn>
+    </VCard>
 
-      <!-- 2. Tracker Editor -->
-      <VCard class="ym-tool-card">
-        <div class="ym-tool-head">
-          <div class="ym-tool-icon ym-tool-icon--amber"><VIcon icon="mdi-swap-horizontal-circle-outline" size="21" /></div>
-          <div class="ym-tool-titles">
-            <div class="ym-tool-name">批量替换 Tracker</div>
-            <div class="ym-tool-meta">种子维护 · 替代 TrackerEditor</div>
-          </div>
-          <VChip size="x-small" color="warning" variant="tonal">按需执行</VChip>
-        </div>
-        <p class="ym-tool-desc">
-          一键批量查找并替换 qBittorrent 队列中匹配种子的 Tracker 域名或 Passkey，站点换域名免逐条手改。
-        </p>
-        <div class="ym-tool-foot">
-          <span class="ym-tool-state">支持全量做种队列匹配</span>
-          <div class="ym-tool-actions">
-            <VBtn size="small" color="primary" variant="tonal" @click="activeDialog = 'tracker_replace'">打开工具</VBtn>
-          </div>
-        </div>
-      </VCard>
+    <div v-else class="ym-toolbox-grid">
+      <ToolboxToolCard
+        v-if="isToolVisible('qb_clean')"
+        icon="mdi-broom"
+        tone="sky"
+        name="QB 任务管家"
+        meta="qBittorrent · H&R 核验与安全清理"
+        description="三路 H&R 精准保护、单种详情页与站方状态页双重核验、非 H&R 自动快清、站点补标与孤儿空标签回收。"
+        :badge-text="cleanPolicy.enabled ? '每 10 分钟巡检' : '手动 / 演练'"
+        :badge-color="cleanPolicy.enabled ? 'success' : 'primary'"
+        :state-text="
+          isToolEnabled('qb_clean')
+            ? `保护中 ${butlerStatus.stats.protected_total} · 非 H&R ${cleanPolicy.after_complete_minutes} 分钟 · 缓冲 +${cleanPolicy.hr_buffer_hours}h`
+            : '已在管理工具箱停用 · 定时巡检暂停'
+        "
+        :enabled="isToolEnabled('qb_clean')"
+        :saving="savingToolId === 'qb_clean'"
+        @enable="handleUpdateToolPref({ id: 'qb_clean', enabled: true })"
+      >
+        <template #actions>
+          <VBtn size="small" color="primary" variant="tonal" @click="openButlerDialog">
+            打开工作台
+          </VBtn>
+        </template>
+      </ToolboxToolCard>
 
-      <!-- 4. Emby Linked Delete -->
-      <VCard class="ym-tool-card">
-        <div class="ym-tool-head">
-          <div class="ym-tool-icon ym-tool-icon--rose"><VIcon icon="mdi-delete-restore" size="21" /></div>
-          <div class="ym-tool-titles">
-            <div class="ym-tool-name">Emby 联动删除</div>
-            <div class="ym-tool-meta">延迟回收站 · 替代 LinkedMediaDel</div>
-          </div>
-          <VChip size="x-small" color="success" variant="tonal">每 1 分钟巡检</VChip>
-        </div>
-        <p class="ym-tool-desc">
-          接收 Emby 删片 Webhook，同步清理本地整理文件或延迟移入云端回收站，倒计时结束前支持一键撤销。
-        </p>
-        <div class="ym-tool-foot">
-          <span class="ym-tool-state tabular-nums">延迟 {{ linkedDeleteConfig.delay_seconds }} 秒</span>
-          <div class="ym-tool-actions">
-            <VBtn size="small" color="default" variant="outlined" @click="router.push('/strm')">看队列</VBtn>
-            <VBtn size="small" color="primary" variant="tonal" @click="activeDialog = 'linked_delete'">配置</VBtn>
-          </div>
-        </div>
-      </VCard>
+      <ToolboxToolCard
+        v-if="isToolVisible('tracker_replace')"
+        icon="mdi-swap-horizontal-circle-outline"
+        tone="amber"
+        name="批量替换 Tracker"
+        meta="种子维护 · 替代 TrackerEditor"
+        description="一键批量查找并替换 qBittorrent 队列中匹配种子的 Tracker 域名或 Passkey，站点换域名免逐条手改。"
+        badge-text="按需执行"
+        badge-color="warning"
+        :state-text="isToolEnabled('tracker_replace') ? '支持全量做种队列匹配' : '已在管理工具箱停用'"
+        :enabled="isToolEnabled('tracker_replace')"
+        :saving="savingToolId === 'tracker_replace'"
+        @enable="handleUpdateToolPref({ id: 'tracker_replace', enabled: true })"
+      >
+        <template #actions>
+          <VBtn
+            v-if="isToolEnabled('tracker_replace')"
+            size="small"
+            color="primary"
+            variant="tonal"
+            @click="activeDialog = 'tracker_replace'"
+          >
+            打开工具
+          </VBtn>
+        </template>
+      </ToolboxToolCard>
 
-      <!-- 5. Subscribe Guard -->
-      <VCard class="ym-tool-card">
-        <div class="ym-tool-head">
-          <div class="ym-tool-icon ym-tool-icon--emerald"><VIcon icon="mdi-shield-check-outline" size="21" /></div>
-          <div class="ym-tool-titles">
-            <div class="ym-tool-name">追剧保护助手</div>
-            <div class="ym-tool-meta">订阅守护 · 替代 SubscribeAssistant</div>
-          </div>
-          <VChip size="x-small" :color="subscribeGuardConfig.enabled ? 'success' : 'default'" variant="tonal">
-            {{ subscribeGuardConfig.enabled ? '每 30 分钟' : '已停用' }}
-          </VChip>
-        </div>
-        <p class="ym-tool-desc">
-          自动执行长期无更新休眠、洗版单集提升全季、卡死种子超时换源以及手动删种后自动补搜。
-        </p>
-        <div class="ym-tool-foot">
-          <span class="ym-tool-state tabular-nums">
-            {{ resultMap.subscribe_guards ? formatJobState('subscribe_guards') : `${subscribeGuardConfig.idle_days} 天休眠 · ${subscribeGuardConfig.stall_hours}h 换源` }}
-          </span>
-          <div class="ym-tool-actions">
-            <VBtn v-if="resultMap.subscribe_guards" size="small" color="default" variant="text" @click="activeResultToolId = 'subscribe_guards'">
+      <ToolboxToolCard
+        v-if="isToolVisible('linked_delete')"
+        icon="mdi-delete-restore"
+        tone="rose"
+        name="Emby 联动删除"
+        :meta="strmEnabled ? '延迟回收站 · 替代 LinkedMediaDel' : '纯本地模式 · 替代 LinkedMediaDel'"
+        :description="
+          strmEnabled
+            ? '接收 Emby 删片 Webhook，同步清理本地整理文件或延迟移入云端回收站，倒计时结束前支持一键撤销。'
+            : '接收 Emby 删片 Webhook，延迟清理本地已整理媒体文件与字幕，倒计时结束前支持防误删（STRM 模块已关闭）。'
+        "
+        badge-text="每 1 分钟巡检"
+        badge-color="success"
+        :state-text="isToolEnabled('linked_delete') ? `延迟 ${linkedDeleteConfig.delay_seconds} 秒` : 'Webhook 与队列巡检已暂停'"
+        :enabled="isToolEnabled('linked_delete')"
+        :saving="savingToolId === 'linked_delete'"
+        @enable="handleUpdateToolPref({ id: 'linked_delete', enabled: true })"
+      >
+        <template #actions>
+          <VBtn
+            v-if="isToolEnabled('linked_delete') && strmEnabled"
+            size="small"
+            color="default"
+            variant="outlined"
+            @click="router.push('/strm')"
+          >
+            看队列
+          </VBtn>
+          <VBtn size="small" color="primary" variant="tonal" @click="activeDialog = 'linked_delete'">
+            配置
+          </VBtn>
+        </template>
+      </ToolboxToolCard>
+
+      <ToolboxToolCard
+        v-if="isToolVisible('subscribe_guard')"
+        icon="mdi-shield-check-outline"
+        tone="emerald"
+        name="追剧保护助手"
+        meta="订阅守护 · 替代 SubscribeAssistant"
+        description="自动执行长期无更新休眠、洗版单集提升全季、卡死种子超时换源以及手动删种后自动补搜。"
+        :badge-text="subscribeGuardConfig.enabled ? '每 30 分钟' : '已停用'"
+        :badge-color="subscribeGuardConfig.enabled ? 'success' : 'default'"
+        :state-text="
+          !isToolEnabled('subscribe_guard')
+            ? '已在管理工具箱停用 · 定时巡检暂停'
+            : resultMap.subscribe_guards
+              ? formatJobState('subscribe_guards')
+              : `${subscribeGuardConfig.idle_days} 天休眠 · ${subscribeGuardConfig.stall_hours}h 换源`
+        "
+        :enabled="isToolEnabled('subscribe_guard')"
+        :saving="savingToolId === 'subscribe_guard'"
+        @enable="handleUpdateToolPref({ id: 'subscribe_guard', enabled: true })"
+      >
+        <template #actions>
+          <template v-if="isToolEnabled('subscribe_guard')">
+            <VBtn
+              v-if="resultMap.subscribe_guards"
+              size="small"
+              color="default"
+              variant="text"
+              @click="activeResultToolId = 'subscribe_guards'"
+            >
               看结果
             </VBtn>
             <VBtn
@@ -164,28 +228,36 @@ onMounted(() => {
             >
               立即巡检
             </VBtn>
-            <VBtn size="small" color="primary" variant="tonal" @click="activeDialog = 'subscribe_guard'">配置</VBtn>
-          </div>
-        </div>
-      </VCard>
+          </template>
+          <VBtn size="small" color="primary" variant="tonal" @click="activeDialog = 'subscribe_guard'">
+            配置
+          </VBtn>
+        </template>
+      </ToolboxToolCard>
 
-      <!-- 6. Auto Sign-In -->
-      <VCard class="ym-tool-card">
-        <div class="ym-tool-head">
-          <div class="ym-tool-icon ym-tool-icon--sky"><VIcon icon="mdi-calendar-check-outline" size="21" /></div>
-          <div class="ym-tool-titles">
-            <div class="ym-tool-name">站点自动签到</div>
-            <div class="ym-tool-meta">NexusPHP · 替代 AutoSignIn</div>
-          </div>
-          <VChip size="x-small" color="success" variant="tonal">每 12 小时</VChip>
-        </div>
-        <p class="ym-tool-desc">
-          纯轻量 HTTP 自动为已启用的标准 NexusPHP 站点执行每日签到，自动识别无签到页站点并支持一键忽略。
-        </p>
-        <div class="ym-tool-foot">
-          <span class="ym-tool-state tabular-nums">{{ formatJobState('site_signin') }}</span>
-          <div class="ym-tool-actions">
-            <VBtn v-if="resultMap.site_signin" size="small" color="default" variant="outlined" @click="activeResultToolId = 'site_signin'">
+      <ToolboxToolCard
+        v-if="isToolVisible('site_signin')"
+        icon="mdi-calendar-check-outline"
+        tone="sky"
+        name="站点自动签到"
+        meta="NexusPHP · 替代 AutoSignIn"
+        description="纯轻量 HTTP 自动为已启用的标准 NexusPHP 站点执行每日签到，自动识别无签到页站点并支持一键忽略。"
+        badge-text="每 12 小时"
+        badge-color="success"
+        :state-text="isToolEnabled('site_signin') ? formatJobState('site_signin') : '已在管理工具箱停用 · 自动签到暂停'"
+        :enabled="isToolEnabled('site_signin')"
+        :saving="savingToolId === 'site_signin'"
+        @enable="handleUpdateToolPref({ id: 'site_signin', enabled: true })"
+      >
+        <template #actions>
+          <template v-if="isToolEnabled('site_signin')">
+            <VBtn
+              v-if="resultMap.site_signin"
+              size="small"
+              color="default"
+              variant="outlined"
+              @click="activeResultToolId = 'site_signin'"
+            >
               看结果
             </VBtn>
             <VBtn
@@ -198,41 +270,57 @@ onMounted(() => {
             >
               立即签到
             </VBtn>
-          </div>
-        </div>
-      </VCard>
+          </template>
+        </template>
+      </ToolboxToolCard>
 
-      <!-- 7. Remote Identifiers Sync -->
-      <VCard class="ym-tool-card">
-        <div class="ym-tool-head">
-          <div class="ym-tool-icon ym-tool-icon--slate"><VIcon icon="mdi-cloud-sync-outline" size="21" /></div>
-          <div class="ym-tool-titles">
-            <div class="ym-tool-name">远程识别词同步</div>
-            <div class="ym-tool-meta">WASM 识别核 · 替代 RemoteIdentifiers</div>
-          </div>
-          <VChip size="x-small" color="success" variant="tonal">每 24 小时</VChip>
-        </div>
-        <p class="ym-tool-desc">
-          定时同步远端共享自定义识别词并实时热加载到内置 Rust WASM 识别引擎，提升冷门番剧命中率。
-        </p>
-        <div class="ym-tool-foot">
-          <span class="ym-tool-state tabular-nums">{{ formatJobState('remote_identifiers') }}</span>
-          <div class="ym-tool-actions">
-            <VBtn size="small" color="default" variant="outlined" @click="router.push('/setting?tab=rule')">看规则</VBtn>
-            <VBtn
-              size="small"
-              color="primary"
-              variant="tonal"
-              :loading="runningToolId === 'remote_identifiers'"
-              :disabled="busy || (runningToolId !== null && runningToolId !== 'remote_identifiers')"
-              @click="triggerJob('remote_identifiers', '远程识别词同步')"
-            >
-              立即同步
-            </VBtn>
-          </div>
-        </div>
-      </VCard>
+      <ToolboxToolCard
+        v-if="isToolVisible('remote_identifiers')"
+        icon="mdi-cloud-sync-outline"
+        tone="slate"
+        name="远程识别词同步"
+        meta="WASM 识别核 · 替代 RemoteIdentifiers"
+        description="定时同步远端共享自定义识别词并实时热加载到内置 Rust WASM 识别引擎，提升冷门番剧命中率。"
+        badge-text="每 24 小时"
+        badge-color="success"
+        :state-text="
+          isToolEnabled('remote_identifiers')
+            ? formatJobState('remote_identifiers')
+            : '已在管理工具箱停用 · 定时同步暂停'
+        "
+        :enabled="isToolEnabled('remote_identifiers')"
+        :saving="savingToolId === 'remote_identifiers'"
+        @enable="handleUpdateToolPref({ id: 'remote_identifiers', enabled: true })"
+      >
+        <template #actions>
+          <VBtn size="small" color="default" variant="outlined" @click="router.push('/setting?tab=rule')">
+            看规则
+          </VBtn>
+          <VBtn
+            v-if="isToolEnabled('remote_identifiers')"
+            size="small"
+            color="primary"
+            variant="tonal"
+            :loading="runningToolId === 'remote_identifiers'"
+            :disabled="busy || (runningToolId !== null && runningToolId !== 'remote_identifiers')"
+            @click="triggerJob('remote_identifiers', '远程识别词同步')"
+          >
+            立即同步
+          </VBtn>
+        </template>
+      </ToolboxToolCard>
     </div>
+
+    <ToolboxManagerDialog
+      v-model="managerDialogOpen"
+      :busy="busy"
+      :saving-tool-id="savingToolId"
+      :preset="activePreset"
+      :strm-enabled="strmEnabled"
+      :tools="registryTools"
+      @apply-preset="handleApplyPreset"
+      @update-tool="handleUpdateToolPref"
+    />
 
     <ToolboxButlerDialog
       :model-value="activeDialog === 'qb_clean'"
@@ -301,6 +389,40 @@ onMounted(() => {
   color: var(--ym-ink);
   font-size: 0.78125rem;
   font-weight: 600;
+
+  &--muted {
+    background: var(--ym-surface-2);
+    color: var(--ym-ink-muted);
+  }
+}
+
+.ym-toolbox-bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ym-toolbox-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 44px 24px;
+  border: 1px dashed var(--ym-border-strong);
+  text-align: center;
+}
+
+.ym-toolbox-empty-title {
+  color: var(--ym-ink);
+  font-size: 1rem;
+  font-weight: 680;
+}
+
+.ym-toolbox-empty-desc {
+  margin: 0 0 6px;
+  color: var(--ym-ink-muted);
+  font-size: 0.84375rem;
 }
 
 .ym-toolbox-note {
@@ -312,122 +434,6 @@ onMounted(() => {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 18px;
-}
-
-.ym-tool-card {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 20px 22px;
-  transition: border-color 160ms var(--ym-ease, ease);
-
-  &:hover {
-    border-color: var(--ym-border-strong);
-  }
-}
-
-.ym-tool-head {
-  display: flex;
-  align-items: center;
-  gap: 13px;
-}
-
-.ym-tool-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  inline-size: 42px;
-  block-size: 42px;
-  border-radius: 12px;
-  flex-shrink: 0;
-
-  &--sky {
-    border: 1px solid var(--mp-primary-border);
-    background: var(--ym-primary-soft);
-    color: var(--ym-primary);
-  }
-
-  &--emerald {
-    border: 1px solid var(--mp-success-border);
-    background: var(--ym-success-soft);
-    color: var(--ym-success);
-  }
-
-  &--amber {
-    border: 1px solid var(--mp-warning-border);
-    background: var(--ym-warning-soft);
-    color: var(--ym-warning);
-  }
-
-  &--rose {
-    border: 1px solid var(--mp-destructive-border);
-    background: var(--ym-danger-soft);
-    color: var(--mp-destructive-fg);
-  }
-
-  &--slate {
-    border: 1px solid var(--ym-border-strong);
-    background: var(--ym-surface-2);
-    color: var(--ym-ink-secondary);
-  }
-}
-
-.ym-tool-titles {
-  flex: 1;
-  min-inline-size: 0;
-}
-
-.ym-tool-name {
-  color: var(--ym-ink);
-  font-size: 0.96875rem;
-  font-weight: 680;
-  letter-spacing: -0.01em;
-  line-height: 1.3;
-}
-
-.ym-tool-meta {
-  margin-top: 3px;
-  color: var(--ym-ink-muted);
-  font-size: 0.75rem;
-  line-height: 1.3;
-}
-
-.ym-tool-desc {
-  margin: 0;
-  color: var(--ym-ink-secondary);
-  font-size: 0.84375rem;
-  line-height: 1.62;
-}
-
-.ym-tool-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: auto;
-  padding-top: 14px;
-  border-top: 1px solid var(--ym-border);
-}
-
-.ym-tool-state {
-  color: var(--ym-ink-muted);
-  font-size: 0.78125rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ym-tool-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-
-  :deep(.v-btn) {
-    min-block-size: 32px;
-    padding-inline: 12px;
-    font-size: 0.8125rem;
-  }
 }
 
 @media (max-width: 1280px) {

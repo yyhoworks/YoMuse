@@ -1,4 +1,6 @@
+import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useGlobalSettingsStore } from '@/stores/global'
 import { rowGridStyle, useDashboardLayout } from '../useDashboardLayout'
 
 const mocks = vi.hoisted(() => ({
@@ -72,6 +74,25 @@ describe('useDashboardLayout', () => {
     expect(layout.visibleRows.value[0].meta.id).toBe(second)
     expect(layout.visibleRows.value[1].meta.id).toBe(first)
 
+    layout.disposeTimers()
+  })
+
+  it('hides cloudStrm and cloudKpi row when ENABLE_STRM is false', () => {
+    setActivePinia(createPinia())
+    const globalStore = useGlobalSettingsStore()
+    globalStore.setData({ ENABLE_STRM: false })
+
+    const layout = useDashboardLayout()
+    expect(layout.strmEnabled.value).toBe(false)
+
+    const assetsRow = layout.visibleRows.value.find(r => r.meta.id === 'assets')
+    expect(assetsRow?.cards).toEqual(['storage', 'mediaStatistic'])
+    expect(layout.visibleRows.value.some(r => r.meta.id === 'cloudKpi')).toBe(false)
+    expect(layout.widgetGroups.value.some(g => g.group === '网盘与 302 KPI')).toBe(false)
+    expect(layout.widgetGroups.value.flatMap(g => g.items).some(i => i.id === 'cloudStrm')).toBe(false)
+
+    globalStore.setData({ ENABLE_STRM: true })
+    expect(layout.visibleRows.value.some(r => r.meta.id === 'cloudKpi')).toBe(true)
     layout.disposeTimers()
   })
 })

@@ -4,18 +4,24 @@ import type { ShellTelemetry } from '@/composables/useShellTelemetry'
 const props = defineProps<{
   telemetry: ShellTelemetry
   collapsed?: boolean
+  strmEnabled?: boolean
 }>()
+
+const targetRoute = computed(() => (props.strmEnabled === false ? '/toolbox' : '/strm'))
 
 const tooltipText = computed(() => {
   const status = props.telemetry.online ? '运行正常' : '连接异常'
-  const ch = props.telemetry.channelsReady > 0 ? ` · ${props.telemetry.channelsReady} 个网盘通道在线` : ''
+  const ch =
+    props.strmEnabled !== false && props.telemetry.channelsReady > 0
+      ? ` · ${props.telemetry.channelsReady} 个网盘通道在线`
+      : ''
   return `${status}${ch}`
 })
 </script>
 
 <template>
   <RouterLink
-    to="/strm"
+    :to="targetRoute"
     class="ym-engine-bar"
     :class="{ 'is-collapsed': collapsed }"
     :title="tooltipText"

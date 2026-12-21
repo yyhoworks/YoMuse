@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,6 +31,7 @@ type JobSpec struct {
 type jobState struct {
 	spec    JobSpec
 	running bool
+	cancel  context.CancelFunc
 	nextRun time.Time
 	lastRun time.Time
 	lastErr string
@@ -46,10 +48,12 @@ type Service struct {
 	mu         sync.Mutex
 	cacheKey   string
 	customList []string
-	jobs           map[string]*jobState
-	jobOrder       []string
-	onSettingSaved func(key string)
-	wg             sync.WaitGroup
+	jobs            map[string]*jobState
+	jobOrder        []string
+	onSettingSaved  func(key string)
+	onStrmToggled   func(enabled bool)
+	jobEnabledCheck func(ctx context.Context, jobID string) bool
+	wg              sync.WaitGroup
 }
 
 // SetOnSettingSaved registers a callback invoked after a system setting key is persisted.
@@ -57,6 +61,59 @@ func (s *Service) SetOnSettingSaved(fn func(key string)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.onSettingSaved = fn
+}
+
+// SetOnStrmToggled registers a callback invoked whenever ENABLE_STRM is persisted.
+func (s *Service) SetOnStrmToggled(fn func(enabled bool)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onStrmToggled = fn
+}
+
+func (s *Service) notifyStrmToggled(enabled bool) {
+	s.mu.Lock()
+	fn := s.onStrmToggled
+	s.mu.Unlock()
+	if fn != nil {
+		fn(enabled)
+	}
+}
+
+// SetJobEnabledCheck registers a predicate determining whether a scheduled job is currently enabled.
+func (s *Service) SetJobEnabledCheck(fn func(ctx context.Context, jobID string) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.jobEnabledCheck = fn
+}
+
+// StrmEnabled reports whether the cloud drive & STRM 302 module is enabled.
+// Persisted setting ENABLE_STRM takes precedence over env YOMUSE_ENABLE_STRM; default is true.
+func (s *Service) StrmEnabled(ctx context.Context) bool {
+	if s != nil && s.store != nil {
+		if raw, ok, err := s.store.GetSetting(ctx, "ENABLE_STRM"); err == nil && ok {
+			trimmed := strings.TrimSpace(raw)
+			if trimmed != "" {
+				return !(strings.EqualFold(trimmed, "false") || trimmed == "0")
+			}
+		}
+	}
+	if env := strings.TrimSpace(os.Getenv("YOMUSE_ENABLE_STRM")); env != "" {
+		return !(strings.EqualFold(env, "false") || env == "0")
+	}
+	return true
+}
+
+// SetStrmEnabled persists the ENABLE_STRM module toggle.
+func (s *Service) SetStrmEnabled(ctx context.Context, enabled bool) error {
+	val := "false"
+	if enabled {
+		val = "true"
+	}
+	if err := s.store.SetSetting(ctx, "ENABLE_STRM", val); err != nil {
+		return err
+	}
+	s.notifyStrmToggled(enabled)
+	return nil
 }
 
 func New(ctx context.Context, st *store.Store, pool *mpcore.Pool, version string, logs *LogRing) *Service {
@@ -210,7 +267,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	s.registerCompatRoutes(mux)
 }
 
-func (s *Service) handleGlobal(w http.ResponseWriter, _ *http.Request) {
+func (s *Service) handleGlobal(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{
 		"APP_NAME":         "YOMUSE",
 		"FRONTEND_VERSION": s.version,
@@ -219,7 +276,7 @@ func (s *Service) handleGlobal(w http.ResponseWriter, _ *http.Request) {
 		"SEARCH_SOURCE":    "themoviedb",
 		"AUTH_SITE":        "prowlarr",
 		"USER_AUTH":        true,
-		"ENABLE_STRM":      true,
+		"ENABLE_STRM":      s.StrmEnabled(r.Context()),
 		"MUSIC_ENABLE":     false,
 	})
 }
@@ -230,6 +287,7 @@ func (s *Service) handleGlobalUser(w http.ResponseWriter, r *http.Request) {
 
 var (
 	envBoolKeys = map[string]bool{
+		"ENABLE_STRM":              true,
 		"COOKIECLOUD_ENABLE_LOCAL": true,
 		"DOWNLOAD_SUBTITLE":        true,
 		"SCRAP_FOLLOW_TMDB":        true,
@@ -249,7 +307,7 @@ var (
 	readableEnvKeys = []string{
 		"APP_DOMAIN", "API_TOKEN", "WALLPAPER", "WALLPAPER_ROTATION_INTERVAL", "WALLPAPER_IMAGE_URL", "CUSTOMIZE_WALLPAPER_API_URL",
 		"RECOGNIZE_SOURCE", "SEARCH_SOURCE", "TMDB_API_DOMAIN", "TMDB_IMAGE_DOMAIN", "PROXY_HOST", "GITHUB_PROXY",
-		"STRM_BASE_URL", "QB_HOST", "EMBY_HOST", "PROWLARR_HOST",
+		"STRM_BASE_URL", "ENABLE_STRM", "QB_HOST", "EMBY_HOST", "PROWLARR_HOST",
 		"COOKIECLOUD_HOST", "COOKIECLOUD_KEY", "COOKIECLOUD_PASSWORD", "COOKIECLOUD_AUTH_HEADER",
 		"COOKIECLOUD_INTERVAL", "COOKIECLOUD_ENABLE_LOCAL", "COOKIECLOUD_BLACKLIST",
 		"MOVIE_RENAME_FORMAT", "TV_RENAME_FORMAT", "ANIME_GENREIDS",
@@ -274,7 +332,10 @@ func decodeEnvValue(key, raw string) any {
 }
 
 func (s *Service) handleGetEnv(w http.ResponseWriter, r *http.Request) {
-	data := map[string]any{"APP_VERSION": s.version}
+	data := map[string]any{
+		"APP_VERSION": s.version,
+		"ENABLE_STRM": s.StrmEnabled(r.Context()),
+	}
 	for _, k := range readableEnvKeys {
 		if v, ok, err := s.store.GetSetting(r.Context(), k); err == nil && ok {
 			data[k] = decodeEnvValue(k, v)
@@ -301,7 +362,7 @@ var secretEnvKeys = map[string]bool{
 var allowedEnvKeys = map[string]bool{
 	"APP_DOMAIN": true, "API_TOKEN": true, "WALLPAPER": true, "WALLPAPER_ROTATION_INTERVAL": true, "WALLPAPER_IMAGE_URL": true, "CUSTOMIZE_WALLPAPER_API_URL": true,
 	"RECOGNIZE_SOURCE": true, "SEARCH_SOURCE": true, "TMDB_API_DOMAIN": true, "TMDB_IMAGE_DOMAIN": true, "TMDB_API_KEY": true, "PROXY_HOST": true, "GITHUB_PROXY": true,
-	"STRM_BASE_URL": true, "QB_HOST": true, "QB_USER": true, "QB_PASSWORD": true,
+	"STRM_BASE_URL": true, "ENABLE_STRM": true, "QB_HOST": true, "QB_USER": true, "QB_PASSWORD": true,
 	"EMBY_HOST": true, "EMBY_API_KEY": true, "PROWLARR_HOST": true, "PROWLARR_API_KEY": true,
 	"COOKIECLOUD_HOST": true, "COOKIECLOUD_KEY": true, "COOKIECLOUD_PASSWORD": true, "COOKIECLOUD_AUTH_HEADER": true,
 	"COOKIECLOUD_INTERVAL": true, "COOKIECLOUD_ENABLE_LOCAL": true, "COOKIECLOUD_BLACKLIST": true,
@@ -349,6 +410,10 @@ func (s *Service) handleSetEnv(w http.ResponseWriter, r *http.Request) {
 		if err := s.store.SetSetting(r.Context(), k, strVal); err != nil {
 			httpx.Fail(w, http.StatusInternalServerError, err.Error())
 			return
+		}
+		if k == "ENABLE_STRM" {
+			enabled := !(strings.EqualFold(strings.TrimSpace(strVal), "false") || strings.TrimSpace(strVal) == "0")
+			s.notifyStrmToggled(enabled)
 		}
 		saved++
 	}

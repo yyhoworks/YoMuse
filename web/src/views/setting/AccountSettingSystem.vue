@@ -44,6 +44,7 @@ const systemSettingsDefaults = {
   // 基础设置
   Basic: {
     DB_TYPE: 'sqlite',
+    ENABLE_STRM: true,
     APP_DOMAIN: null,
     API_TOKEN: null,
     WALLPAPER: 'tmdb',
@@ -892,6 +893,30 @@ async function saveSystemSetting(value: Record<string, unknown>) {
   return false
 }
 
+const savingStrmToggle = ref(false)
+
+async function toggleStrmModule(enabled: boolean) {
+  const prev = Boolean(SystemSettings.value.Basic.ENABLE_STRM)
+  SystemSettings.value.Basic.ENABLE_STRM = enabled
+  savingStrmToggle.value = true
+  try {
+    const saved = await saveSystemSetting({ ENABLE_STRM: enabled })
+    if (!saved) {
+      SystemSettings.value.Basic.ENABLE_STRM = prev
+      $toast.error(t('setting.system.saveFailed', { message: t('common.apiRequestFailed') }))
+      return
+    }
+    globalSettingsStore.setData({ ...globalSettingsStore.getData, ENABLE_STRM: enabled })
+    $toast.success(
+      enabled
+        ? '已开启网盘与 STRM 302 模块，侧边栏与仪表盘已同步恢复'
+        : '已关闭网盘与 STRM 302 模块，已切换为纯本地媒体模式',
+    )
+  } finally {
+    savingStrmToggle.value = false
+  }
+}
+
 /** 保存基础设置时先排入反馈，再传播可能触发应用外壳更新的全局状态。 */
 async function saveBasicSettings() {
   savingBasic.value = true
@@ -1612,6 +1637,49 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
               </VBtn>
             </div>
           </VForm>
+        </VCardText>
+      </VCard>
+    </VCol>
+  </VRow>
+
+  <VRow>
+    <VCol cols="12">
+      <VCard>
+        <VCardItem>
+          <VCardTitle>功能模块</VCardTitle>
+          <VCardSubtitle>按实际使用场景开关可选子系统，关闭后立即隐藏对应导航与卡片并停跑后台任务。</VCardSubtitle>
+        </VCardItem>
+        <VCardText>
+          <div class="ym-module-toggle-row">
+            <div class="ym-module-toggle-copy">
+              <div class="ym-module-toggle-head">
+                <span class="ym-module-toggle-title">启用网盘与 STRM 302 模块</span>
+                <VChip
+                  size="x-small"
+                  :color="SystemSettings.Basic.ENABLE_STRM ? 'success' : 'default'"
+                  variant="tonal"
+                >
+                  {{ SystemSettings.Basic.ENABLE_STRM ? '已开启' : '已关闭 · 纯本地模式' }}
+                </VChip>
+              </div>
+              <p class="ym-module-toggle-desc">
+                关闭后将隐藏侧边栏「STRM 管理」、仪表盘网盘空间与 302 KPI 卡片，并暂停云端 STRM 与云端回收站任务；纯本地 PT 下载、媒体整理与本地 Emby 联动删除不受影响。
+              </p>
+              <span class="ym-module-env-badge">
+                Docker 环境变量默认项：YOMUSE_ENABLE_STRM={{ SystemSettings.Basic.ENABLE_STRM ? 'true' : 'false' }}
+              </span>
+            </div>
+            <VSwitch
+              :model-value="Boolean(SystemSettings.Basic.ENABLE_STRM)"
+              color="primary"
+              inset
+              hide-details
+              :loading="savingStrmToggle"
+              :disabled="savingStrmToggle"
+              aria-label="启用网盘与 STRM 302 模块"
+              @update:model-value="toggleStrmModule(Boolean($event))"
+            />
+          </div>
         </VCardText>
       </VCard>
     </VCol>
@@ -2967,8 +3035,59 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
   gap: 0.5rem;
 }
 
+.ym-module-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 14px 16px;
+  border: 1px solid var(--ym-border, var(--mp-border));
+  border-radius: 12px;
+  background: var(--ym-surface-2, transparent);
+}
+
+.ym-module-toggle-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-inline-size: 0;
+}
+
+.ym-module-toggle-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ym-module-toggle-title {
+  color: var(--ym-ink);
+  font-size: 0.9375rem;
+  font-weight: 640;
+}
+
+.ym-module-toggle-desc {
+  margin: 0;
+  color: var(--ym-ink-muted);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+}
+
+.ym-module-env-badge {
+  display: inline-block;
+  align-self: flex-start;
+  padding: 2px 8px;
+  border: 1px solid var(--ym-border, var(--mp-border));
+  border-radius: 6px;
+  background: var(--ym-surface);
+  color: var(--ym-ink-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.725rem;
+}
+
 @media (max-width: 600px) {
-  .agent-mcp-summary__content {
+  .agent-mcp-summary__content,
+  .ym-module-toggle-row {
     align-items: stretch;
     flex-direction: column;
   }

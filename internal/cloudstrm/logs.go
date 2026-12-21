@@ -286,7 +286,10 @@ func (s *Service) handleLogs(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Service) handleClearLogs(w http.ResponseWriter, _ *http.Request) {
+func (s *Service) handleClearLogs(w http.ResponseWriter, r *http.Request) {
+	if !s.requireStrmEnabled(w, r) {
+		return
+	}
 	s.ClearLogs()
 	httpx.OK(w, map[string]any{"cleared": true})
 }

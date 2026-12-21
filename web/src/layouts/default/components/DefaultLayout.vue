@@ -11,8 +11,9 @@ import UserProfile from './UserProfile.vue'
 import HeaderTab from './HeaderTab.vue'
 import OfflinePage from './OfflinePage.vue'
 import SystemUpdatePrompt from '@/components/system/SystemUpdatePrompt.vue'
-import { useUserStore } from '@/stores'
+import { useGlobalSettingsStore, useUserStore } from '@/stores'
 import { getNavMenus } from '@/router/i18n-menu'
+import { isStrmEnabled } from '@/utils/strmFeature'
 import { getMediaSourceCatalog } from '@/utils/mediaId'
 import { getModuleCatalog } from '@/composables/useModuleCatalog'
 import type { NavMenu } from '@/@layouts/types'
@@ -47,11 +48,13 @@ const { isDark, toggleColorScheme } = useThemeCustomizer()
 const themeLayout = ref(readThemeCustomizerSettings().layout)
 
 const userStore = useUserStore()
+const globalSettingsStore = useGlobalSettingsStore()
+const strmEnabled = computed(() => isStrmEnabled(globalSettingsStore.getData))
 const mediaSourceCatalog = getMediaSourceCatalog()
 const moduleCatalog = getModuleCatalog()
 const userPermissions = computed(() => buildUserPermissionContext(userStore.superUser, userStore.permissions))
 const canAdmin = computed(() => hasPermission(userPermissions.value, 'admin'))
-const { telemetry } = useShellTelemetry(true)
+const { telemetry, refreshTelemetry } = useShellTelemetry(true)
 const {
   dynamicHeaderTab,
   visibleDynamicHeaderTabItems,
@@ -64,7 +67,9 @@ const {
   handleHeaderButtonClick,
 } = useShellHeaderTabs(userPermissions)
 
-const currentPageMeta = computed(() => resolvePageHeaderMeta(route.path, route.meta?.title))
+const currentPageMeta = computed(() =>
+  resolvePageHeaderMeta(route.path, route.meta?.title, { enableStrm: strmEnabled.value }),
+)
 const hubSubLinks = computed(() => resolveHubSubLinks(route.path))
 const isDesktopFloatingLayout = computed(() => !display.mdAndDown.value && !appMode.value)
 const showSidebarSearch = computed(() => isDesktopFloatingLayout.value && themeLayout.value !== 'collapsed')
@@ -75,14 +80,17 @@ const isDashboardRoute = computed(() => route.path === '/dashboard' || route.pat
 const dashboardStatusLabel = computed(() => {
   if (!telemetry.value.online) return '连接检查中'
   const parts: string[] = []
-  if (telemetry.value.channelsReady > 0) parts.push(`${telemetry.value.channelsReady} 网盘就绪`)
+  if (strmEnabled.value && telemetry.value.channelsReady > 0) parts.push(`${telemetry.value.channelsReady} 网盘就绪`)
   else parts.push('运行正常')
   if (telemetry.value.activeDownloads > 0) parts.push(`${telemetry.value.activeDownloads} 下载中`)
   return parts.join(' · ')
 })
 
 const appRootPaths = computed(() => {
-  const authorizedMenus = filterMenusByPermission(getNavMenus(t), userPermissions.value)
+  const authorizedMenus = filterMenusByPermission(
+    getNavMenus(t, { enableStrm: strmEnabled.value }),
+    userPermissions.value,
+  )
   const paths = buildFooterMenus(authorizedMenus)
     .map(menu => normalizeAppRoutePath(menu.to))
     .filter(Boolean)
@@ -97,7 +105,9 @@ const { canGoBack: showAppBackButton, goBack } = useAppBackNavigation({
   enabled: computed(() => appMode.value && !nativeChromeActive.value),
 })
 
-const rawMenus = computed(() => filterMenusByPermission(getNavMenus(t), userPermissions.value))
+const rawMenus = computed(() =>
+  filterMenusByPermission(getNavMenus(t, { enableStrm: strmEnabled.value }), userPermissions.value),
+)
 
 const startMenus = computed(() => rawMenus.value.filter(item => item.header === t('menu.start')))
 const discoveryMenus = computed(() => rawMenus.value.filter(item => item.header === t('menu.discovery')))
@@ -167,6 +177,9 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', handleNavbarActionsKeydown)
 })
 
+watch(strmEnabled, () => {
+  void refreshTelemetry(true)
+})
 watch([userPermissions, mediaSourceCatalog, moduleCatalog], () => undefined, { deep: true })
 </script>
 
@@ -314,14 +327,22 @@ watch([userPermissions, mediaSourceCatalog, moduleCatalog], () => undefined, { d
       <VerticalNavLink v-for="item in startMenus" :key="`start-${getMenuIdentity(item)}`" :item="item" />
       <VerticalNavSectionTitle v-if="discoveryMenus.length > 0" :item="{ heading: '影视与订阅' }" />
       <VerticalNavLink v-for="item in discoveryMenus" :key="`discovery-${getMenuIdentity(item)}`" :item="item" />
-      <VerticalNavSectionTitle v-if="organizeMenus.length > 0" :item="{ heading: '整理与网盘' }" />
+      <VerticalNavSectionTitle
+        v-if="organizeMenus.length > 0"
+        :item="{ heading: strmEnabled ? '整理与网盘' : '下载与整理' }"
+      />
       <VerticalNavLink v-for="item in organizeMenus" :key="`organize-${getMenuIdentity(item)}`" :item="item" />
       <VerticalNavSectionTitle v-if="systemMenus.length > 0" :item="{ heading: t('menu.system') }" />
       <VerticalNavLink v-for="item in systemMenus" :key="`system-${getMenuIdentity(item)}`" :item="item" />
     </template>
 
     <template #after-vertical-nav-items>
-      <EngineStatusCard v-if="!appMode" :telemetry="telemetry" :collapsed="themeLayout === 'collapsed'" />
+      <EngineStatusCard
+        v-if="!appMode"
+        :telemetry="telemetry"
+        :collapsed="themeLayout === 'collapsed'"
+        :strm-enabled="strmEnabled"
+      />
     </template>
 
     <template #dynamic-header-tab>

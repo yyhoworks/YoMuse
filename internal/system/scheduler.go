@@ -44,23 +44,55 @@ func (s *Service) StartScheduler(ctx context.Context) {
 	}()
 }
 
+func (s *Service) isJobEnabled(ctx context.Context, id string) bool {
+	s.mu.Lock()
+	fn := s.jobEnabledCheck
+	s.mu.Unlock()
+	if fn == nil {
+		return true
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return fn(ctx, id)
+}
+
 func (s *Service) runDueJobs(now time.Time) {
 	s.mu.Lock()
-	var due []string
+	baseCtx := s.svcCtx
+	var candidates []string
 	for _, id := range s.jobOrder {
 		st := s.jobs[id]
 		if st.spec.Interval > 0 && !st.running && !st.nextRun.IsZero() && !now.Before(st.nextRun) {
-			due = append(due, id)
+			candidates = append(candidates, id)
 		}
 	}
 	s.mu.Unlock()
-	for _, id := range due {
+	for _, id := range candidates {
+		if !s.isJobEnabled(baseCtx, id) {
+			s.mu.Lock()
+			if st, ok := s.jobs[id]; ok && st.spec.Interval > 0 {
+				st.nextRun = now.Add(st.spec.Interval)
+			}
+			s.mu.Unlock()
+			continue
+		}
 		_, _ = s.TriggerJob(id)
 	}
 }
 
 // TriggerJob runs one registered scheduler job under the service-lifetime context with single-flight protection.
 func (s *Service) TriggerJob(id string) (bool, error) {
+	s.mu.Lock()
+	baseCtx := s.svcCtx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	s.mu.Unlock()
+	if !s.isJobEnabled(baseCtx, id) {
+		return false, fmt.Errorf("该工具已在「管理工具箱」中停用，请先重新启用")
+	}
+
 	s.mu.Lock()
 	st, ok := s.jobs[id]
 	if !ok {
@@ -73,21 +105,23 @@ func (s *Service) TriggerJob(id string) (bool, error) {
 	}
 	st.running = true
 	spec := st.spec
-	baseCtx := s.svcCtx
+	baseCtx = s.svcCtx
 	if baseCtx == nil {
 		baseCtx = context.Background()
 	}
+	runCtx, cancel := context.WithTimeout(baseCtx, 15*time.Minute)
+	st.cancel = cancel
 	s.wg.Add(1)
 	s.mu.Unlock()
 
 	go func() {
 		defer s.wg.Done()
-		s.logs.Add("INFO", "scheduler", fmt.Sprintf("开始执行 %s", spec.Name))
-		runCtx, cancel := context.WithTimeout(baseCtx, 15*time.Minute)
 		defer cancel()
+		s.logs.Add("INFO", "scheduler", fmt.Sprintf("开始执行 %s", spec.Name))
 		err := spec.Run(runCtx)
 		s.mu.Lock()
 		st.running = false
+		st.cancel = nil
 		st.lastRun = time.Now()
 		if spec.Interval > 0 {
 			st.nextRun = st.lastRun.Add(spec.Interval)
@@ -106,6 +140,9 @@ func (s *Service) TriggerJob(id string) (bool, error) {
 
 // RunJobSync runs a registered scheduler job synchronously with bounded timeout for interactive feedback.
 func (s *Service) RunJobSync(ctx context.Context, id string) (time.Duration, error) {
+	if !s.isJobEnabled(ctx, id) {
+		return 0, fmt.Errorf("该工具已在「管理工具箱」中停用，请先重新启用")
+	}
 	s.mu.Lock()
 	st, ok := s.jobs[id]
 	if !ok {
@@ -118,17 +155,19 @@ func (s *Service) RunJobSync(ctx context.Context, id string) (time.Duration, err
 	}
 	st.running = true
 	spec := st.spec
+	runCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	st.cancel = cancel
 	s.mu.Unlock()
 
+	defer cancel()
 	start := time.Now()
 	s.logs.Add("INFO", "scheduler", fmt.Sprintf("手动触发 %s", spec.Name))
-	runCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
-	defer cancel()
 	err := spec.Run(runCtx)
 	elapsed := time.Since(start)
 
 	s.mu.Lock()
 	st.running = false
+	st.cancel = nil
 	st.lastRun = time.Now()
 	if spec.Interval > 0 {
 		st.nextRun = st.lastRun.Add(spec.Interval)
@@ -144,19 +183,52 @@ func (s *Service) RunJobSync(ctx context.Context, id string) (time.Duration, err
 	return elapsed, err
 }
 
+// CancelJob cancels an in-flight scheduled or sync job run if active.
+func (s *Service) CancelJob(id string) bool {
+	s.mu.Lock()
+	st, ok := s.jobs[id]
+	var cancel context.CancelFunc
+	if ok && st.running && st.cancel != nil {
+		cancel = st.cancel
+	}
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+		return true
+	}
+	return false
+}
+
 // ListJobs returns MP3-compatible scheduler job rows for dashboard & service views.
 func (s *Service) ListJobs() []map[string]any {
+	s.mu.Lock()
+	ids := append([]string(nil), s.jobOrder...)
+	baseCtx := s.svcCtx
+	s.mu.Unlock()
+
+	disabledMap := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		disabledMap[id] = !s.isJobEnabled(baseCtx, id)
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := make([]map[string]any, 0, len(s.jobOrder))
 	for _, id := range s.jobOrder {
 		st := s.jobs[id]
+		disabled := disabledMap[id]
 		status := "等待"
 		if st.running {
-			status = "正在运行"
+			if disabled {
+				status = "正在停止"
+			} else {
+				status = "正在运行"
+			}
+		} else if disabled {
+			status = "已停用"
 		}
 		next := ""
-		if !st.nextRun.IsZero() {
+		if !disabled && !st.nextRun.IsZero() {
 			next = st.nextRun.Format("2006-01-02 15:04:05")
 		}
 		lastRun := ""
@@ -168,6 +240,7 @@ func (s *Service) ListJobs() []map[string]any {
 			"name":     st.spec.Name,
 			"provider": st.spec.Provider,
 			"status":   status,
+			"disabled": disabled,
 			"next_run": next,
 			"last_run": lastRun,
 			"last_err": st.lastErr,

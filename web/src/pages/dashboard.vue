@@ -74,6 +74,7 @@ const REFRESH_PROP_WIDGETS = new Set<DashboardWidgetId>([
 const pageActive = ref(true)
 const topbarReady = ref(false)
 const {
+  strmEnabled,
   config,
   isSorting,
   configDialogOpen,
@@ -241,6 +242,7 @@ onBeforeUnmount(disposeTimers)
     <DashboardConfigDialog
       v-model="configDialogOpen"
       :config="config"
+      :strm-enabled="strmEnabled"
       :visible-rows="visibleRows"
       :widget-groups="widgetGroups"
       :confirming-reset="confirmingReset"

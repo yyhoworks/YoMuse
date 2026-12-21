@@ -12,10 +12,20 @@ import {
 const props = defineProps<{
   modelValue: boolean
   config: AdaptiveDashboardConfig
+  strmEnabled?: boolean
   visibleRows: Array<{ meta: DashboardRowMeta; cards: DashboardWidgetId[] }>
   widgetGroups: Array<{ group: string; items: DashboardWidgetMeta[] }>
   confirmingReset: boolean
 }>()
+
+const presetItems = computed(() =>
+  DASHBOARD_PRESETS.map(p => {
+    if (props.strmEnabled !== false) return p
+    if (p.id === 'balanced') return { ...p, desc: '资产 → 推荐 · 追剧 → 最近添加 → 下载与监控' }
+    if (p.id === 'ops') return { ...p, desc: '存储、下载任务与宿主机监控置顶' }
+    return p
+  }),
+)
 
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
@@ -65,7 +75,7 @@ function closeModal() {
           <div class="ym-modal-sec-title">布局预设</div>
           <div class="ym-preset-grid">
             <button
-              v-for="p in DASHBOARD_PRESETS"
+              v-for="p in presetItems"
               :key="p.id"
               type="button"
               class="ym-preset-card"

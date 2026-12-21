@@ -14,9 +14,17 @@ import (
 // RegisterRoutes mounts /api/v1/strm/* and /play/{id} onto mux.
 func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /play/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if !s.isStrmEnabled(r.Context()) {
+			http.NotFound(w, r)
+			return
+		}
 		s.ServePlay(w, r, r.PathValue("id"))
 	})
 	mux.HandleFunc("HEAD /play/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if !s.isStrmEnabled(r.Context()) {
+			http.NotFound(w, r)
+			return
+		}
 		s.ServePlay(w, r, r.PathValue("id"))
 	})
 
@@ -42,8 +50,35 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/webhook/emby", s.handleEmbyWebhook)
 }
 
+func (s *Service) requireStrmEnabled(w http.ResponseWriter, r *http.Request) bool {
+	if s.isStrmEnabled(r.Context()) {
+		return true
+	}
+	httpx.Fail(w, http.StatusForbidden, "STRM 与网盘模块已关闭，可在「设定 → 系统」中重新开启")
+	return false
+}
+
 func (s *Service) handleOverview(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	if !s.isStrmEnabled(ctx) {
+		httpx.OK(w, map[string]any{
+			"enabled":               false,
+			"base_url":              s.BaseURL(ctx),
+			"total_strm":            0,
+			"strm_total":            0,
+			"accounts":              []any{},
+			"quotas":                map[string]any{},
+			"rules":                 []any{},
+			"rule_counts":           map[string]int{},
+			"jobs":                  []any{},
+			"linked_delete":         []any{},
+			"linked_delete_pending": 0,
+			"cache":                 map[string]any{"entries": 0, "hits": 0, "misses": 0},
+			"activity_counts":       map[string]int{"total": 0, "generation": 0, "playback": 0, "maintenance": 0, "issues": 0},
+			"job":                   map[string]any{"active": false, "mode": "已关闭", "progress": 0},
+		})
+		return
+	}
 	accounts, _ := s.store.ListAccounts(ctx)
 	rules, _ := s.store.ListStrmRules(ctx)
 	jobs, _ := s.store.ListStrmJobs(ctx, 30)
@@ -108,6 +143,7 @@ func (s *Service) handleOverview(w http.ResponseWriter, r *http.Request) {
 
 	activityCounts, _ := s.store.CountStrmActivityEvents(ctx)
 	httpx.OK(w, map[string]any{
+		"enabled":               true,
 		"base_url":              s.BaseURL(ctx),
 		"total_strm":            totalMedia,
 		"strm_total":            totalMedia,
@@ -126,6 +162,9 @@ func (s *Service) handleOverview(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleSaveAccount(w http.ResponseWriter, r *http.Request) {
+	if !s.requireStrmEnabled(w, r) {
+		return
+	}
 	var acc cloud.Account
 	if err := json.NewDecoder(r.Body).Decode(&acc); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, "无效的账号请求体")
@@ -148,6 +187,9 @@ func (s *Service) handleSaveAccount(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
+	if !s.requireStrmEnabled(w, r) {
+		return
+	}
 	id := r.PathValue("id")
 	if err := s.store.DeleteAccount(r.Context(), id); err != nil {
 		httpx.Fail(w, http.StatusInternalServerError, err.Error())
@@ -158,6 +200,9 @@ func (s *Service) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleTestAccount(w http.ResponseWriter, r *http.Request) {
+	if !s.requireStrmEnabled(w, r) {
+		return
+	}
 	res, err := s.TestAccount(r.Context(), r.PathValue("id"))
 	if err != nil {
 		httpx.Fail(w, http.StatusBadGateway, err.Error())
@@ -167,6 +212,9 @@ func (s *Service) handleTestAccount(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleListDir(w http.ResponseWriter, r *http.Request) {
+	if !s.requireStrmEnabled(w, r) {
+		return
+	}
 	parent := r.URL.Query().Get("parent")
 	entries, err := s.ListCloudDir(r.Context(), r.PathValue("id"), parent)
 	if err != nil {
@@ -177,6 +225,9 @@ func (s *Service) handleListDir(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleSaveRule(w http.ResponseWriter, r *http.Request) {
+	if !s.requireStrmEnabled(w, r) {
+		return
+	}
 	var rule store.StrmRule
 	if err := json.NewDecoder(r.Body).Decode(&rule); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, "无效的规则参数")
@@ -203,6 +254,9 @@ func (s *Service) handleSaveRule(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleDeleteRule(w http.ResponseWriter, r *http.Request) {
+	if !s.requireStrmEnabled(w, r) {
+		return
+	}
 	id := r.PathValue("id")
 	if id == "" {
 		httpx.Fail(w, http.StatusBadRequest, "缺少规则 ID")
@@ -216,6 +270,9 @@ func (s *Service) handleDeleteRule(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleGenerate(w http.ResponseWriter, r *http.Request) {
+	if !s.requireStrmEnabled(w, r) {
+		return
+	}
 	var req GenerateRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, "无效的 STRM 生成请求")
@@ -239,12 +296,18 @@ func (s *Service) handleGenerate(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Service) handleCancel(w http.ResponseWriter, _ *http.Request) {
+func (s *Service) handleCancel(w http.ResponseWriter, r *http.Request) {
+	if !s.requireStrmEnabled(w, r) {
+		return
+	}
 	ok := s.CancelActive()
 	httpx.OK(w, map[string]any{"cancelled": ok})
 }
 
 func (s *Service) handleRetryFailed(w http.ResponseWriter, r *http.Request) {
+	if !s.requireStrmEnabled(w, r) {
+		return
+	}
 	jobs, _ := s.store.ListStrmJobs(r.Context(), 10)
 	for _, j := range jobs {
 		if j.Status == "failed" || j.Status == "partial_failed" {
@@ -261,6 +324,9 @@ func (s *Service) handleRetryFailed(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleRepair(w http.ResponseWriter, r *http.Request) {
+	if !s.requireStrmEnabled(w, r) {
+		return
+	}
 	var body struct {
 		RuleID string `json:"rule_id"`
 		DryRun bool   `json:"dry_run"`
@@ -275,6 +341,9 @@ func (s *Service) handleRepair(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleMigratePrefix(w http.ResponseWriter, r *http.Request) {
+	if !s.requireStrmEnabled(w, r) {
+		return
+	}
 	var body struct {
 		OutputDir string `json:"output_dir"`
 		OldPrefix string `json:"old_prefix"`
@@ -294,6 +363,9 @@ func (s *Service) handleMigratePrefix(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleDiagnose(w http.ResponseWriter, r *http.Request) {
+	if !s.requireStrmEnabled(w, r) {
+		return
+	}
 	var body struct {
 		MediaID   string `json:"media_id"`
 		AccountID string `json:"account_id"`
@@ -323,6 +395,8 @@ func (s *Service) handleDiagnose(w http.ResponseWriter, r *http.Request) {
 	httpx.Fail(w, http.StatusBadRequest, "缺少 media_id 或 account_id")
 }
 
+// handleUndoLinkedDelete intentionally remains available even when STRM is disabled
+// so pending local/cloud recycle-bin deletions can always be safely cancelled.
 func (s *Service) handleUndoLinkedDelete(w http.ResponseWriter, r *http.Request) {
 	undone, err := s.store.UndoLinkedDelete(r.Context(), r.PathValue("id"))
 	if err != nil {

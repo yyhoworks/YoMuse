@@ -5,6 +5,137 @@ export type ToolboxDialogKind =
   | 'linked_delete'
   | 'subscribe_guard'
 
+export type ToolboxPresetId = 'full' | 'local' | 'lite'
+
+export interface ToolboxFieldSchema {
+  key: string
+  label: string
+  type: 'text' | 'number' | 'switch' | 'select' | 'textarea'
+  default?: unknown
+  placeholder?: string
+  hint?: string
+  options?: string[]
+}
+
+export interface ToolboxRegistryItem {
+  id: string
+  origin: 'builtin' | 'script'
+  name: string
+  meta: string
+  description: string
+  icon: string
+  tone: string
+  job_id?: string
+  schedule_text: string
+  has_schedule: boolean
+  config_mode: 'custom' | 'schema' | 'none'
+  requires_strm?: boolean
+  schema?: ToolboxFieldSchema[]
+  enabled: boolean
+  visible: boolean
+  job_status?: string
+  last_run?: string
+  last_err?: string
+}
+
+export interface ToolboxRegistryResponse {
+  preset: string
+  strm_enabled: boolean
+  tools: ToolboxRegistryItem[]
+}
+
+export const DEFAULT_TOOLBOX_REGISTRY: ToolboxRegistryItem[] = [
+  {
+    id: 'qb_clean',
+    origin: 'builtin',
+    name: 'QB 任务管家',
+    meta: 'qBittorrent · H&R 核验与安全清理',
+    description: '三路 H&R 精准保护、单种详情页与站方状态页双重核验、非 H&R 自动快清、站点补标与孤儿空标签回收。',
+    icon: 'mdi-broom',
+    tone: 'sky',
+    job_id: 'qb_auto_clean',
+    schedule_text: '每 10 分钟巡检',
+    has_schedule: true,
+    config_mode: 'custom',
+    enabled: true,
+    visible: true,
+  },
+  {
+    id: 'tracker_replace',
+    origin: 'builtin',
+    name: '批量替换 Tracker',
+    meta: '种子维护 · 替代 TrackerEditor',
+    description: '一键批量查找并替换 qBittorrent 队列中匹配种子的 Tracker 域名或 Passkey，站点换域名免逐条手改。',
+    icon: 'mdi-swap-horizontal-circle-outline',
+    tone: 'amber',
+    schedule_text: '按需执行',
+    has_schedule: false,
+    config_mode: 'custom',
+    enabled: true,
+    visible: true,
+  },
+  {
+    id: 'linked_delete',
+    origin: 'builtin',
+    name: 'Emby 联动删除',
+    meta: '延迟回收站 · 替代 LinkedMediaDel',
+    description: '接收 Emby 删片 Webhook，同步清理本地整理文件或延迟移入云端回收站，倒计时结束前支持一键撤销。',
+    icon: 'mdi-delete-restore',
+    tone: 'rose',
+    job_id: 'linked_delete_queue',
+    schedule_text: '每 1 分钟巡检',
+    has_schedule: true,
+    config_mode: 'custom',
+    enabled: true,
+    visible: true,
+  },
+  {
+    id: 'subscribe_guard',
+    origin: 'builtin',
+    name: '追剧保护助手',
+    meta: '订阅守护 · 替代 SubscribeAssistant',
+    description: '自动执行长期无更新休眠、洗版单集提升全季、卡死种子超时换源以及手动删种后自动补搜。',
+    icon: 'mdi-shield-check-outline',
+    tone: 'emerald',
+    job_id: 'subscribe_guards',
+    schedule_text: '每 30 分钟',
+    has_schedule: true,
+    config_mode: 'custom',
+    enabled: true,
+    visible: true,
+  },
+  {
+    id: 'site_signin',
+    origin: 'builtin',
+    name: '站点自动签到',
+    meta: 'NexusPHP · 替代 AutoSignIn',
+    description: '纯轻量 HTTP 自动为已启用的标准 NexusPHP 站点执行每日签到，自动识别无签到页站点并支持一键忽略。',
+    icon: 'mdi-calendar-check-outline',
+    tone: 'sky',
+    job_id: 'site_signin',
+    schedule_text: '每 12 小时',
+    has_schedule: true,
+    config_mode: 'none',
+    enabled: true,
+    visible: true,
+  },
+  {
+    id: 'remote_identifiers',
+    origin: 'builtin',
+    name: '远程识别词同步',
+    meta: 'WASM 识别核 · 替代 RemoteIdentifiers',
+    description: '定时同步远端共享自定义识别词并实时热加载到内置 Rust WASM 识别引擎，提升冷门番剧命中率。',
+    icon: 'mdi-cloud-sync-outline',
+    tone: 'slate',
+    job_id: 'remote_identifiers',
+    schedule_text: '每 24 小时',
+    has_schedule: true,
+    config_mode: 'none',
+    enabled: true,
+    visible: true,
+  },
+]
+
 export interface AutoCleanPolicy {
   enabled: boolean
   mponly: boolean

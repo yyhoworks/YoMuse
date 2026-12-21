@@ -193,15 +193,34 @@ func (s *Store) FindCloudMediaByPath(ctx context.Context, targetPath string) ([]
 
 // ListDueLinkedDeletes returns pending linked-delete items whose grace delay has elapsed.
 func (s *Store) ListDueLinkedDeletes(ctx context.Context, nowUnix int64, limit int) ([]LinkedDeleteItem, error) {
+	return s.listDueLinkedDeletes(ctx, nowUnix, limit, false)
+}
+
+// ListDueLocalLinkedDeletes returns pending local-only linked-delete items so paused cloud rows
+// can never starve local Emby deletes when the STRM module is disabled.
+func (s *Store) ListDueLocalLinkedDeletes(ctx context.Context, nowUnix int64, limit int) ([]LinkedDeleteItem, error) {
+	return s.listDueLinkedDeletes(ctx, nowUnix, limit, true)
+}
+
+func (s *Store) listDueLinkedDeletes(ctx context.Context, nowUnix int64, limit int, localOnly bool) ([]LinkedDeleteItem, error) {
 	if limit <= 0 {
 		limit = 50
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	query := `
 		SELECT id, media_id, account_id, remote_id, name, dest_path, source, status, error_msg, created_at, execute_after
 		FROM linked_delete_queue
 		WHERE status = 'pending' AND execute_after <= ?
 		ORDER BY execute_after ASC LIMIT ?
-	`, nowUnix, limit)
+	`
+	if localOnly {
+		query = `
+		SELECT id, media_id, account_id, remote_id, name, dest_path, source, status, error_msg, created_at, execute_after
+		FROM linked_delete_queue
+		WHERE status = 'pending' AND execute_after <= ? AND account_id = 'local' AND remote_id = '' AND media_id = ''
+		ORDER BY execute_after ASC LIMIT ?
+	`
+	}
+	rows, err := s.db.QueryContext(ctx, query, nowUnix, limit)
 	if err != nil {
 		return nil, err
 	}

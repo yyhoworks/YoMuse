@@ -29,10 +29,11 @@ import (
 	"github.com/yyhoworks/YoMuse/internal/store"
 	"github.com/yyhoworks/YoMuse/internal/subscribe"
 	"github.com/yyhoworks/YoMuse/internal/system"
+	"github.com/yyhoworks/YoMuse/internal/toolbox"
 	"github.com/yyhoworks/YoMuse/internal/transfer"
 )
 
-var Version = "v0.2.9"
+var Version = "v0.3.0"
 
 func envOr(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
@@ -203,6 +204,17 @@ func main() {
 	if err != nil {
 		log.Fatalf("init cloudstrm service: %v", err)
 	}
+	tbSvc := toolbox.New(st, sysSvc)
+	sysSvc.SetJobEnabledCheck(tbSvc.IsJobEnabled)
+	sysSvc.SetOnStrmToggled(func(enabled bool) {
+		if !enabled {
+			cloudSvc.CancelActive()
+		}
+	})
+	cloudSvc.SetStrmEnabledCheck(sysSvc.StrmEnabled)
+	cloudSvc.SetLinkedDeleteEnabledCheck(func(c context.Context) bool {
+		return tbSvc.IsToolEnabled(c, "linked_delete")
+	})
 	fmSvc := filemgr.New(st, cloudSvc)
 	dashSvc := dashboard.New(st, sysSvc, dlSvc.Stats)
 
@@ -259,6 +271,7 @@ func main() {
 	trSvc.RegisterAutoRoutes(mux)
 	fmSvc.RegisterRoutes(mux)
 	cloudSvc.RegisterRoutes(mux)
+	tbSvc.RegisterRoutes(mux)
 	migrate.NewService(st, cloudSvc.BaseURL, cloudSvc.PlayKey, cloudSvc.ReloadPlayKey, func(c context.Context) {
 		sysSvc.ReloadIdentifiers(c)
 	}).RegisterRoutes(mux)

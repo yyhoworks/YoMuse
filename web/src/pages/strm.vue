@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { useRouter } from 'vue-router'
 import SwissPulseLoader from '@/components/brand/SwissPulseLoader.vue'
+import { useGlobalSettingsStore } from '@/stores'
+import { isStrmEnabled } from '@/utils/strmFeature'
 import StrmAccountsTab from '@/views/strm/StrmAccountsTab.vue'
 import StrmConfirmDialogs from '@/views/strm/StrmConfirmDialogs.vue'
 import StrmDirPickerDialog from '@/views/strm/StrmDirPickerDialog.vue'
@@ -10,6 +13,9 @@ import StrmOpsTab from '@/views/strm/StrmOpsTab.vue'
 import StrmRulesTab from '@/views/strm/StrmRulesTab.vue'
 import { useStrmWorkbench } from '@/views/strm/useStrmWorkbench'
 
+const router = useRouter()
+const globalSettingsStore = useGlobalSettingsStore()
+const strmEnabled = computed(() => isStrmEnabled(globalSettingsStore.getData))
 const drawerRef = ref<InstanceType<typeof StrmDrawer> | null>(null)
 
 const {
@@ -97,7 +103,17 @@ const {
 })
 
 onMounted(() => {
-  void fetchOverview()
+  if (strmEnabled.value) {
+    void fetchOverview()
+  }
+})
+
+watch(strmEnabled, enabled => {
+  if (enabled) {
+    void fetchOverview()
+  } else {
+    stopPolling()
+  }
 })
 
 onBeforeUnmount(stopPolling)
@@ -105,7 +121,24 @@ onBeforeUnmount(stopPolling)
 
 <template>
   <div class="ym-strm-page">
-    <VAlert
+    <VCard v-if="!strmEnabled" class="ym-strm-disabled">
+      <VIcon icon="mdi-cloud-off-outline" size="38" color="primary" />
+      <h2 class="ym-strm-disabled-title">网盘与 STRM 302 模块已关闭</h2>
+      <p class="ym-strm-disabled-desc">
+        当前运行在纯本地媒体模式：侧边栏入口、仪表盘网盘卡片与云端 STRM / 回收站任务已暂停，本地 PT 下载与整理不受影响。
+      </p>
+      <div class="ym-strm-disabled-actions">
+        <VBtn color="primary" variant="tonal" prepend-icon="mdi-cog-outline" @click="router.push('/setting?tab=system')">
+          前往系统设定开启
+        </VBtn>
+        <VBtn color="default" variant="outlined" @click="router.push('/dashboard')">
+          返回仪表盘
+        </VBtn>
+      </div>
+    </VCard>
+
+    <template v-else>
+      <VAlert
       v-if="feedbackText"
       :type="feedbackType"
       variant="tonal"
@@ -311,6 +344,7 @@ onBeforeUnmount(stopPolling)
       @switch-targeted="openTargetedDir"
       @confirm-full="confirmFullScan"
     />
+    </template>
   </div>
 </template>
 
@@ -398,5 +432,40 @@ onBeforeUnmount(stopPolling)
   block-size: 7px;
   border-radius: 999px;
   background: var(--ym-success);
+}
+
+.ym-strm-disabled {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 52px 24px;
+  border: 1px dashed var(--ym-border-strong);
+  border-radius: var(--ym-radius-card, 14px);
+  background: var(--ym-surface);
+  text-align: center;
+}
+
+.ym-strm-disabled-title {
+  margin: 0;
+  color: var(--ym-ink);
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+
+.ym-strm-disabled-desc {
+  max-inline-size: 540px;
+  margin: 0 0 8px;
+  color: var(--ym-ink-muted);
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.ym-strm-disabled-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
 }
 </style>

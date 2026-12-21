@@ -1,4 +1,5 @@
 import api from '@/api'
+import { isStrmEnabled, STRM_DASHBOARD_WIDGET_IDS } from '@/utils/strmFeature'
 import {
   createDefaultDashboardConfig,
   DASHBOARD_CONFIG_REMOTE_KEY,
@@ -36,6 +37,7 @@ export function rowGridStyle(kind: string, cards: DashboardWidgetId[]): Record<s
 }
 
 export function useDashboardLayout() {
+  const strmEnabled = computed(() => isStrmEnabled())
   const config = ref<AdaptiveDashboardConfig>(loadLocalDashboardConfig())
   const isSorting = ref(false)
   const configDialogOpen = ref(false)
@@ -53,7 +55,9 @@ export function useDashboardLayout() {
     config.value.rowOrder
       .map(rowId => {
         const meta = DASHBOARD_ROWS[rowId]
-        const cards = (config.value.rowCardOrder[rowId] ?? meta.defaultCards).filter(cid => config.value.enabled[cid])
+        const cards = (config.value.rowCardOrder[rowId] ?? meta.defaultCards).filter(
+          cid => config.value.enabled[cid] && (strmEnabled.value || !STRM_DASHBOARD_WIDGET_IDS.has(cid)),
+        )
         return { meta, cards }
       })
       .filter(entry => entry.cards.length > 0),
@@ -63,6 +67,7 @@ export function useDashboardLayout() {
     const order: string[] = []
     const map = new Map<string, typeof DASHBOARD_WIDGETS>()
     for (const item of DASHBOARD_WIDGETS) {
+      if (!strmEnabled.value && STRM_DASHBOARD_WIDGET_IDS.has(item.id)) continue
       if (!map.has(item.group)) {
         order.push(item.group)
         map.set(item.group, [])
@@ -223,6 +228,7 @@ export function useDashboardLayout() {
   }
 
   return {
+    strmEnabled,
     config,
     isSorting,
     configDialogOpen,

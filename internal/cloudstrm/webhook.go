@@ -29,6 +29,10 @@ type embyWebhookPayload struct {
 }
 
 func (s *Service) handleEmbyWebhook(w http.ResponseWriter, r *http.Request) {
+	if !s.isLinkedDeleteEnabled(r.Context()) {
+		httpx.OK(w, map[string]any{"ignored": true, "reason": "tool_disabled"})
+		return
+	}
 	payload, ok := decodeEmbyWebhook(r)
 	if !ok {
 		httpx.Fail(w, http.StatusBadRequest, "无效的 Emby Webhook 载荷")
@@ -66,42 +70,44 @@ func (s *Service) HandleEmbyDeletePath(ctx context.Context, itemPath, fallbackNa
 	now := time.Now().Unix()
 	var queued []store.LinkedDeleteItem
 
-	records, err := s.store.FindCloudMediaByPath(ctx, itemPath)
-	if err != nil {
-		return nil, err
-	}
-	ruleCache := map[string]store.StrmRule{}
-	for _, rec := range records {
-		rule, ok := ruleCache[rec.RuleID]
-		if !ok && rec.RuleID != "" {
-			if r, rerr := s.store.GetStrmRule(ctx, rec.RuleID); rerr == nil {
-				rule = r
-				ruleCache[rec.RuleID] = r
+	if s.isStrmEnabled(ctx) {
+		records, err := s.store.FindCloudMediaByPath(ctx, itemPath)
+		if err != nil {
+			return nil, err
+		}
+		ruleCache := map[string]store.StrmRule{}
+		for _, rec := range records {
+			rule, ok := ruleCache[rec.RuleID]
+			if !ok && rec.RuleID != "" {
+				if r, rerr := s.store.GetStrmRule(ctx, rec.RuleID); rerr == nil {
+					rule = r
+					ruleCache[rec.RuleID] = r
+				}
 			}
+			if !rule.LinkedDelete {
+				continue
+			}
+			name := rec.Media.Name
+			if name == "" {
+				name = fallbackName
+			}
+			it := store.LinkedDeleteItem{
+				ID:           "emby-" + newID(),
+				MediaID:      rec.Media.ID,
+				AccountID:    rec.Media.Account,
+				RemoteID:     rec.Media.RemoteID,
+				Name:         name,
+				DestPath:     rec.DestPath,
+				Source:       "emby",
+				Status:       "pending",
+				CreatedAt:    now,
+				ExecuteAfter: now + delaySec,
+			}
+			if err := s.store.EnqueueLinkedDelete(ctx, it); err != nil {
+				return queued, err
+			}
+			queued = append(queued, it)
 		}
-		if !rule.LinkedDelete {
-			continue
-		}
-		name := rec.Media.Name
-		if name == "" {
-			name = fallbackName
-		}
-		it := store.LinkedDeleteItem{
-			ID:           "emby-" + newID(),
-			MediaID:      rec.Media.ID,
-			AccountID:    rec.Media.Account,
-			RemoteID:     rec.Media.RemoteID,
-			Name:         name,
-			DestPath:     rec.DestPath,
-			Source:       "emby",
-			Status:       "pending",
-			CreatedAt:    now,
-			ExecuteAfter: now + delaySec,
-		}
-		if err := s.store.EnqueueLinkedDelete(ctx, it); err != nil {
-			return queued, err
-		}
-		queued = append(queued, it)
 	}
 
 	// Local LinkedMediaDel fallback: if no cloud STRM matched, check organized transfer_history dest_path.
@@ -132,7 +138,19 @@ func (s *Service) HandleEmbyDeletePath(ctx context.Context, itemPath, fallbackNa
 
 // ProcessDueLinkedDeletes executes pending linked deletes whose undo grace window has expired.
 func (s *Service) ProcessDueLinkedDeletes(ctx context.Context) (int, error) {
-	items, err := s.store.ListDueLinkedDeletes(ctx, time.Now().Unix(), 50)
+	if !s.isLinkedDeleteEnabled(ctx) {
+		return 0, nil
+	}
+	strmOn := s.isStrmEnabled(ctx)
+	var (
+		items []store.LinkedDeleteItem
+		err   error
+	)
+	if strmOn {
+		items, err = s.store.ListDueLinkedDeletes(ctx, time.Now().Unix(), 50)
+	} else {
+		items, err = s.store.ListDueLocalLinkedDeletes(ctx, time.Now().Unix(), 50)
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -141,6 +159,9 @@ func (s *Service) ProcessDueLinkedDeletes(ctx context.Context) (int, error) {
 	for _, it := range items {
 		if ctx.Err() != nil {
 			return executed, ctx.Err()
+		}
+		if !strmOn && !(it.AccountID == "local" && it.RemoteID == "" && it.MediaID == "") {
+			continue
 		}
 		ran, err := s.executeLinkedDeleteClaimed(ctx, it)
 		if err != nil {

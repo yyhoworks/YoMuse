@@ -2,6 +2,16 @@
 
 All notable changes to **YoMuse** are documented in this file.
 
+## [v0.3.0] - 2026-12-21
+
+### Added
+- **全局网盘与 STRM 302 模块总开关（`ENABLE_STRM` / `YOMUSE_ENABLE_STRM`）**（`internal/system/system.go`、`internal/cloudstrm/{service,http,webhook,generate,logs}.go`、`web/src/utils/strmFeature.ts`、`AccountSettingSystem.vue`、`DefaultLayout.vue`、`useDashboardLayout.ts`、`pages/strm.vue`）：
+  - 支持通过 Docker 环境变量 `YOMUSE_ENABLE_STRM=false` 开箱关闭，或在「设定 → 系统 → 功能模块」界面一键热切换并持久化。
+  - 关闭后实时隐藏侧边栏/移动端底栏 `STRM 管理`（分组自动收口为 `下载与整理`）、停止网盘状态轮询、仪表盘首行自动收口为 2 列并隐藏网盘卡与 4 列 302 KPI、直访 `/strm` 显示禁用引导页；后端同步阻断 `/play/{id}` 与 STRM 维护/写入接口、主动取消运行中的生成任务并暂停云端回收站，同时通过独立 SQL 队列查询保障纯本地 Emby 联动删除无饥饿持续可用。
+- **统一工具箱注册表与「管理工具箱」双开关 / 场景预设**（`internal/toolbox/{registry,http}.go`、`internal/system/scheduler.go`、`ToolboxManagerDialog.vue`、`ToolboxToolCard.vue`、`pages/toolbox.vue`、`useToolboxState.ts`）：
+  - 新增 `/api/v1/toolbox/{registry,preferences,preset}` 管理员接口与可扩展注册表契约（预留 `origin`、`config_mode`、`schema` 字段为后续单文件脚本扩展铺路），并发更新通过互斥锁防丢写。
+  - 工具箱新增「管理工具箱」居中弹窗：提供 **全功能（PT + 网盘）/ 纯本地 PT 玩家 / 极简追剧模式** 3 套场景预设（严格遵守安全不变量，永不自动开启 `ToolQBAutoClean.enabled`）以及每项工具独立的「后台启用 / 显示卡片」双开关；停用工具将即时取消运行中的调度任务、暂停后续巡检与 Emby 删片 Webhook，卡片展示虚线停用态与一键「重新启用」。
+
 ## [v0.2.9] - 2026-12-21
 
 ### Changed & Improved

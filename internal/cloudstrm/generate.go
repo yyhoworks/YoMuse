@@ -173,6 +173,9 @@ func (s *Service) StartGenerate(ctx context.Context, req GenerateRequest) (store
 					})
 				}
 			}
+			if !s.isStrmEnabled(execCtx) {
+				return total, context.Canceled
+			}
 			res, rerr := s.generator.Run(execCtx, runReq)
 			total.ScannedDirs += res.ScannedDirs
 			total.ScannedFiles += res.ScannedFiles
@@ -224,8 +227,12 @@ func (s *Service) StartGenerate(ctx context.Context, req GenerateRequest) (store
 
 	_ = s.store.SaveStrmJob(context.Background(), job)
 
-	// Always bind OnMedia to runCtx (never expired HTTP request ctx).
+	// Always bind OnMedia to runCtx (never expired HTTP request ctx) and stop writes if STRM is disabled mid-run.
 	onMedia := func(m cloud.Media, destPath, strmURL string) error {
+		if !s.isStrmEnabled(runCtx) {
+			cancel()
+			return context.Canceled
+		}
 		return s.store.SaveCloudMedia(runCtx, rule.ID, m, destPath, strmURL)
 	}
 

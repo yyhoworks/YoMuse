@@ -30,13 +30,49 @@ type Service struct {
 	playKey   []byte
 	baseURL   string
 
-	mu         sync.Mutex
-	activeJob  *activeRun
-	wg         sync.WaitGroup
-	quotaMu    sync.Mutex
-	quotaGen   uint64
-	quotaCache map[string]cachedQuotaEntry
-	logs       *logRing
+	mu                       sync.Mutex
+	activeJob                *activeRun
+	wg                       sync.WaitGroup
+	quotaMu                  sync.Mutex
+	quotaGen                 uint64
+	quotaCache               map[string]cachedQuotaEntry
+	logs                     *logRing
+	strmEnabledCheck         func(context.Context) bool
+	linkedDeleteEnabledCheck func(context.Context) bool
+}
+
+// SetStrmEnabledCheck configures the predicate deciding whether the cloud/STRM subsystem is enabled.
+func (s *Service) SetStrmEnabledCheck(fn func(context.Context) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.strmEnabledCheck = fn
+}
+
+// SetLinkedDeleteEnabledCheck configures the predicate deciding whether Emby linked-delete is enabled.
+func (s *Service) SetLinkedDeleteEnabledCheck(fn func(context.Context) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.linkedDeleteEnabledCheck = fn
+}
+
+func (s *Service) isStrmEnabled(ctx context.Context) bool {
+	s.mu.Lock()
+	fn := s.strmEnabledCheck
+	s.mu.Unlock()
+	if fn == nil {
+		return true
+	}
+	return fn(ctx)
+}
+
+func (s *Service) isLinkedDeleteEnabled(ctx context.Context) bool {
+	s.mu.Lock()
+	fn := s.linkedDeleteEnabledCheck
+	s.mu.Unlock()
+	if fn == nil {
+		return true
+	}
+	return fn(ctx)
 }
 
 type cachedQuotaEntry struct {

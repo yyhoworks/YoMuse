@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { AxiosError } from 'axios'
-import { useAuthStore, useUserStore } from '@/stores'
+import { useAuthStore, useGlobalSettingsStore, useUserStore } from '@/stores'
+import { isStrmEnabled } from '@/utils/strmFeature'
 import { authState, userState } from '@/stores/types'
 import api, { pluginApi } from '@/api'
 import router from '@/router'
@@ -29,8 +30,9 @@ const copyrightYear = new Date().getFullYear()
 const authStore = useAuthStore()
 //用户 Store
 const userStore = useUserStore()
+const globalSettingsStore = useGlobalSettingsStore()
 // 获取有权限的菜单
-const navMenus = computed(() => getNavMenus(t))
+const navMenus = computed(() => getNavMenus(t, { enableStrm: isStrmEnabled(globalSettingsStore.getData) }))
 
 // 表单
 const form = ref({

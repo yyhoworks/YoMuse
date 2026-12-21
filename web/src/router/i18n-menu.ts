@@ -10,8 +10,9 @@ import { getMediaSourceCatalog, isMediaSourceCatalogLoaded } from '@/utils/media
  * - 整理与网盘（organize）：下载管理、媒体整理、文件管理、STRM 管理
  * - 系统（system）：工具箱、站点管理、设定
  */
-export function getNavMenus(t: Composer['t']): NavMenu[] {
-  return [
+export function getNavMenus(t: Composer['t'], options?: { enableStrm?: boolean }): NavMenu[] {
+  const enableStrm = options?.enableStrm ?? true
+  const menus: NavMenu[] = [
     {
       title: t('navItems.dashboard'),
       icon: 'mdi-home-outline',
@@ -122,6 +123,7 @@ export function getNavMenus(t: Composer['t']): NavMenu[] {
       tabs: getSettingTabs(t),
     },
   ]
+  return enableStrm ? menus : menus.filter(item => item.to !== '/strm')
 }
 
 export function getRecommendTabs(t: Composer['t']): NavMenuTabItem[] {
