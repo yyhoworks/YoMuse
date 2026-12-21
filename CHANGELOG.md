@@ -2,6 +2,11 @@
 
 All notable changes to **YoMuse** are documented in this file.
 
+## [v0.2.9] - 2026-12-21
+
+### Changed & Improved
+- **仪表盘「存储空间」切换为经典极简细环**（`web/src/views/dashboard/AnalyticsStorage.vue`）：移除 28 格齿轮感外圈刻度，改用 `6px` 极简圆环 + `1px` 内嵌发丝细圈，保留原版朴素多卷小标签与点击单卷聚焦联动，并对环内长卷名副标签增加按中英文宽度的防重叠截断保护。
+
 ## [v0.2.8] - 2026-12-21
 
 ### Added

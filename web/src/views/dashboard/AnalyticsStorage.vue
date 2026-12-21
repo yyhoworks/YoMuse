@@ -52,27 +52,29 @@ const availableText = computed(() => formatDashboardFileSize(available.value, 2,
 const animatedUsedPercentValue = computed(() => Math.round(animatedUsedPercent.value * 10) / 10)
 const animatedUsedPercentText = computed(() => animatedUsedPercentValue.value.toFixed(1))
 
-// Precision 28-tick outer dial + inner SVG ring (viewBox 96x96, r = 34)
-const RING_RADIUS = 34
+// Clean Swiss minimalist ring geometry (viewBox 92x92, r = 36, stroke 6px)
+const RING_RADIUS = 36
 const RING_CIRC = 2 * Math.PI * RING_RADIUS
-const TICK_COUNT = 28
-const ringTicks = Array.from({ length: TICK_COUNT }, (_, idx) => {
-  const rad = ((-90 + (idx * 360) / TICK_COUNT) * Math.PI) / 180
-  return {
-    idx,
-    x1: (48 + Math.cos(rad) * 42.5).toFixed(1),
-    y1: (48 + Math.sin(rad) * 42.5).toFixed(1),
-    x2: (48 + Math.cos(rad) * 45.6).toFixed(1),
-    y2: (48 + Math.sin(rad) * 45.6).toFixed(1),
-  }
-})
-
-const litTickCount = computed(() => Math.round((animatedUsedPercentValue.value / 100) * TICK_COUNT))
 const ringDashOffset = computed(() => (RING_CIRC * (1 - animatedUsedPercentValue.value / 100)).toFixed(1))
 const ringToneClass = computed(() => {
   if (animatedUsedPercentValue.value >= 92) return 'is-danger'
   if (animatedUsedPercentValue.value >= 82) return 'is-warn'
   return 'is-primary'
+})
+
+// Keep inner ring sublabel within ~42px chord width at y=60 (r=29 inner hairline).
+const ringSubLabel = computed(() => {
+  const raw = activeVolume.value?.label?.trim()
+  if (!raw) return '已用'
+  let units = 0
+  let out = ''
+  for (const ch of raw) {
+    const w = ch.charCodeAt(0) > 0x7f ? 2 : 1
+    if (units + w > 8) return `${out}…`
+    units += w
+    out += ch
+  }
+  return out
 })
 
 function toggleVolume(path: string) {
@@ -129,33 +131,24 @@ onMounted(refreshStorage)
         @retry="getStorage"
       />
       <div v-else class="ym-storage-ring-layout">
-        <svg class="ym-storage-ring" viewBox="0 0 96 96" aria-hidden="true">
-          <line
-            v-for="tick in ringTicks"
-            :key="tick.idx"
-            :x1="tick.x1"
-            :y1="tick.y1"
-            :x2="tick.x2"
-            :y2="tick.y2"
-            class="ym-ring-tick"
-            :class="tick.idx < litTickCount ? ringToneClass : ''"
-          />
-          <circle cx="48" cy="48" :r="RING_RADIUS" class="ym-ring-track" />
+        <svg class="ym-storage-ring" viewBox="0 0 92 92" aria-hidden="true">
+          <circle cx="46" cy="46" :r="RING_RADIUS" class="ym-ring-track" />
+          <circle cx="46" cy="46" r="29" class="ym-ring-inner-line" />
           <circle
-            cx="48"
-            cy="48"
+            cx="46"
+            cy="46"
             :r="RING_RADIUS"
             class="ym-ring-arc"
             :class="ringToneClass"
             :stroke-dasharray="RING_CIRC.toFixed(1)"
             :stroke-dashoffset="ringDashOffset"
-            transform="rotate(-90 48 48)"
+            transform="rotate(-90 46 46)"
           />
-          <text x="48" y="51" text-anchor="middle" class="ym-ring-text tabular-nums">
+          <text x="46" y="48" text-anchor="middle" class="ym-ring-text tabular-nums">
             {{ Math.round(animatedUsedPercentValue) }}%
           </text>
-          <text v-if="activeVolume" x="48" y="62" text-anchor="middle" class="ym-ring-sub">
-            {{ activeVolume.label }}
+          <text x="46" y="60" text-anchor="middle" class="ym-ring-sub">
+            {{ ringSubLabel }}
           </text>
         </svg>
 
@@ -224,42 +217,26 @@ onMounted(refreshStorage)
 
 .ym-storage-ring {
   flex-shrink: 0;
-  inline-size: 6rem;
-  block-size: 6rem;
-}
-
-.ym-ring-tick {
-  stroke: var(--ym-border-strong);
-  stroke-width: 1.2;
-  stroke-linecap: round;
-  opacity: 0.55;
-
-  &.is-primary {
-    stroke: var(--ym-primary);
-    opacity: 0.88;
-  }
-
-  &.is-warn {
-    stroke: var(--ym-warning);
-    opacity: 0.92;
-  }
-
-  &.is-danger {
-    stroke: var(--ym-danger);
-    opacity: 0.95;
-  }
+  inline-size: 5.75rem;
+  block-size: 5.75rem;
 }
 
 .ym-ring-track {
   fill: none;
   stroke: var(--ym-surface-2);
-  stroke-width: 7.5;
+  stroke-width: 6;
+}
+
+.ym-ring-inner-line {
+  fill: none;
+  stroke: var(--ym-border);
+  stroke-width: 1;
 }
 
 .ym-ring-arc {
   fill: none;
   stroke-linecap: round;
-  stroke-width: 7.5;
+  stroke-width: 6;
   transition: stroke-dashoffset 280ms ease;
 
   &.is-primary { stroke: var(--ym-primary); }
@@ -269,13 +246,13 @@ onMounted(refreshStorage)
 
 .ym-ring-text {
   fill: var(--ym-ink);
-  font-size: 17px;
-  font-weight: 780;
+  font-size: 18px;
+  font-weight: 760;
 }
 
 .ym-ring-sub {
   fill: var(--ym-ink-muted);
-  font-size: 8.5px;
+  font-size: 9px;
   font-weight: 600;
 }
 
