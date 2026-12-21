@@ -2,6 +2,17 @@
 
 All notable changes to **YoMuse** are documented in this file.
 
+## [v0.4.0] - 2026-12-21
+
+### Added
+- **纯 Go `goja` 单文件 `.js` 沙箱扩展工具引擎与 `/data/tools/*.js` 热加载**（`internal/toolbox/{sandbox,sandbox_bridge,ctx_api,scripts,scripts_run,templates,http}.go`、`internal/store/{secrets,store}.go`、`internal/system/emby.go`）：
+  - 零 Python / Node 依赖、零 CGO；用户可直接在网页点击 **「+ 新增脚本工具」**（内置 3 个官方可即用模板：**OpenList 目录定时刷新**、**自定义 Webhook 推送**、**媒体库与追剧巡检简报**，支持上传本地 `.js` 文件、在线试跑、编辑与二次确认删除），或直接将单个 `.js` 文件放入数据目录 `/data/tools/` 实时热加载。
+  - 开放受控白名单 `ctx.*` 能力（`ctx.config` / `ctx.env` / `ctx.http` / `ctx.notify` / `ctx.qb.listTorrents()` / `ctx.subscribes.list()` / `ctx.emby.stats()/get(path)` / 单脚本隔离 64KB `ctx.kv` / `ctx.log`）与 5 位标准 Cron 后台定时调度，完整联动「管理工具箱」的后台启停与卡片隐藏。
+  - **沙箱与凭据安全加固**：全链路 `runSandboxed` 拦截死循环与异常 getter、`regexp2.DefaultMatchTimeout=2s` 防止正则回溯挂起、DNS 固定解析拦截云元数据与带 Zone IPv6 链路本地 SSRF、`ToolScriptConfig:*` 自动 AES-256-GCM 静态加密且禁止通用 setting 接口读取/覆盖、仅加载普通小写 `.js` 文件（防符号链接/FIFO/超大分配）、唯一临时文件原子落盘与严格 `fileMu → prefMu → mu` 锁序和优雅停机等待。
+- **声明式 Schema 自动配置弹窗与《脚本工具开发指南》**（`ToolboxSchemaDialog.vue`、`ToolboxScriptEditorDialog.vue`、`ToolboxBuiltinCards.vue`、`useToolboxScripts.ts`、`useToolboxRegistry.ts`、`pages/toolbox.vue`、`docs/SCRIPT_TOOLS.md`）：
+  - 根据脚本导出的 `exports.schema` 自动渲染居中配置表单（支持文本、加密密码留空保底、数字、开关、下拉与多行文本），执行回执统一复用双列居中 `ToolboxResultDialog` 并按 `script:<id>` 命名空间隔离结果键。
+  - 新增 AI 友好的 [SCRIPT_TOOLS.md](./docs/SCRIPT_TOOLS.md) 规范文档，方便用户或社区直接生成并分享兼容单文件脚本工具。
+
 ## [v0.3.0] - 2026-12-21
 
 ### Added

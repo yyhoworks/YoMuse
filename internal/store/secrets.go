@@ -20,7 +20,7 @@ func isSensitiveSettingKey(key string) bool {
 	if k == "" {
 		return false
 	}
-	if strings.HasPrefix(k, "site_meta:") {
+	if strings.HasPrefix(k, "site_meta:") || strings.HasPrefix(k, "ToolScriptConfig:") {
 		return true
 	}
 	switch k {

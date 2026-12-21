@@ -420,8 +420,17 @@ func (s *Service) handleSetEnv(w http.ResponseWriter, r *http.Request) {
 	httpx.OKMessage(w, "系统配置已保存", map[string]any{"saved": saved})
 }
 
+func isRestrictedScriptSettingKey(key string) bool {
+	k := strings.TrimSpace(key)
+	return strings.HasPrefix(k, "ToolScriptConfig:") || strings.HasPrefix(k, "ToolScriptKV:")
+}
+
 func (s *Service) handleGetSetting(w http.ResponseWriter, r *http.Request) {
 	key := r.PathValue("key")
+	if isRestrictedScriptSettingKey(key) {
+		httpx.Fail(w, http.StatusForbidden, "脚本工具配置与状态请通过工具箱接口读写")
+		return
+	}
 	raw, ok, err := s.store.GetSetting(r.Context(), key)
 	if err != nil {
 		httpx.Fail(w, http.StatusInternalServerError, err.Error())
@@ -440,6 +449,10 @@ func (s *Service) handleGetSetting(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) handleSetSetting(w http.ResponseWriter, r *http.Request) {
 	key := r.PathValue("key")
+	if isRestrictedScriptSettingKey(key) {
+		httpx.Fail(w, http.StatusForbidden, "脚本工具配置与状态请通过工具箱接口读写")
+		return
+	}
 	var payload any
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, "无效的设置值")

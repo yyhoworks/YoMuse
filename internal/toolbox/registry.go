@@ -46,6 +46,7 @@ type ToolDescriptor struct {
 	Icon         string        `json:"icon"`
 	Tone         string        `json:"tone"`
 	JobID        string        `json:"job_id,omitempty"`
+	ScheduleCron string        `json:"schedule_cron,omitempty"`
 	ScheduleText string        `json:"schedule_text"`
 	HasSchedule  bool          `json:"has_schedule"`
 	ConfigMode   string        `json:"config_mode"`
@@ -68,17 +69,22 @@ type PreferencesDoc struct {
 // ToolStateView merges static descriptor, user preference, and live scheduler telemetry.
 type ToolStateView struct {
 	ToolDescriptor
-	Enabled   bool   `json:"enabled"`
-	Visible   bool   `json:"visible"`
-	JobStatus string `json:"job_status,omitempty"`
-	LastRun   string `json:"last_run,omitempty"`
-	LastErr   string `json:"last_err,omitempty"`
+	Enabled    bool             `json:"enabled"`
+	Visible    bool             `json:"visible"`
+	Running    bool             `json:"running,omitempty"`
+	LoadError  string           `json:"load_error,omitempty"`
+	JobStatus  string           `json:"job_status,omitempty"`
+	NextRun    string           `json:"next_run,omitempty"`
+	LastRun    string           `json:"last_run,omitempty"`
+	LastErr    string           `json:"last_err,omitempty"`
+	LastResult *ScriptRunResult `json:"last_result,omitempty"`
 }
 
 // RegistrySnapshot is returned by GET/POST toolbox management endpoints.
 type RegistrySnapshot struct {
 	Preset      string          `json:"preset"`
 	StrmEnabled bool            `json:"strm_enabled"`
+	ToolsDir    string          `json:"tools_dir,omitempty"`
 	Tools       []ToolStateView `json:"tools"`
 }
 
@@ -90,29 +96,42 @@ type SystemBridge interface {
 	CancelJob(id string) bool
 }
 
-// Service manages the unified toolbox registry, user preferences, and scene presets.
+// Service manages the unified toolbox registry, user preferences, scene presets, and script tools.
+// Strict lock order: fileMu -> prefMu -> mu.
 type Service struct {
 	store *store.Store
 	sys   SystemBridge
 
-	prefMu  sync.Mutex
-	mu      sync.RWMutex
-	catalog []ToolDescriptor
-	byID    map[string]ToolDescriptor
-	byJobID map[string]string
+	fileMu        sync.Mutex
+	prefMu        sync.Mutex
+	mu            sync.RWMutex
+	svcCtx        context.Context
+	shuttingDown  bool
+	runSeq        uint64
+	activeCancels map[uint64]context.CancelFunc
+	catalog       []ToolDescriptor
+	byID          map[string]ToolDescriptor
+	byJobID       map[string]string
+	scripts       map[string]*scriptEntry
+	scriptOrder   []string
+	scriptDeps    ScriptDeps
+	wg            sync.WaitGroup
 }
 
 // New creates a toolbox registry pre-populated with YoMuse's built-in Go tools.
 func New(st *store.Store, sys SystemBridge) *Service {
 	s := &Service{
-		store:   st,
-		sys:     sys,
-		byID:    make(map[string]ToolDescriptor),
-		byJobID: make(map[string]string),
+		store:         st,
+		sys:           sys,
+		activeCancels: make(map[uint64]context.CancelFunc),
+		byID:          make(map[string]ToolDescriptor),
+		byJobID:       make(map[string]string),
+		scripts:       make(map[string]*scriptEntry),
 	}
 	for _, d := range defaultBuiltinDescriptors() {
 		s.Register(d)
 	}
+	s.ReloadScripts()
 	return s
 }
 
@@ -227,9 +246,12 @@ func defaultBuiltinDescriptors() []ToolDescriptor {
 func (s *Service) defaultPreferences() PreferencesDoc {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	items := make(map[string]ToolPreference, len(s.catalog))
+	items := make(map[string]ToolPreference, len(s.catalog)+len(s.scriptOrder))
 	for _, d := range s.catalog {
 		items[d.ID] = ToolPreference{Enabled: true, Visible: true}
+	}
+	for _, sid := range s.scriptOrder {
+		items[sid] = ToolPreference{Enabled: true, Visible: true}
 	}
 	return PreferencesDoc{Preset: "full", Items: items}
 }
@@ -297,6 +319,7 @@ func (s *Service) IsJobEnabled(ctx context.Context, jobID string) bool {
 
 // Snapshot returns the full merged registry state for the toolbox UI and manager modal.
 func (s *Service) Snapshot(ctx context.Context) RegistrySnapshot {
+	s.ReloadScripts()
 	doc := s.LoadPreferences(ctx)
 	strmOn := true
 	jobMap := map[string]map[string]any{}
@@ -311,9 +334,59 @@ func (s *Service) Snapshot(ctx context.Context) RegistrySnapshot {
 
 	s.mu.RLock()
 	catalog := append([]ToolDescriptor(nil), s.catalog...)
+	scriptViews := make([]ToolStateView, 0, len(s.scriptOrder))
+	for _, sid := range s.scriptOrder {
+		ent := s.scripts[sid]
+		if ent == nil {
+			continue
+		}
+		pref, ok := doc.Items[sid]
+		if !ok {
+			pref = ToolPreference{Enabled: true, Visible: true}
+		}
+		status := "等待"
+		if ent.LoadError != "" {
+			status = "语法错误"
+		} else if ent.Running {
+			if !pref.Enabled {
+				status = "正在停止"
+			} else {
+				status = "正在运行"
+			}
+		} else if !pref.Enabled {
+			status = "已停用"
+		} else if !ent.Descriptor.HasSchedule {
+			status = "按需执行"
+		}
+		nextRun := ""
+		if pref.Enabled && !ent.NextRun.IsZero() {
+			nextRun = ent.NextRun.Format("2006-01-02 15:04:05")
+		}
+		lastRun := ""
+		if !ent.LastRun.IsZero() {
+			lastRun = ent.LastRun.Format("2006-01-02 15:04:05")
+		}
+		var lastRes *ScriptRunResult
+		if ent.LastResult != nil {
+			copied := *ent.LastResult
+			lastRes = &copied
+		}
+		scriptViews = append(scriptViews, ToolStateView{
+			ToolDescriptor: ent.Descriptor,
+			Enabled:        pref.Enabled,
+			Visible:        pref.Visible,
+			Running:        ent.Running,
+			LoadError:      ent.LoadError,
+			JobStatus:      status,
+			NextRun:        nextRun,
+			LastRun:        lastRun,
+			LastErr:        ent.LastErr,
+			LastResult:     lastRes,
+		})
+	}
 	s.mu.RUnlock()
 
-	tools := make([]ToolStateView, 0, len(catalog))
+	tools := make([]ToolStateView, 0, len(catalog)+len(scriptViews))
 	for _, desc := range catalog {
 		pref, ok := doc.Items[desc.ID]
 		if !ok {
@@ -339,24 +412,33 @@ func (s *Service) Snapshot(ctx context.Context) RegistrySnapshot {
 		}
 		tools = append(tools, view)
 	}
+	tools = append(tools, scriptViews...)
+
 	return RegistrySnapshot{
 		Preset:      doc.Preset,
 		StrmEnabled: strmOn,
+		ToolsDir:    "/data/tools",
 		Tools:       tools,
 	}
 }
 
 // UpdatePreference updates enabled and/or visible flags for one tool and switches preset to "custom".
 func (s *Service) UpdatePreference(ctx context.Context, toolID string, enabled, visible *bool) (RegistrySnapshot, error) {
+	s.ReloadScripts()
 	s.mu.RLock()
-	desc, exists := s.byID[toolID]
+	desc, isBuiltin := s.byID[toolID]
+	_, isScript := s.scripts[toolID]
 	s.mu.RUnlock()
-	if !exists {
+	if !isBuiltin && !isScript {
 		return RegistrySnapshot{}, fmt.Errorf("未找到工具 %s", toolID)
 	}
+	var scriptCancel context.CancelFunc
 	s.prefMu.Lock()
 	doc := s.LoadPreferences(ctx)
-	cur := doc.Items[toolID]
+	cur, ok := doc.Items[toolID]
+	if !ok {
+		cur = ToolPreference{Enabled: true, Visible: true}
+	}
 	wasEnabled := cur.Enabled
 	if enabled != nil {
 		cur.Enabled = *enabled
@@ -367,12 +449,25 @@ func (s *Service) UpdatePreference(ctx context.Context, toolID string, enabled, 
 	doc.Items[toolID] = cur
 	doc.Preset = "custom"
 	err := s.savePreferences(ctx, doc)
+	if err == nil && wasEnabled && !cur.Enabled && isScript {
+		// Read cancel function while still holding prefMu so RunScriptSync admission cannot race past disable.
+		s.mu.Lock()
+		if ent, ok := s.scripts[toolID]; ok && ent.Running && ent.Cancel != nil {
+			scriptCancel = ent.Cancel
+		}
+		s.mu.Unlock()
+	}
 	s.prefMu.Unlock()
 	if err != nil {
 		return RegistrySnapshot{}, err
 	}
-	if wasEnabled && !cur.Enabled && desc.JobID != "" && s.sys != nil {
-		s.sys.CancelJob(desc.JobID)
+	if wasEnabled && !cur.Enabled {
+		if isBuiltin && desc.JobID != "" && s.sys != nil {
+			s.sys.CancelJob(desc.JobID)
+		}
+		if scriptCancel != nil {
+			scriptCancel()
+		}
 	}
 	return s.Snapshot(ctx), nil
 }
@@ -418,6 +513,18 @@ func (s *Service) ApplyPreset(ctx context.Context, preset string) (RegistrySnaps
 		return RegistrySnapshot{}, fmt.Errorf("不支持的工具箱预设: %s", preset)
 	}
 	err := s.savePreferences(ctx, doc)
+	var scriptCancels []context.CancelFunc
+	if err == nil {
+		s.mu.Lock()
+		for _, sid := range s.scriptOrder {
+			if prev.Items[sid].Enabled && !doc.Items[sid].Enabled {
+				if ent := s.scripts[sid]; ent != nil && ent.Running && ent.Cancel != nil {
+					scriptCancels = append(scriptCancels, ent.Cancel)
+				}
+			}
+		}
+		s.mu.Unlock()
+	}
 	s.prefMu.Unlock()
 	if err != nil {
 		return RegistrySnapshot{}, err
@@ -431,6 +538,9 @@ func (s *Service) ApplyPreset(ctx context.Context, preset string) (RegistrySnaps
 				s.sys.CancelJob(desc.JobID)
 			}
 		}
+	}
+	for _, fn := range scriptCancels {
+		fn()
 	}
 	return s.Snapshot(ctx), nil
 }

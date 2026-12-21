@@ -291,6 +291,24 @@ func (c MediaServerConfig) fetchServerID(ctx context.Context) string {
 	return ""
 }
 
+// QueryMediaServerJSON performs an authenticated read-only GET against the primary Emby/Jellyfin server.
+// Only relative API paths starting with a single "/" are accepted.
+func (s *Service) QueryMediaServerJSON(ctx context.Context, endpoint string) (any, error) {
+	ep := strings.TrimSpace(endpoint)
+	if !strings.HasPrefix(ep, "/") || strings.HasPrefix(ep, "//") || strings.ContainsAny(ep, "\r\n") {
+		return nil, fmt.Errorf("仅允许以单个 / 开头的相对路径")
+	}
+	srv, ok := s.findMediaServer(ctx, "")
+	if !ok || srv.APIKey == "" {
+		return nil, fmt.Errorf("未配置 Emby / Jellyfin 媒体服务器")
+	}
+	var out any
+	if err := srv.getJSON(ctx, ep, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // FetchMediaServerStatistic returns live movie/tv/episode/user counts from the first enabled Emby/Jellyfin server.
 func (s *Service) FetchMediaServerStatistic(ctx context.Context) (MediaServerStatistic, bool) {
 	srv, ok := s.findMediaServer(ctx, "")

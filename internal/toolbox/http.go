@@ -13,6 +13,14 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/toolbox/registry", s.handleGetRegistry)
 	mux.HandleFunc("POST /api/v1/toolbox/preferences", s.handleUpdatePreferences)
 	mux.HandleFunc("POST /api/v1/toolbox/preset", s.handleApplyPreset)
+	mux.HandleFunc("GET /api/v1/toolbox/templates", s.handleGetTemplates)
+	mux.HandleFunc("POST /api/v1/toolbox/scripts/reload", s.handleReloadScripts)
+	mux.HandleFunc("POST /api/v1/toolbox/scripts/test", s.handleTestScript)
+	mux.HandleFunc("POST /api/v1/toolbox/scripts", s.handleSaveScript)
+	mux.HandleFunc("GET /api/v1/toolbox/scripts/{id}", s.handleGetScript)
+	mux.HandleFunc("DELETE /api/v1/toolbox/scripts/{id}", s.handleDeleteScript)
+	mux.HandleFunc("POST /api/v1/toolbox/scripts/{id}/config", s.handleSaveScriptConfig)
+	mux.HandleFunc("POST /api/v1/toolbox/scripts/{id}/run", s.handleRunScript)
 }
 
 func (s *Service) handleGetRegistry(w http.ResponseWriter, r *http.Request) {
@@ -60,4 +68,101 @@ func (s *Service) handleApplyPreset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.OK(w, snap)
+}
+
+func (s *Service) handleGetTemplates(w http.ResponseWriter, _ *http.Request) {
+	httpx.OK(w, map[string]any{
+		"tools_dir": "/data/tools",
+		"templates": StarterTemplates(),
+	})
+}
+
+func (s *Service) handleReloadScripts(w http.ResponseWriter, r *http.Request) {
+	s.ReloadScripts()
+	httpx.OK(w, s.Snapshot(r.Context()))
+}
+
+func (s *Service) handleGetScript(w http.ResponseWriter, r *http.Request) {
+	detail, err := s.GetScript(r.Context(), r.PathValue("id"))
+	if err != nil {
+		httpx.Fail(w, http.StatusNotFound, err.Error())
+		return
+	}
+	httpx.OK(w, detail)
+}
+
+func (s *Service) handleSaveScript(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ID        string `json:"id"`
+		Code      string `json:"code"`
+		Overwrite bool   `json:"overwrite"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxScriptFileBytes+8192)).Decode(&body); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, "无效的脚本保存载荷（单文件不超过 256KB）")
+		return
+	}
+	desc, snap, err := s.SaveScript(r.Context(), body.ID, body.Code, body.Overwrite)
+	if err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httpx.OKMessage(w, "脚本工具已保存并加载", map[string]any{
+		"descriptor": desc,
+		"registry":   snap,
+	})
+}
+
+func (s *Service) handleDeleteScript(w http.ResponseWriter, r *http.Request) {
+	snap, err := s.DeleteScript(r.Context(), r.PathValue("id"))
+	if err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httpx.OKMessage(w, "脚本工具已删除", snap)
+}
+
+func (s *Service) handleSaveScriptConfig(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Config map[string]any `json:"config"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Config == nil {
+		httpx.Fail(w, http.StatusBadRequest, "无效的脚本配置载荷")
+		return
+	}
+	detail, err := s.SaveScriptConfig(r.Context(), r.PathValue("id"), body.Config)
+	if err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httpx.OKMessage(w, "配置已保存", detail)
+}
+
+func (s *Service) handleRunScript(w http.ResponseWriter, r *http.Request) {
+	res, err := s.RunScriptSync(r.Context(), r.PathValue("id"))
+	if err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httpx.OKMessage(w, res.Summary, res)
+}
+
+func (s *Service) handleTestScript(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ID     string         `json:"id"`
+		Code   string         `json:"code"`
+		Config map[string]any `json:"config"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxScriptFileBytes+8192)).Decode(&body); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, "无效的脚本试跑载荷")
+		return
+	}
+	desc, res, err := s.TestUnsavedScript(r.Context(), body.ID, body.Code, body.Config)
+	if err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httpx.OKMessage(w, res.Summary, map[string]any{
+		"descriptor": desc,
+		"result":     res,
+	})
 }

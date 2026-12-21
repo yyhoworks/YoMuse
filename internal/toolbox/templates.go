@@ -1,0 +1,212 @@
+package toolbox
+
+// ScriptTemplate describes an official ready-to-use JS tool starter template.
+type ScriptTemplate struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Category    string `json:"category"`
+	Description string `json:"description"`
+	Code        string `json:"code"`
+}
+
+// StarterTemplates returns built-in sanitized JS tool templates users can install or adapt.
+func StarterTemplates() []ScriptTemplate {
+	return []ScriptTemplate{
+		{
+			ID:          "openlist_refresh",
+			Name:        "OpenList 目录定时刷新",
+			Category:    "网盘联动",
+			Description: "调用本地 OpenList / AList 接口强制刷新指定目录缓存，支持手动与定时触发。",
+			Code: `exports.meta = {
+  id: 'openlist_refresh',
+  name: 'OpenList 目录刷新',
+  meta: '网盘联动 · 脚本扩展',
+  description: '调用 OpenList / AList API 强制刷新指定目录缓存，确保新入库影片及时可见。',
+  icon: 'mdi-folder-refresh-outline',
+  tone: 'sky',
+  schedule: '0 */6 * * *',
+  schedule_text: '每 6 小时',
+  timeout_sec: 30,
+}
+
+exports.schema = [
+  { key: 'base_url', label: 'OpenList 地址', type: 'text', default: 'http://192.168.1.10:5244', placeholder: 'http://192.168.1.10:5244' },
+  { key: 'token', label: 'API Token', type: 'password', placeholder: '在 OpenList 管理后台复制 Token' },
+  { key: 'paths', label: '待刷新目录（每行一个）', type: 'textarea', default: '/movies\n/tv', hint: '按顺序依次触发目录刷新' },
+  { key: 'notify_on_fail', label: '刷新失败时发送系统通知', type: 'switch', default: true },
+]
+
+exports.run = function (ctx) {
+  const base = String(ctx.config.base_url || '').replace(/\/+$/, '')
+  if (!base) throw new Error('请先在配置中填写 OpenList 地址')
+
+  const paths = String(ctx.config.paths || '')
+    .split(/\r?\n/)
+    .map(s => s.trim())
+    .filter(Boolean)
+  if (paths.length === 0) throw new Error('请至少配置一个待刷新目录')
+
+  const headers = { 'Content-Type': 'application/json' }
+  if (ctx.config.token) headers.Authorization = String(ctx.config.token)
+
+  let okCount = 0
+  let failCount = 0
+  const items = []
+
+  for (const p of paths) {
+    const res = ctx.http.post(base + '/api/fs/list', {
+      path: p,
+      page: 1,
+      per_page: 1,
+      refresh: true,
+    }, { headers })
+
+    const code = res.json && typeof res.json.code === 'number' ? res.json.code : res.status
+    if (res.ok && code === 200) {
+      okCount++
+      items.push({ label: p, status: 'ok', badge: '已刷新', detail: 'HTTP ' + res.status })
+    } else {
+      failCount++
+      const msg = (res.json && res.json.message) || ('HTTP ' + res.status)
+      items.push({ label: p, status: 'error', badge: '失败', detail: String(msg) })
+    }
+  }
+
+  const summary = '刷新完成：成功 ' + okCount + ' 个，失败 ' + failCount + ' 个'
+  if (failCount > 0 && ctx.config.notify_on_fail) {
+    ctx.notify.send('OpenList 目录刷新异常', summary)
+  }
+
+  return {
+    summary,
+    short_summary: '成功 ' + okCount + (failCount > 0 ? ' / 失败 ' + failCount : ''),
+    level: failCount > 0 ? 'warning' : 'success',
+    items,
+  }
+}
+`,
+		},
+		{
+			ID:          "webhook_notifier",
+			Name:        "自定义 Webhook 推送",
+			Category:    "外部通知",
+			Description: "向飞书、钉钉、Bark、Home Assistant 或任意自定义 HTTP 接口发送格式化消息。",
+			Code: `exports.meta = {
+  id: 'webhook_notifier',
+  name: '自定义 Webhook 推送',
+  meta: '外部联动 · 脚本扩展',
+  description: '将 YoMuse 追剧与下载概况推送至飞书、钉钉、Bark 或自定义 HTTP 接口。',
+  icon: 'mdi-webhook',
+  tone: 'amber',
+  schedule: '',
+  schedule_text: '按需执行',
+  timeout_sec: 20,
+}
+
+exports.schema = [
+  { key: 'webhook_url', label: '目标 Webhook 地址', type: 'text', default: 'https://hooks.example.test/notify', placeholder: 'https://hooks.example.test/notify' },
+  { key: 'auth_header', label: 'Authorization 请求头（可选）', type: 'password', placeholder: 'Bearer xxx' },
+  { key: 'title', label: '消息标题', type: 'text', default: 'YOMUSE 状态简报' },
+]
+
+exports.run = function (ctx) {
+  const url = String(ctx.config.webhook_url || '').trim()
+  if (!url) throw new Error('请先填写目标 Webhook 地址')
+
+  const subs = ctx.subscribes.list()
+  const torrents = ctx.qb.listTorrents()
+  const text = '当前订阅 ' + subs.length + ' 部 · qB 队列 ' + torrents.length + ' 个任务'
+
+  const headers = { 'Content-Type': 'application/json' }
+  if (ctx.config.auth_header) headers.Authorization = String(ctx.config.auth_header)
+
+  const res = ctx.http.post(url, {
+    msg_type: 'text',
+    title: ctx.config.title || 'YOMUSE 状态简报',
+    text,
+    content: { text },
+  }, { headers })
+
+  return {
+    summary: res.ok ? 'Webhook 推送成功：' + text : 'Webhook 返回 HTTP ' + res.status,
+    short_summary: res.ok ? 'HTTP ' + res.status : '推送失败',
+    level: res.ok ? 'success' : 'error',
+    items: [
+      { label: '目标接口', status: res.ok ? 'ok' : 'error', badge: 'HTTP ' + res.status, detail: url },
+      { label: '发送内容', status: 'ok', badge: '已组装', detail: text },
+    ],
+  }
+}
+`,
+		},
+		{
+			ID:          "emby_digest",
+			Name:        "媒体库与追剧巡检简报",
+			Category:    "巡检统计",
+			Description: "汇总 Emby 影片数、追剧订阅缺集状态与 qB 做种队列概况，支持定时推送日报。",
+			Code: `exports.meta = {
+  id: 'emby_digest',
+  name: '媒体库与追剧简报',
+  meta: '巡检统计 · 脚本扩展',
+  description: '定期汇总 Emby 媒体库总量、追剧缺集清单与 qB 做种状态，并按需发送通知日报。',
+  icon: 'mdi-chart-box-outline',
+  tone: 'emerald',
+  schedule: '0 9 * * *',
+  schedule_text: '每日 09:00',
+  timeout_sec: 30,
+}
+
+exports.schema = [
+  { key: 'only_lacking', label: '仅列出尚有缺集的追剧订阅', type: 'switch', default: true },
+  { key: 'send_notify', label: '执行完成后推送系统通知', type: 'switch', default: false },
+]
+
+exports.run = function (ctx) {
+  const stats = ctx.emby.stats()
+  const subs = ctx.subscribes.list()
+  const torrents = ctx.qb.listTorrents()
+
+  const items = [
+    {
+      label: 'Emby 媒体库',
+      status: 'ok',
+      badge: '在线统计',
+      detail: '电影 ' + stats.movie_count + ' · 剧集 ' + stats.tv_count + ' · 单集 ' + stats.episode_count,
+    },
+    {
+      label: 'qBittorrent 队列',
+      status: 'ok',
+      badge: torrents.length + ' 任务',
+      detail: '活跃任务数：' + torrents.length,
+    },
+  ]
+
+  let lackingCount = 0
+  for (const sub of subs) {
+    const lack = Number(sub.lack_episode || 0)
+    if (lack > 0) lackingCount++
+    if (ctx.config.only_lacking && lack <= 0) continue
+    items.push({
+      label: sub.name + (sub.season ? ' S' + sub.season : ''),
+      status: lack > 0 ? 'skip' : 'ok',
+      badge: lack > 0 ? '缺 ' + lack + ' 集' : '已齐',
+      detail: '状态：' + (sub.state || 'R') + ' · 总集数 ' + (sub.total_episode || 0),
+    })
+  }
+
+  const summary = '电影 ' + stats.movie_count + ' / 剧集 ' + stats.tv_count + ' · 订阅 ' + subs.length + '（缺集 ' + lackingCount + '）· qB ' + torrents.length
+  if (ctx.config.send_notify) {
+    ctx.notify.send('YOMUSE 每日巡检简报', summary)
+  }
+
+  return {
+    summary,
+    short_summary: '订阅 ' + subs.length + ' · 缺集 ' + lackingCount,
+    level: 'success',
+    items,
+  }
+}
+`,
+		},
+	}
+}

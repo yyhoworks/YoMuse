@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import { useRouter } from 'vue-router'
+import ToolboxBuiltinCards from '@/views/toolbox/ToolboxBuiltinCards.vue'
 import ToolboxButlerDialog from '@/views/toolbox/ToolboxButlerDialog.vue'
 import ToolboxDialogs from '@/views/toolbox/ToolboxDialogs.vue'
 import ToolboxManagerDialog from '@/views/toolbox/ToolboxManagerDialog.vue'
 import ToolboxResultDialog from '@/views/toolbox/ToolboxResultDialog.vue'
+import ToolboxSchemaDialog from '@/views/toolbox/ToolboxSchemaDialog.vue'
+import ToolboxScriptEditorDialog from '@/views/toolbox/ToolboxScriptEditorDialog.vue'
 import ToolboxToolCard from '@/views/toolbox/ToolboxToolCard.vue'
+import type { ToolboxRegistryItem } from '@/views/toolbox/toolboxTypes'
+import { scriptResultKey, useToolboxScripts } from '@/views/toolbox/useToolboxScripts'
 import { useToolboxState } from '@/views/toolbox/useToolboxState'
 
-const router = useRouter()
+const originFilter = ref<'all' | 'builtin' | 'script'>('all')
 const {
   loading,
   busy,
@@ -19,11 +23,15 @@ const {
   activeResultRecord,
   activePreset,
   registryTools,
+  scriptTools,
+  visibleScriptTools,
   visibleToolCount,
   disabledToolCount,
   strmEnabled,
   isToolEnabled,
   isToolVisible,
+  applyRegistrySnapshot,
+  formatScriptState,
   handleUpdateToolPref,
   handleApplyPreset,
   cleanPolicy,
@@ -50,6 +58,99 @@ const {
   copyWebhookUrl,
 } = useToolboxState()
 
+const {
+  templates,
+  scriptEditorOpen,
+  scriptEditorMode,
+  scriptEditorId,
+  scriptEditorCode,
+  scriptEditorLoadError,
+  scriptSaving,
+  scriptTesting,
+  scriptDeleting,
+  schemaDialogOpen,
+  schemaTool,
+  schemaConfig,
+  schemaSecretKeys,
+  schemaSaving,
+  openCreateScriptDialog,
+  openEditScriptDialog,
+  openScriptConfigDialog,
+  handleSaveScript,
+  handleDeleteScript,
+  handleTestScript,
+  handleSaveScriptConfig,
+  handleRunScript,
+} = useToolboxScripts({
+  resultMap,
+  activeResultToolId,
+  runningToolId,
+  applyRegistrySnapshot,
+  reloadAll: loadAll,
+})
+
+const showBuiltinCards = computed(() => originFilter.value !== 'script')
+const showScriptCards = computed(() => originFilter.value !== 'builtin')
+const filteredVisibleCount = computed(() => {
+  const builtinVisible = registryTools.value.filter(t => t.origin === 'builtin' && t.visible).length
+  const scriptVisible = visibleScriptTools.value.length
+  if (originFilter.value === 'builtin') return builtinVisible
+  if (originFilter.value === 'script') return scriptVisible
+  return builtinVisible + scriptVisible
+})
+
+function resolveTone(tone: string): 'sky' | 'emerald' | 'amber' | 'rose' | 'slate' {
+  if (tone === 'sky' || tone === 'emerald' || tone === 'amber' || tone === 'rose' || tone === 'slate') return tone
+  return 'sky'
+}
+
+function hasScriptResult(tool: ToolboxRegistryItem): boolean {
+  const key = scriptResultKey(tool.id)
+  return Boolean(tool.last_result || tool.last_err || Object.prototype.hasOwnProperty.call(resultMap, key))
+}
+
+function handleAnyResultRerun(toolId: string) {
+  if (toolId.startsWith('script:')) {
+    const id = toolId.slice('script:'.length)
+    const script = scriptTools.value.find(t => t.id === id)
+    if (script) {
+      void handleRunScript(script)
+    }
+    return
+  }
+  handleResultRerun(toolId)
+}
+
+function openScriptResult(tool: ToolboxRegistryItem) {
+  const key = scriptResultKey(tool.id)
+  const localRec = Object.prototype.hasOwnProperty.call(resultMap, key) ? resultMap[key] : null
+  if (tool.last_result && (!localRec || localRec.time !== tool.last_result.time || localRec.level !== tool.last_result.level)) {
+    resultMap[key] = {
+      toolId: key,
+      title: `${tool.name} · ${tool.last_result.level === 'error' ? '执行失败' : '执行回执'}`,
+      summary: tool.last_result.summary,
+      shortSummary: tool.last_result.short_summary || tool.last_result.summary,
+      time: tool.last_result.time,
+      level: tool.last_result.level,
+      rerunLabel: tool.last_result.level === 'error' ? '重试' : '再次执行',
+      hintText: tool.last_result.duration_ms ? `沙箱耗时 ${tool.last_result.duration_ms}ms` : undefined,
+      items: tool.last_result.items ?? [],
+    }
+  } else if (!localRec && tool.last_err) {
+    resultMap[key] = {
+      toolId: key,
+      title: `${tool.name} · 执行失败`,
+      summary: tool.last_err,
+      shortSummary: '执行失败',
+      time: (tool.last_run || '').slice(11, 19) || '',
+      level: 'error',
+      rerunLabel: '重试',
+      items: [],
+    }
+  }
+  activeResultToolId.value = key
+}
+
 function openButlerDialog() {
   cleanReport.value = null
   activeDialog.value = 'qb_clean'
@@ -71,9 +172,44 @@ onMounted(() => {
         <span v-if="disabledToolCount > 0" class="ym-toolbox-pill ym-toolbox-pill--muted tabular-nums">
           已停用 {{ disabledToolCount }} 项
         </span>
-        <span class="ym-toolbox-note">零 Python 插件开销 · 统一 Go 引擎执行、按需启停与卡片管理</span>
+        <div v-if="scriptTools.length > 0" class="ym-toolbox-filter" role="tablist" aria-label="工具来源筛选">
+          <button
+            type="button"
+            class="ym-toolbox-filter-btn"
+            :class="{ 'is-active': originFilter === 'all' }"
+            @click="originFilter = 'all'"
+          >
+            全部 ({{ registryTools.length }})
+          </button>
+          <button
+            type="button"
+            class="ym-toolbox-filter-btn"
+            :class="{ 'is-active': originFilter === 'builtin' }"
+            @click="originFilter = 'builtin'"
+          >
+            内置 ({{ registryTools.length - scriptTools.length }})
+          </button>
+          <button
+            type="button"
+            class="ym-toolbox-filter-btn"
+            :class="{ 'is-active': originFilter === 'script' }"
+            @click="originFilter = 'script'"
+          >
+            脚本扩展 ({{ scriptTools.length }})
+          </button>
+        </div>
+        <span v-else class="ym-toolbox-note">内置 Go 引擎 + 单文件 .js 沙箱扩展（/data/tools）</span>
       </div>
       <div class="ym-toolbox-bar-actions">
+        <VBtn
+          size="small"
+          color="primary"
+          variant="flat"
+          prepend-icon="mdi-plus"
+          @click="openCreateScriptDialog"
+        >
+          新增脚本工具
+        </VBtn>
         <VBtn
           size="small"
           color="primary"
@@ -89,132 +225,71 @@ onMounted(() => {
       </div>
     </div>
 
-    <VCard v-if="visibleToolCount === 0" class="ym-toolbox-empty">
+    <VCard v-if="filteredVisibleCount === 0" class="ym-toolbox-empty">
       <VIcon icon="mdi-toolbox-outline" size="34" color="primary" />
-      <div class="ym-toolbox-empty-title">当前已隐藏全部工具卡片</div>
+      <div class="ym-toolbox-empty-title">
+        {{ visibleToolCount === 0 ? '当前已隐藏全部工具卡片' : '当前筛选分类暂无可见工具' }}
+      </div>
       <p class="ym-toolbox-empty-desc">
-        你可以在「管理工具箱」中重新勾选要显示的工具卡片，或一键切换场景预设。
+        你可以在「管理工具箱」中重新勾选要显示的卡片，或点击「新增脚本工具」添加自定义 .js 沙箱工具。
       </p>
-      <VBtn color="primary" variant="tonal" prepend-icon="mdi-tune-variant" @click="managerDialogOpen = true">
-        打开管理工具箱
-      </VBtn>
+      <div class="ym-toolbox-bar-actions">
+        <VBtn color="primary" variant="flat" prepend-icon="mdi-plus" @click="openCreateScriptDialog">
+          新增脚本工具
+        </VBtn>
+        <VBtn color="primary" variant="tonal" prepend-icon="mdi-tune-variant" @click="managerDialogOpen = true">
+          打开管理工具箱
+        </VBtn>
+      </div>
     </VCard>
 
     <div v-else class="ym-toolbox-grid">
-      <ToolboxToolCard
-        v-if="isToolVisible('qb_clean')"
-        icon="mdi-broom"
-        tone="sky"
-        name="QB 任务管家"
-        meta="qBittorrent · H&R 核验与安全清理"
-        description="三路 H&R 精准保护、单种详情页与站方状态页双重核验、非 H&R 自动快清、站点补标与孤儿空标签回收。"
-        :badge-text="cleanPolicy.enabled ? '每 10 分钟巡检' : '手动 / 演练'"
-        :badge-color="cleanPolicy.enabled ? 'success' : 'primary'"
-        :state-text="
-          isToolEnabled('qb_clean')
-            ? `保护中 ${butlerStatus.stats.protected_total} · 非 H&R ${cleanPolicy.after_complete_minutes} 分钟 · 缓冲 +${cleanPolicy.hr_buffer_hours}h`
-            : '已在管理工具箱停用 · 定时巡检暂停'
-        "
-        :enabled="isToolEnabled('qb_clean')"
-        :saving="savingToolId === 'qb_clean'"
-        @enable="handleUpdateToolPref({ id: 'qb_clean', enabled: true })"
-      >
-        <template #actions>
-          <VBtn size="small" color="primary" variant="tonal" @click="openButlerDialog">
-            打开工作台
-          </VBtn>
-        </template>
-      </ToolboxToolCard>
+      <ToolboxBuiltinCards
+        v-if="showBuiltinCards"
+        :busy="busy"
+        :running-tool-id="runningToolId"
+        :saving-tool-id="savingToolId"
+        :strm-enabled="strmEnabled"
+        :clean-policy="cleanPolicy"
+        :butler-status="butlerStatus"
+        :subscribe-guard-config="subscribeGuardConfig"
+        :linked-delete-config="linkedDeleteConfig"
+        :result-map="resultMap"
+        :is-tool-enabled="isToolEnabled"
+        :is-tool-visible="isToolVisible"
+        :format-job-state="formatJobState"
+        @open-butler="openButlerDialog"
+        @open-dialog="activeDialog = $event"
+        @open-result="activeResultToolId = $event"
+        @enable-tool="handleUpdateToolPref({ id: $event, enabled: true })"
+        @run-signin="runSiteSignInNow"
+        @trigger-job="(jobId, label) => triggerJob(jobId, label)"
+      />
 
-      <ToolboxToolCard
-        v-if="isToolVisible('tracker_replace')"
-        icon="mdi-swap-horizontal-circle-outline"
-        tone="amber"
-        name="批量替换 Tracker"
-        meta="种子维护 · 替代 TrackerEditor"
-        description="一键批量查找并替换 qBittorrent 队列中匹配种子的 Tracker 域名或 Passkey，站点换域名免逐条手改。"
-        badge-text="按需执行"
-        badge-color="warning"
-        :state-text="isToolEnabled('tracker_replace') ? '支持全量做种队列匹配' : '已在管理工具箱停用'"
-        :enabled="isToolEnabled('tracker_replace')"
-        :saving="savingToolId === 'tracker_replace'"
-        @enable="handleUpdateToolPref({ id: 'tracker_replace', enabled: true })"
-      >
-        <template #actions>
-          <VBtn
-            v-if="isToolEnabled('tracker_replace')"
-            size="small"
-            color="primary"
-            variant="tonal"
-            @click="activeDialog = 'tracker_replace'"
-          >
-            打开工具
-          </VBtn>
-        </template>
-      </ToolboxToolCard>
-
-      <ToolboxToolCard
-        v-if="isToolVisible('linked_delete')"
-        icon="mdi-delete-restore"
-        tone="rose"
-        name="Emby 联动删除"
-        :meta="strmEnabled ? '延迟回收站 · 替代 LinkedMediaDel' : '纯本地模式 · 替代 LinkedMediaDel'"
-        :description="
-          strmEnabled
-            ? '接收 Emby 删片 Webhook，同步清理本地整理文件或延迟移入云端回收站，倒计时结束前支持一键撤销。'
-            : '接收 Emby 删片 Webhook，延迟清理本地已整理媒体文件与字幕，倒计时结束前支持防误删（STRM 模块已关闭）。'
-        "
-        badge-text="每 1 分钟巡检"
-        badge-color="success"
-        :state-text="isToolEnabled('linked_delete') ? `延迟 ${linkedDeleteConfig.delay_seconds} 秒` : 'Webhook 与队列巡检已暂停'"
-        :enabled="isToolEnabled('linked_delete')"
-        :saving="savingToolId === 'linked_delete'"
-        @enable="handleUpdateToolPref({ id: 'linked_delete', enabled: true })"
-      >
-        <template #actions>
-          <VBtn
-            v-if="isToolEnabled('linked_delete') && strmEnabled"
-            size="small"
-            color="default"
-            variant="outlined"
-            @click="router.push('/strm')"
-          >
-            看队列
-          </VBtn>
-          <VBtn size="small" color="primary" variant="tonal" @click="activeDialog = 'linked_delete'">
-            配置
-          </VBtn>
-        </template>
-      </ToolboxToolCard>
-
-      <ToolboxToolCard
-        v-if="isToolVisible('subscribe_guard')"
-        icon="mdi-shield-check-outline"
-        tone="emerald"
-        name="追剧保护助手"
-        meta="订阅守护 · 替代 SubscribeAssistant"
-        description="自动执行长期无更新休眠、洗版单集提升全季、卡死种子超时换源以及手动删种后自动补搜。"
-        :badge-text="subscribeGuardConfig.enabled ? '每 30 分钟' : '已停用'"
-        :badge-color="subscribeGuardConfig.enabled ? 'success' : 'default'"
-        :state-text="
-          !isToolEnabled('subscribe_guard')
-            ? '已在管理工具箱停用 · 定时巡检暂停'
-            : resultMap.subscribe_guards
-              ? formatJobState('subscribe_guards')
-              : `${subscribeGuardConfig.idle_days} 天休眠 · ${subscribeGuardConfig.stall_hours}h 换源`
-        "
-        :enabled="isToolEnabled('subscribe_guard')"
-        :saving="savingToolId === 'subscribe_guard'"
-        @enable="handleUpdateToolPref({ id: 'subscribe_guard', enabled: true })"
-      >
-        <template #actions>
-          <template v-if="isToolEnabled('subscribe_guard')">
+      <template v-if="showScriptCards">
+        <ToolboxToolCard
+          v-for="tool in visibleScriptTools"
+          :key="tool.id"
+          :icon="tool.icon || 'mdi-script-text-outline'"
+          :tone="resolveTone(tool.tone)"
+          :name="tool.name"
+          :meta="tool.meta"
+          :description="tool.description"
+          origin-tag="脚本扩展"
+          :badge-text="tool.load_error ? '语法错误' : tool.schedule_text"
+          :badge-color="tool.load_error ? 'error' : tool.has_schedule ? 'success' : 'warning'"
+          :state-text="formatScriptState(tool)"
+          :enabled="tool.enabled"
+          :saving="savingToolId === tool.id"
+          @enable="handleUpdateToolPref({ id: tool.id, enabled: true })"
+        >
+          <template #actions>
             <VBtn
-              v-if="resultMap.subscribe_guards"
+              v-if="hasScriptResult(tool)"
               size="small"
               color="default"
               variant="text"
-              @click="activeResultToolId = 'subscribe_guards'"
+              @click="openScriptResult(tool)"
             >
               看结果
             </VBtn>
@@ -222,94 +297,58 @@ onMounted(() => {
               size="small"
               color="default"
               variant="outlined"
-              :loading="runningToolId === 'subscribe_guards'"
-              :disabled="busy || (runningToolId !== null && runningToolId !== 'subscribe_guards')"
-              @click="triggerJob('subscribe_guards', '追剧保护巡检')"
+              @click="openEditScriptDialog(tool.id)"
             >
-              立即巡检
+              代码
             </VBtn>
-          </template>
-          <VBtn size="small" color="primary" variant="tonal" @click="activeDialog = 'subscribe_guard'">
-            配置
-          </VBtn>
-        </template>
-      </ToolboxToolCard>
-
-      <ToolboxToolCard
-        v-if="isToolVisible('site_signin')"
-        icon="mdi-calendar-check-outline"
-        tone="sky"
-        name="站点自动签到"
-        meta="NexusPHP · 替代 AutoSignIn"
-        description="纯轻量 HTTP 自动为已启用的标准 NexusPHP 站点执行每日签到，自动识别无签到页站点并支持一键忽略。"
-        badge-text="每 12 小时"
-        badge-color="success"
-        :state-text="isToolEnabled('site_signin') ? formatJobState('site_signin') : '已在管理工具箱停用 · 自动签到暂停'"
-        :enabled="isToolEnabled('site_signin')"
-        :saving="savingToolId === 'site_signin'"
-        @enable="handleUpdateToolPref({ id: 'site_signin', enabled: true })"
-      >
-        <template #actions>
-          <template v-if="isToolEnabled('site_signin')">
             <VBtn
-              v-if="resultMap.site_signin"
+              v-if="tool.config_mode === 'schema' && !tool.load_error"
               size="small"
               color="default"
               variant="outlined"
-              @click="activeResultToolId = 'site_signin'"
+              @click="openScriptConfigDialog(tool)"
             >
-              看结果
+              配置
             </VBtn>
             <VBtn
+              v-if="tool.enabled && !tool.load_error"
               size="small"
               color="primary"
               variant="tonal"
-              :loading="runningToolId === 'site_signin'"
-              :disabled="busy || (runningToolId !== null && runningToolId !== 'site_signin')"
-              @click="runSiteSignInNow"
+              :loading="runningToolId === scriptResultKey(tool.id)"
+              :disabled="busy || (runningToolId !== null && runningToolId !== scriptResultKey(tool.id))"
+              @click="handleRunScript(tool)"
             >
-              立即签到
+              立即执行
             </VBtn>
           </template>
-        </template>
-      </ToolboxToolCard>
-
-      <ToolboxToolCard
-        v-if="isToolVisible('remote_identifiers')"
-        icon="mdi-cloud-sync-outline"
-        tone="slate"
-        name="远程识别词同步"
-        meta="WASM 识别核 · 替代 RemoteIdentifiers"
-        description="定时同步远端共享自定义识别词并实时热加载到内置 Rust WASM 识别引擎，提升冷门番剧命中率。"
-        badge-text="每 24 小时"
-        badge-color="success"
-        :state-text="
-          isToolEnabled('remote_identifiers')
-            ? formatJobState('remote_identifiers')
-            : '已在管理工具箱停用 · 定时同步暂停'
-        "
-        :enabled="isToolEnabled('remote_identifiers')"
-        :saving="savingToolId === 'remote_identifiers'"
-        @enable="handleUpdateToolPref({ id: 'remote_identifiers', enabled: true })"
-      >
-        <template #actions>
-          <VBtn size="small" color="default" variant="outlined" @click="router.push('/setting?tab=rule')">
-            看规则
-          </VBtn>
-          <VBtn
-            v-if="isToolEnabled('remote_identifiers')"
-            size="small"
-            color="primary"
-            variant="tonal"
-            :loading="runningToolId === 'remote_identifiers'"
-            :disabled="busy || (runningToolId !== null && runningToolId !== 'remote_identifiers')"
-            @click="triggerJob('remote_identifiers', '远程识别词同步')"
-          >
-            立即同步
-          </VBtn>
-        </template>
-      </ToolboxToolCard>
+        </ToolboxToolCard>
+      </template>
     </div>
+
+    <ToolboxScriptEditorDialog
+      v-model="scriptEditorOpen"
+      :mode="scriptEditorMode"
+      :script-id="scriptEditorId"
+      :code="scriptEditorCode"
+      :load-error="scriptEditorLoadError"
+      :templates="templates"
+      :saving="scriptSaving"
+      :testing="scriptTesting"
+      :deleting="scriptDeleting"
+      @save="handleSaveScript"
+      @test="handleTestScript"
+      @delete="handleDeleteScript"
+    />
+
+    <ToolboxSchemaDialog
+      v-model="schemaDialogOpen"
+      :busy="schemaSaving"
+      :tool="schemaTool"
+      :initial-config="schemaConfig"
+      :configured-secret-keys="schemaSecretKeys"
+      @save="handleSaveScriptConfig"
+    />
 
     <ToolboxManagerDialog
       v-model="managerDialogOpen"
@@ -353,7 +392,7 @@ onMounted(() => {
       :record="activeResultRecord"
       :busy="runningToolId !== null"
       @close="activeResultToolId = null"
-      @rerun="handleResultRerun"
+      @rerun="handleAnyResultRerun"
       @toggle-ignore="toggleSignInIgnore"
     />
   </div>
@@ -398,8 +437,42 @@ onMounted(() => {
 
 .ym-toolbox-bar-actions {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.ym-toolbox-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--ym-border);
+  border-radius: 999px;
+  background: var(--ym-surface-2);
+}
+
+.ym-toolbox-filter-btn {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ym-ink-muted);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+
+  &:hover {
+    color: var(--ym-ink);
+  }
+
+  &.is-active {
+    background: var(--ym-surface);
+    color: var(--ym-ink);
+    box-shadow: var(--ym-shadow-sm);
+  }
 }
 
 .ym-toolbox-empty {

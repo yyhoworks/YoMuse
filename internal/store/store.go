@@ -485,6 +485,12 @@ func (s *Store) GetSetting(ctx context.Context, key string) (string, bool, error
 	return plain, true, nil
 }
 
+// DeleteSetting removes a key from the settings table if present.
+func (s *Store) DeleteSetting(ctx context.Context, key string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM settings WHERE key = ?`, key)
+	return err
+}
+
 // RevokeToken persists a revoked token identifier until its expiry timestamp and prunes expired rows.
 func (s *Store) RevokeToken(ctx context.Context, jti string, exp, now int64) error {
 	if jti == "" {

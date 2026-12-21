@@ -74,4 +74,22 @@ func TestStrmEnabledPrecedenceAndEndpoints(t *testing.T) {
 	if envResp.Data["ENABLE_STRM"] != true {
 		t.Fatalf("expected env ENABLE_STRM=true, got %+v", envResp.Data["ENABLE_STRM"])
 	}
+
+	// 3. Generic setting endpoints MUST NOT expose or overwrite ToolScriptConfig:* secrets.
+	_ = st.SetSetting(t.Context(), "ToolScriptConfig:demo", `{"api_token":"secret-xyz"}`)
+	recGetScriptCfg := httptest.NewRecorder()
+	mux.ServeHTTP(recGetScriptCfg, httptest.NewRequest(http.MethodGet, "/api/v1/system/setting/ToolScriptConfig:demo", nil))
+	if recGetScriptCfg.Code != http.StatusForbidden {
+		t.Fatalf("GET ToolScriptConfig via generic setting expected 403, got %d", recGetScriptCfg.Code)
+	}
+	recSetScriptCfg := httptest.NewRecorder()
+	mux.ServeHTTP(recSetScriptCfg, httptest.NewRequest(http.MethodPost, "/api/v1/system/setting/ToolScriptConfig:demo", strings.NewReader(`{}`)))
+	if recSetScriptCfg.Code != http.StatusForbidden {
+		t.Fatalf("POST ToolScriptConfig via generic setting expected 403, got %d", recSetScriptCfg.Code)
+	}
+	recQueryScriptCfg := httptest.NewRecorder()
+	mux.ServeHTTP(recQueryScriptCfg, httptest.NewRequest(http.MethodGet, "/api/v1/system/settings?setting_key=ToolScriptConfig:demo", nil))
+	if strings.Contains(recQueryScriptCfg.Body.String(), "secret-xyz") {
+		t.Fatalf("compat query endpoint leaked script secret: %s", recQueryScriptCfg.Body.String())
+	}
 }

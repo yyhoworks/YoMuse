@@ -10,11 +10,28 @@ export type ToolboxPresetId = 'full' | 'local' | 'lite'
 export interface ToolboxFieldSchema {
   key: string
   label: string
-  type: 'text' | 'number' | 'switch' | 'select' | 'textarea'
+  type: 'text' | 'password' | 'number' | 'switch' | 'select' | 'textarea'
   default?: unknown
   placeholder?: string
   hint?: string
   options?: string[]
+}
+
+export interface ScriptRunItemPayload {
+  key: string
+  label: string
+  status: 'ok' | 'skip' | 'error'
+  badge: string
+  detail: string
+}
+
+export interface ScriptRunResultPayload {
+  summary: string
+  short_summary: string
+  level: 'success' | 'info' | 'warning' | 'error'
+  time: string
+  duration_ms: number
+  items: ScriptRunItemPayload[]
 }
 
 export interface ToolboxRegistryItem {
@@ -26,6 +43,7 @@ export interface ToolboxRegistryItem {
   icon: string
   tone: string
   job_id?: string
+  schedule_cron?: string
   schedule_text: string
   has_schedule: boolean
   config_mode: 'custom' | 'schema' | 'none'
@@ -33,15 +51,37 @@ export interface ToolboxRegistryItem {
   schema?: ToolboxFieldSchema[]
   enabled: boolean
   visible: boolean
+  running?: boolean
+  load_error?: string
   job_status?: string
+  next_run?: string
   last_run?: string
   last_err?: string
+  last_result?: ScriptRunResultPayload
 }
 
 export interface ToolboxRegistryResponse {
   preset: string
   strm_enabled: boolean
+  tools_dir?: string
   tools: ToolboxRegistryItem[]
+}
+
+export interface ScriptTemplateItem {
+  id: string
+  name: string
+  category: string
+  description: string
+  code: string
+}
+
+export interface ScriptDetailResponse {
+  id: string
+  code: string
+  descriptor: ToolboxRegistryItem
+  load_error?: string
+  config: Record<string, unknown>
+  configured_secret_keys: string[]
 }
 
 export const DEFAULT_TOOLBOX_REGISTRY: ToolboxRegistryItem[] = [

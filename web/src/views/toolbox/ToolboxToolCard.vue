@@ -7,6 +7,7 @@ defineProps<{
   description: string
   badgeText: string
   badgeColor: string
+  originTag?: string
   stateText: string
   enabled: boolean
   saving?: boolean
@@ -24,7 +25,10 @@ const emit = defineEmits<{
         <VIcon :icon="icon" size="21" />
       </div>
       <div class="ym-tool-titles">
-        <div class="ym-tool-name">{{ name }}</div>
+        <div class="ym-tool-name-row">
+          <span class="ym-tool-name">{{ name }}</span>
+          <span v-if="originTag" class="ym-tool-origin-tag">{{ originTag }}</span>
+        </div>
         <div class="ym-tool-meta">{{ meta }}</div>
       </div>
       <VChip size="x-small" :color="enabled ? badgeColor : 'default'" variant="tonal">
@@ -127,12 +131,33 @@ const emit = defineEmits<{
   min-inline-size: 0;
 }
 
+.ym-tool-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+}
+
 .ym-tool-name {
   color: var(--ym-ink);
   font-size: 0.96875rem;
   font-weight: 680;
   letter-spacing: -0.01em;
   line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ym-tool-origin-tag {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border: 1px solid var(--ym-border-strong);
+  border-radius: 6px;
+  background: var(--ym-surface-2);
+  color: var(--ym-ink-muted);
+  font-size: 0.6875rem;
+  font-weight: 620;
 }
 
 .ym-tool-meta {

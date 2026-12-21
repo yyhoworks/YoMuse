@@ -1,13 +1,10 @@
 import api from '@/api'
-import { getActivePinia } from 'pinia'
-import { useGlobalSettingsStore } from '@/stores/global'
-import { isStrmEnabled } from '@/utils/strmFeature'
 import { useToast } from 'vue-toastification'
 import { normalizePolicyFromServer } from './butlerHelpers'
+import { useToolboxRegistry } from './useToolboxRegistry'
 import {
   DEFAULT_AUTO_CLEAN_POLICY,
   DEFAULT_SUBSCRIBE_GUARD_CONFIG,
-  DEFAULT_TOOLBOX_REGISTRY,
   type AutoCleanPolicy,
   type AutoCleanReport,
   type ButlerStatusResponse,
@@ -16,8 +13,6 @@ import {
   type SiteSignInItem,
   type SubscribeGuardConfig,
   type ToolboxDialogKind,
-  type ToolboxPresetId,
-  type ToolboxRegistryItem,
   type ToolboxRegistryResponse,
   type ToolResultRecord,
 } from './toolboxTypes'
@@ -40,50 +35,12 @@ export function useToolboxState() {
   const loading = ref(false)
   const busy = ref(false)
   const runningToolId = ref<string | null>(null)
-  const savingToolId = ref<string | null>(null)
   const activeDialog = ref<ToolboxDialogKind>(null)
-  const managerDialogOpen = ref(false)
   const activeResultToolId = ref<string | null>(null)
-  const activePreset = ref<string>('full')
-  const registryTools = ref<ToolboxRegistryItem[]>(DEFAULT_TOOLBOX_REGISTRY.map(item => ({ ...item })))
-  const strmEnabledFallback = ref(true)
+  const resultMap = reactive<Record<string, ToolResultRecord>>({})
 
-  const strmEnabled = computed(() => {
-    if (getActivePinia()) return isStrmEnabled()
-    return strmEnabledFallback.value
-  })
-
-  function syncGlobalStrmFlag(enabled: boolean) {
-    strmEnabledFallback.value = enabled
-    if (getActivePinia()) {
-      const store = useGlobalSettingsStore()
-      store.setData({ ...store.getData, ENABLE_STRM: enabled })
-    }
-  }
-
-  function applyRegistrySnapshot(snap: ToolboxRegistryResponse | null) {
-    if (!snap || typeof snap !== 'object') return
-    if (typeof snap.preset === 'string' && snap.preset.trim()) {
-      activePreset.value = snap.preset.trim()
-    }
-    if (typeof snap.strm_enabled === 'boolean') {
-      syncGlobalStrmFlag(snap.strm_enabled)
-    }
-    if (Array.isArray(snap.tools) && snap.tools.length > 0) {
-      registryTools.value = snap.tools
-    }
-  }
-
-  function isToolEnabled(id: string): boolean {
-    return registryTools.value.find(item => item.id === id)?.enabled ?? true
-  }
-
-  function isToolVisible(id: string): boolean {
-    return registryTools.value.find(item => item.id === id)?.visible ?? true
-  }
-
-  const visibleToolCount = computed(() => registryTools.value.filter(item => item.visible).length)
-  const disabledToolCount = computed(() => registryTools.value.filter(item => !item.enabled).length)
+  const registry = useToolboxRegistry({ busy, resultMap })
+  const { applyRegistrySnapshot } = registry
 
   const cleanPolicy = ref<AutoCleanPolicy>({ ...DEFAULT_AUTO_CLEAN_POLICY })
   const cleanReport = ref<AutoCleanReport | null>(null)
@@ -128,7 +85,6 @@ export function useToolboxState() {
   })
   const jobs = ref<SchedulerJobInfo[]>([])
   const excludedSignInSites = ref<string[]>([])
-  const resultMap = reactive<Record<string, ToolResultRecord>>({})
 
   const activeResultRecord = computed(() =>
     activeResultToolId.value ? (resultMap[activeResultToolId.value] ?? null) : null,
@@ -249,43 +205,6 @@ export function useToolboxState() {
       }
     } finally {
       loading.value = false
-    }
-  }
-
-  async function handleUpdateToolPref(payload: { id: string; enabled?: boolean; visible?: boolean }) {
-    savingToolId.value = payload.id
-    try {
-      const res = await api.post<ToolboxRegistryResponse>('toolbox/preferences', payload, { feedback: 'silent' })
-      applyRegistrySnapshot(unwrapData<ToolboxRegistryResponse>(res))
-      const tool = registryTools.value.find(item => item.id === payload.id)
-      const name = tool?.name ?? payload.id
-      if (typeof payload.enabled === 'boolean') {
-        toast.success(payload.enabled ? `已启用「${name}」` : `已停用「${name}」，关联定时任务已暂停`)
-      } else if (typeof payload.visible === 'boolean') {
-        toast.info(payload.visible ? `已在工具箱显示「${name}」` : `已隐藏「${name}」卡片`)
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : '更新工具箱偏好失败')
-    } finally {
-      savingToolId.value = null
-    }
-  }
-
-  async function handleApplyPreset(preset: ToolboxPresetId) {
-    busy.value = true
-    try {
-      const res = await api.post<ToolboxRegistryResponse>('toolbox/preset', { preset }, { feedback: 'silent' })
-      applyRegistrySnapshot(unwrapData<ToolboxRegistryResponse>(res))
-      const labelMap: Record<ToolboxPresetId, string> = {
-        full: '全功能（PT + 网盘）',
-        local: '纯本地 PT 玩家',
-        lite: '极简追剧模式',
-      }
-      toast.success(`已切换至「${labelMap[preset]}」预设`)
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : '应用预设失败')
-    } finally {
-      busy.value = false
     }
   }
 
@@ -552,20 +471,10 @@ export function useToolboxState() {
     loading,
     busy,
     runningToolId,
-    savingToolId,
     activeDialog,
-    managerDialogOpen,
     activeResultToolId,
     activeResultRecord,
-    activePreset,
-    registryTools,
-    visibleToolCount,
-    disabledToolCount,
-    strmEnabled,
-    isToolEnabled,
-    isToolVisible,
-    handleUpdateToolPref,
-    handleApplyPreset,
+    ...registry,
     cleanPolicy,
     cleanReport,
     butlerStatus,

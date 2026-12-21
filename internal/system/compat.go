@@ -497,7 +497,7 @@ func (s *Service) handleUnsupportedManageAction(listField string) http.HandlerFu
 func (s *Service) handleQuerySystemSettings(w http.ResponseWriter, r *http.Request) {
 	key := strings.TrimSpace(r.URL.Query().Get("setting_key"))
 	items := make([]map[string]any, 0, 1)
-	if key != "" {
+	if key != "" && !isRestrictedScriptSettingKey(key) {
 		raw, ok, err := s.store.GetSetting(r.Context(), key)
 		if err == nil && ok {
 			sensitive := isSensitiveSettingKey(key)
