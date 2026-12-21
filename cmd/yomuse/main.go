@@ -33,7 +33,7 @@ import (
 	"github.com/yyhoworks/YoMuse/internal/transfer"
 )
 
-var Version = "v0.4.0"
+var Version = "v0.5.0"
 
 func envOr(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
@@ -206,69 +206,9 @@ func main() {
 	}
 	tbSvc := toolbox.New(st, sysSvc)
 	tbSvc.SetBaseContext(ctx)
-	tbSvc.SetScriptDeps(toolbox.ScriptDeps{
-		Version:     sysSvc.Version,
-		StrmEnabled: sysSvc.StrmEnabled,
-		SendNotify: func(c context.Context, title, text string) error {
-			return notifySvc.Send(c, notify.Event{Type: "Manual", Title: title, Text: text})
-		},
-		ListTorrents: func(c context.Context) ([]toolbox.TorrentBrief, error) {
-			list, err := dlSvc.ListTorrents(c)
-			if err != nil {
-				return nil, err
-			}
-			out := make([]toolbox.TorrentBrief, 0, len(list))
-			for _, t := range list {
-				out = append(out, toolbox.TorrentBrief{
-					Hash:         t.Hash,
-					Name:         t.Name,
-					State:        t.State,
-					Category:     t.Category,
-					Tags:         t.Tags,
-					Tracker:      t.Tracker,
-					Ratio:        t.Ratio,
-					Size:         t.Size,
-					Progress:     t.Progress,
-					SeedingTime:  t.SeedingTime,
-					AddedOn:      t.AddedOn,
-					CompletionOn: t.CompletionOn,
-				})
-			}
-			return out, nil
-		},
-		ListSubscribes: func(c context.Context) ([]toolbox.SubscribeBrief, error) {
-			list, err := subSvc.List(c)
-			if err != nil {
-				return nil, err
-			}
-			out := make([]toolbox.SubscribeBrief, 0, len(list))
-			for _, sub := range list {
-				out = append(out, toolbox.SubscribeBrief{
-					ID:           sub.ID,
-					Name:         sub.Name,
-					Year:         sub.Year,
-					Type:         sub.Type,
-					TMDBID:       sub.TmdbID,
-					Season:       sub.Season,
-					State:        sub.State,
-					TotalEpisode: sub.TotalEpisode,
-					LackEpisode:  sub.LackEpisode,
-					LastUpdate:   sub.UpdatedAt,
-				})
-			}
-			return out, nil
-		},
-		EmbyStats: func(c context.Context) toolbox.MediaStatsBrief {
-			st, _ := sysSvc.FetchMediaServerStatistic(c)
-			return toolbox.MediaStatsBrief{
-				MovieCount:   st.MovieCount,
-				TVCount:      st.TVCount,
-				EpisodeCount: st.EpisodeCount,
-				UserCount:    st.UserCount,
-			}
-		},
-		EmbyGet: sysSvc.QueryMediaServerJSON,
-	})
+	tbSvc.SetScriptDeps(buildToolboxScriptDeps(st, sysSvc, notifySvc, dlSvc, siteSvc, subSvc, trSvc, discSvc))
+	authSvc.SetScriptWebhookVerifier(tbSvc.VerifyWebhookRequest)
+	wireEventBridges(dlSvc, subSvc, trSvc, cloudSvc, discSvc, notifySvc, tbSvc)
 	sysSvc.SetJobEnabledCheck(tbSvc.IsJobEnabled)
 	sysSvc.SetOnStrmToggled(func(enabled bool) {
 		if !enabled {

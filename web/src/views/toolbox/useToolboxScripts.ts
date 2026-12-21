@@ -4,6 +4,7 @@ import type {
   ScriptDetailResponse,
   ScriptRunResultPayload,
   ScriptTemplateItem,
+  SimulateScriptResponse,
   ToolboxRegistryItem,
   ToolboxRegistryResponse,
   ToolResultRecord,
@@ -53,12 +54,18 @@ export function useToolboxScripts(deps: {
   const templates = ref<ScriptTemplateItem[]>([])
   const scriptEditorOpen = ref(false)
   const scriptEditorMode = ref<'create' | 'edit'>('create')
+  const scriptEditorInitialTab = ref<'code' | 'triggers' | 'sim'>('code')
   const scriptEditorId = ref('')
   const scriptEditorCode = ref('')
   const scriptEditorLoadError = ref('')
+  const scriptWebhookToken = ref('')
   const scriptSaving = ref(false)
   const scriptTesting = ref(false)
+  const scriptSimulating = ref(false)
+  const scriptRotatingWebhook = ref(false)
   const scriptDeleting = ref(false)
+  const scriptSimOutput = ref<SimulateScriptResponse | null>(null)
+  const scriptSimError = ref('')
 
   const schemaDialogOpen = ref(false)
   const schemaTool = ref<ToolboxRegistryItem | null>(null)
@@ -82,13 +89,17 @@ export function useToolboxScripts(deps: {
   async function openCreateScriptDialog() {
     await ensureTemplatesLoaded()
     scriptEditorMode.value = 'create'
+    scriptEditorInitialTab.value = 'code'
     scriptEditorId.value = ''
     scriptEditorCode.value = ''
     scriptEditorLoadError.value = ''
+    scriptWebhookToken.value = ''
+    scriptSimOutput.value = null
+    scriptSimError.value = ''
     scriptEditorOpen.value = true
   }
 
-  async function openEditScriptDialog(id: string) {
+  async function openEditScriptDialog(id: string, tab: 'code' | 'triggers' | 'sim' = 'code') {
     try {
       const res = await api.get<ScriptDetailResponse>(`toolbox/scripts/${encodeURIComponent(id)}`, { feedback: 'silent' })
       const detail = unwrapData<ScriptDetailResponse>(res)
@@ -97,9 +108,13 @@ export function useToolboxScripts(deps: {
         return
       }
       scriptEditorMode.value = 'edit'
+      scriptEditorInitialTab.value = tab
       scriptEditorId.value = detail.id
       scriptEditorCode.value = detail.code
       scriptEditorLoadError.value = detail.load_error ?? ''
+      scriptWebhookToken.value = detail.webhook_token ?? ''
+      scriptSimOutput.value = null
+      scriptSimError.value = ''
       scriptEditorOpen.value = true
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '读取脚本失败')
@@ -184,6 +199,60 @@ export function useToolboxScripts(deps: {
     }
   }
 
+  async function handleSimulateScript(payload: {
+    id: string
+    code: string
+    mode: 'run' | 'event' | 'webhook'
+    event_name: string
+    payload: unknown
+    dry_run: boolean
+  }) {
+    scriptSimulating.value = true
+    scriptSimError.value = ''
+    try {
+      const res = await api.post<SimulateScriptResponse>('toolbox/scripts/simulate', payload, { feedback: 'silent' })
+      const data = unwrapData<SimulateScriptResponse>(res)
+      scriptSimOutput.value = data
+      if (data?.result?.summary) {
+        toast.info(data.result.summary)
+      }
+    } catch (err) {
+      scriptSimError.value = err instanceof Error ? err.message : '脚本模拟试跑失败'
+      toast.error(scriptSimError.value)
+    } finally {
+      scriptSimulating.value = false
+    }
+  }
+
+  async function handleRotateWebhookToken(id: string) {
+    scriptRotatingWebhook.value = true
+    try {
+      const res = await api.post<{ webhook_token?: string }>(
+        `toolbox/scripts/${encodeURIComponent(id)}/webhook/rotate`,
+        {},
+        { feedback: 'silent' },
+      )
+      const data = unwrapData<{ webhook_token?: string }>(res)
+      if (data?.webhook_token) {
+        scriptWebhookToken.value = data.webhook_token
+        toast.success('脚本 Webhook 密钥已重置')
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '重置 Webhook 密钥失败')
+    } finally {
+      scriptRotatingWebhook.value = false
+    }
+  }
+
+  async function copyScriptWebhookUrl(url: string) {
+    try {
+      await navigator.clipboard.writeText(url)
+      toast.success('脚本 Webhook 地址已复制')
+    } catch {
+      toast.info('请手动复制 Webhook 地址')
+    }
+  }
+
   async function handleSaveScriptConfig(payload: { id: string; config: Record<string, unknown> }) {
     schemaSaving.value = true
     try {
@@ -247,12 +316,18 @@ export function useToolboxScripts(deps: {
     templates,
     scriptEditorOpen,
     scriptEditorMode,
+    scriptEditorInitialTab,
     scriptEditorId,
     scriptEditorCode,
     scriptEditorLoadError,
+    scriptWebhookToken,
     scriptSaving,
     scriptTesting,
+    scriptSimulating,
+    scriptRotatingWebhook,
     scriptDeleting,
+    scriptSimOutput,
+    scriptSimError,
     schemaDialogOpen,
     schemaTool,
     schemaConfig,
@@ -264,6 +339,9 @@ export function useToolboxScripts(deps: {
     handleSaveScript,
     handleDeleteScript,
     handleTestScript,
+    handleSimulateScript,
+    handleRotateWebhookToken,
+    copyScriptWebhookUrl,
     handleSaveScriptConfig,
     handleRunScript,
   }

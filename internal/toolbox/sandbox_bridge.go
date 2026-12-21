@@ -94,6 +94,10 @@ func buildJSContextObject(vm *goja.Runtime, env *scriptExecEnv, cfg map[string]a
 
 	notifyObj := vm.NewObject()
 	_ = notifyObj.Set("send", func(title, text string) bool {
+		if env.dryRun {
+			env.appendLog("info", fmt.Sprintf("[DRY-RUN] ctx.notify.send(%q, %q)", strings.TrimSpace(title), strings.TrimSpace(text)))
+			return true
+		}
 		if env.deps.SendNotify == nil {
 			return false
 		}
@@ -170,6 +174,7 @@ func buildJSContextObject(vm *goja.Runtime, env *scriptExecEnv, cfg map[string]a
 	})
 	_ = obj.Set("kv", kvObj)
 
+	attachJSContextV2Bindings(vm, obj, qbObj, subObj, embyObj, env)
 	return obj
 }
 
@@ -215,6 +220,20 @@ func toInt(v any) int {
 	}
 }
 
+const (
+	maxResultItems        = 200
+	maxResultSummaryRunes = 1024
+	maxResultFieldRunes   = 512
+)
+
+func truncateRunes(s string, maxLen int) string {
+	r := []rune(s)
+	if len(r) <= maxLen {
+		return s
+	}
+	return string(r[:maxLen]) + "…"
+}
+
 func normalizeScriptResult(raw goja.Value, logs []scriptLogEntry, elapsed time.Duration) ScriptRunResult {
 	res := ScriptRunResult{
 		Summary:      "脚本执行完成",
@@ -250,6 +269,9 @@ func normalizeScriptResult(raw goja.Value, logs []scriptLogEntry, elapsed time.D
 			}
 			if rawItems, ok := v["items"].([]any); ok {
 				for idx, it := range rawItems {
+					if len(res.Items) >= maxResultItems {
+						break
+					}
 					m, ok := it.(map[string]any)
 					if !ok {
 						continue
@@ -278,15 +300,17 @@ func normalizeScriptResult(raw goja.Value, logs []scriptLogEntry, elapsed time.D
 					}
 					res.Items = append(res.Items, ScriptRunItem{
 						Key:    fmt.Sprintf("item-%d", idx),
-						Label:  label,
+						Label:  truncateRunes(label, maxResultFieldRunes),
 						Status: status,
-						Badge:  badge,
-						Detail: detail,
+						Badge:  truncateRunes(badge, 64),
+						Detail: truncateRunes(detail, maxResultFieldRunes),
 					})
 				}
 			}
 		}
 	}
+	res.Summary = truncateRunes(res.Summary, maxResultSummaryRunes)
+	res.ShortSummary = truncateRunes(res.ShortSummary, 160)
 
 	if len(res.Items) == 0 && len(logs) > 0 {
 		for idx, lg := range logs {

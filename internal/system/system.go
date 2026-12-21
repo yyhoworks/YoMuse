@@ -422,7 +422,10 @@ func (s *Service) handleSetEnv(w http.ResponseWriter, r *http.Request) {
 
 func isRestrictedScriptSettingKey(key string) bool {
 	k := strings.TrimSpace(key)
-	return strings.HasPrefix(k, "ToolScriptConfig:") || strings.HasPrefix(k, "ToolScriptKV:")
+	return strings.HasPrefix(k, "ToolScriptConfig:") ||
+		strings.HasPrefix(k, "ToolScriptKV:") ||
+		strings.HasPrefix(k, "ToolScriptWebhookToken:") ||
+		k == "ToolSubscribeGuardState"
 }
 
 func (s *Service) handleGetSetting(w http.ResponseWriter, r *http.Request) {

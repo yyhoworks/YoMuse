@@ -30,7 +30,7 @@ func StarterTemplates() []ScriptTemplate {
 }
 
 exports.schema = [
-  { key: 'base_url', label: 'OpenList 地址', type: 'text', default: 'http://192.168.1.10:5244', placeholder: 'http://192.168.1.10:5244' },
+  { key: 'base_url', label: 'OpenList 地址', type: 'text', default: 'http://192.168.1.x:5244', placeholder: 'http://192.168.1.x:5244' },
   { key: 'token', label: 'API Token', type: 'password', placeholder: '在 OpenList 管理后台复制 Token' },
   { key: 'paths', label: '待刷新目录（每行一个）', type: 'textarea', default: '/movies\n/tv', hint: '按顺序依次触发目录刷新' },
   { key: 'notify_on_fail', label: '刷新失败时发送系统通知', type: 'switch', default: true },
@@ -204,6 +204,143 @@ exports.run = function (ctx) {
     short_summary: '订阅 ' + subs.length + ' · 缺集 ' + lackingCount,
     level: 'success',
     items,
+  }
+}
+`,
+		},
+		{
+			ID:          "torrent_classifier",
+			Name:        "种子关键字自动分类打标",
+			Category:    "事件驱动",
+			Description: "监听 download.added 事件，按 4K/REMUX/国漫/合集正则自动设置 qB 分类与标签。",
+			Code: `exports.meta = {
+  id: 'torrent_classifier',
+  name: '种子自动分类打标',
+  meta: 'qB 规则 · 替代 TorrentClassifier',
+  description: '推种入队瞬间按 4K / REMUX / 国漫 / 合集正则自动分配 qB 分类、标签与限速。',
+  icon: 'mdi-tag-multiple-outline',
+  tone: 'amber',
+  events: ['download.added'],
+  permissions: ['qb.write'],
+}
+
+exports.schema = [
+  { key: 'anime_cat', label: '动画默认分类', type: 'text', default: 'anime' },
+  { key: 'remux_tag', label: '高码率标签', type: 'text', default: '4K-REMUX' },
+  { key: 'up_limit_kbps', label: '高码率上传限速（KB/s，0 不限）', type: 'number', default: 0 },
+]
+
+exports.onEvent = function (ev, ctx) {
+  const name = String(ev.title || ev.name || '')
+  const hash = String(ev.hash || '')
+  const tags = []
+  if (/2160p|4K|REMUX/i.test(name)) tags.push(String(ctx.config.remux_tag || '4K-REMUX'))
+  if (/BDRip|Anime|番剧|国漫/i.test(name)) {
+    if (hash) ctx.qb.setCategory(hash, String(ctx.config.anime_cat || 'anime'))
+    tags.push('动画')
+  }
+  if (hash && tags.length > 0) ctx.qb.addTags(hash, tags)
+  const upK = Number(ctx.config.up_limit_kbps || 0)
+  if (hash && upK > 0 && /2160p|4K|REMUX/i.test(name)) {
+    ctx.qb.setLimit(hash, -1, Math.round(upK * 1024))
+  }
+  return {
+    summary: tags.length ? '已自动分类打标：' + tags.join(', ') : '未命中分类规则',
+    short_summary: tags.length ? tags.join('/') : '跳过',
+    items: [{ label: name || '未知任务', status: tags.length ? 'ok' : 'skip', badge: tags.join('/') || '跳过' }],
+  }
+}
+`,
+		},
+		{
+			ID:          "plex_localization",
+			Name:        "Plex / Emby 中文拼音排序",
+			Category:    "入库 + 定时",
+			Description: "监听 transfer.done，使用内置 ctx.text.pinyin 零依赖生成首字母排序键并写回媒体库。",
+			Code: `exports.meta = {
+  id: 'plex_localization',
+  name: 'Plex / Emby 中文拼音排序',
+  meta: '媒体库增强 · 替代 PlexLocalization',
+  description: '监听入库完成事件，利用内置中文拼音与繁简转换生成首字母排序键写回媒体库。',
+  icon: 'mdi-sort-alphabetical-ascending',
+  tone: 'emerald',
+  events: ['transfer.done'],
+  schedule: '0 3 * * *',
+  schedule_text: '入库触发 · 每日 03:00',
+  permissions: ['http.extended'],
+}
+
+exports.schema = [
+  { key: 'plex_url', label: 'Plex 服务地址', type: 'text', default: 'http://192.168.1.x:32400' },
+  { key: 'plex_token', label: 'X-Plex-Token', type: 'password', placeholder: '填写 Plex Token' },
+]
+
+exports.onEvent = function (ev, ctx) {
+  const title = ctx.text.t2s(String(ev.title || ''))
+  const sortKey = ctx.text.pinyin(title, { style: 'first_letter' }).toUpperCase()
+  ctx.log('计算中文拼音排序键:', title, '->', sortKey)
+  ctx.kv.set('last_sort:' + title, sortKey)
+  return {
+    summary: title + ' 排序键已计算为 ' + sortKey,
+    short_summary: sortKey,
+    items: [{ label: title, status: 'ok', badge: sortKey, detail: '繁简归一 + 拼音首字母' }],
+  }
+}
+
+exports.run = function (ctx) {
+  const hist = ctx.transfer.listHistory(20)
+  const items = hist.slice(0, 10).map(h => {
+    const t = ctx.text.t2s(h.title || '')
+    const key = ctx.text.pinyin(t, { style: 'first_letter' }).toUpperCase()
+    return { label: t, status: 'ok', badge: key, detail: 'TMDB #' + (h.tmdb_id || 0) }
+  })
+  return { summary: '已扫描最近 ' + items.length + ' 条入库记录生成拼音索引', short_summary: items.length + ' 条', items }
+}
+`,
+		},
+		{
+			ID:          "webhook_sub",
+			Name:        "快捷指令 & Webhook 自动订阅",
+			Category:    "Webhook 入口",
+			Description: "暴露独立 /hook 接口，接收外部 JSON 或语音片名，自动查 TMDB 创建订阅并推送通知。",
+			Code: `exports.meta = {
+  id: 'webhook_sub',
+  name: '快捷指令 & Webhook 订阅',
+  meta: '外部入口 · 替代 WebhookNotify',
+  description: '接收 iPhone 快捷指令或外部告警 JSON，自动查 TMDB 添加订阅或转发格式化通知。',
+  icon: 'mdi-webhook',
+  tone: 'sky',
+  webhook: true,
+  permissions: ['subscribes.write'],
+}
+
+exports.schema = [
+  { key: 'default_type', label: '默认媒体类型', type: 'select', default: 'all', options: ['all', 'movie', 'tv'] },
+  { key: 'notify_on_create', label: '建订阅后发送通知', type: 'switch', default: true },
+]
+
+exports.onWebhook = function (req, ctx) {
+  const body = req.json || {}
+  const title = String(body.title || (req.query && req.query.title) || '').trim()
+  if (!title) {
+    return { status: 400, body: { ok: false, error: '缺少必填片名 title' }, summary: '缺少 title 参数', level: 'warning' }
+  }
+  const mt = String(body.type || (ctx.config.default_type === 'all' ? '' : ctx.config.default_type) || '')
+  const hits = ctx.tmdb.search(title, mt)
+  if (!hits || hits.length === 0) {
+    return { status: 404, body: { ok: false, error: 'TMDB 未匹配: ' + title }, summary: 'TMDB 未找到：' + title, level: 'warning' }
+  }
+  const top = hits[0]
+  const sub = ctx.subscribes.create({ tmdb_id: top.id, type: top.media_type, name: top.name, year: top.year, season: Number(body.season || 1) })
+  if (ctx.config.notify_on_create) {
+    ctx.notify.send('Webhook 自动添加订阅', top.name + (top.year ? ' (' + top.year + ')' : ''))
+  }
+  return {
+    status: 200,
+    summary: '已创建订阅：' + sub.name,
+    short_summary: sub.name,
+    body: { ok: true, subscribe_id: sub.id, name: sub.name, tmdb_id: top.id },
+    items: [{ label: sub.name, status: 'ok', badge: top.media_type, detail: 'TMDB #' + top.id }],
   }
 }
 `,

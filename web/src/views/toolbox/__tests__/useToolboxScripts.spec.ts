@@ -117,4 +117,37 @@ describe('useToolboxScripts', () => {
     expect(mocks.delete).toHaveBeenCalledWith('toolbox/scripts/openlist_refresh', { feedback: 'silent' })
     expect(resultMap['script:openlist_refresh']).toBeUndefined()
   })
+
+  it('simulates event/webhook scripts in dry-run mode and rotates webhook tokens', async () => {
+    const resultMap = reactive<Record<string, ToolResultRecord>>({})
+    const activeResultToolId = ref<string | null>(null)
+    const runningToolId = ref<string | null>(null)
+    const scripts = useToolboxScripts({
+      resultMap,
+      activeResultToolId,
+      runningToolId,
+      applyRegistrySnapshot: vi.fn(),
+      reloadAll: vi.fn(async () => {}),
+    })
+
+    mocks.post.mockResolvedValueOnce({
+      descriptor: { id: 'wh_demo', name: 'Webhook 演示', webhook: true },
+      result: { summary: '已创建订阅：沙丘2', short_summary: '沙丘2', level: 'success', time: '12:05:00', duration_ms: 14, items: [] },
+      webhook: { status: 200, body: { ok: true } },
+    })
+    await scripts.handleSimulateScript({
+      id: 'wh_demo',
+      code: 'exports.onWebhook=()=>({})',
+      mode: 'webhook',
+      event_name: '',
+      payload: { title: '沙丘2' },
+      dry_run: true,
+    })
+    expect(scripts.scriptSimOutput.value?.webhook?.status).toBe(200)
+    expect(scripts.scriptSimOutput.value?.result?.summary).toContain('沙丘2')
+
+    mocks.post.mockResolvedValueOnce({ webhook_token: 'ym_sk_rotated123' })
+    await scripts.handleRotateWebhookToken('wh_demo')
+    expect(scripts.scriptWebhookToken.value).toBe('ym_sk_rotated123')
+  })
 })

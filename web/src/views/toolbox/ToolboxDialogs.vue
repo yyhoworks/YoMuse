@@ -1,14 +1,12 @@
 <script setup lang="ts">
 import type {
   LinkedDeleteConfig,
-  SubscribeGuardConfig,
   ToolboxDialogKind,
 } from './toolboxTypes'
 
 const props = defineProps<{
   activeDialog: ToolboxDialogKind
   busy: boolean
-  subscribeGuardConfig: SubscribeGuardConfig
   linkedDeleteConfig: LinkedDeleteConfig
   webhookUrl: string
 }>()
@@ -17,11 +15,9 @@ const emit = defineEmits<{
   'close': []
   'run-tracker-replace': [origUrl: string, newUrl: string]
   'save-linked-delete': [cfg: LinkedDeleteConfig]
-  'save-subscribe-guard': [cfg: SubscribeGuardConfig]
   'copy-webhook': []
 }>()
 
-const guardForm = reactive<SubscribeGuardConfig>({ ...props.subscribeGuardConfig })
 const linkedForm = reactive<LinkedDeleteConfig>({ ...props.linkedDeleteConfig })
 const trackerOrig = ref('')
 const trackerNew = ref('')
@@ -29,16 +25,13 @@ const trackerNew = ref('')
 const isOpen = computed(
   () =>
     props.activeDialog === 'tracker_replace' ||
-    props.activeDialog === 'linked_delete' ||
-    props.activeDialog === 'subscribe_guard',
+    props.activeDialog === 'linked_delete',
 )
 
 watch(
   () => props.activeDialog,
   dialog => {
-    if (dialog === 'subscribe_guard') {
-      Object.assign(guardForm, props.subscribeGuardConfig)
-    } else if (dialog === 'linked_delete') {
+    if (dialog === 'linked_delete') {
       Object.assign(linkedForm, props.linkedDeleteConfig, { webhook_secret: '' })
     } else if (dialog === 'tracker_replace') {
       trackerOrig.value = ''
@@ -53,8 +46,6 @@ const dialogMeta = computed(() => {
       return { title: '批量替换 Tracker', sub: '在 qBittorrent 全部种子中查找并替换匹配的 Tracker 片段' }
     case 'linked_delete':
       return { title: 'Emby 联动删除', sub: '接收 Emby 删片 Webhook，延迟清理本地文件或移入云端回收站' }
-    case 'subscribe_guard':
-      return { title: '追剧保护助手', sub: '每 30 分钟自动巡检长期停更休眠、卡种换源与洗版提升' }
     default:
       return { title: '', sub: '' }
   }
@@ -123,30 +114,6 @@ const dialogMeta = computed(() => {
             </div>
           </section>
         </template>
-
-        <!-- Subscribe Guard -->
-        <template v-else-if="activeDialog === 'subscribe_guard'">
-          <section class="ym-form-group">
-            <div class="ym-group-title">守护开关</div>
-            <div class="ym-toggle-list">
-              <div class="ym-toggle-row">
-                <div class="ym-toggle-copy">
-                  <div class="ym-toggle-label">启用追剧保护自动巡检</div>
-                  <div class="ym-toggle-desc">每 30 分钟巡检：自动包含洗版单集转全季与手动删种自动补搜</div>
-                </div>
-                <VSwitch v-model="guardForm.enabled" color="primary" density="compact" hide-details />
-              </div>
-            </div>
-          </section>
-
-          <section class="ym-form-group">
-            <div class="ym-group-title">阈值参数</div>
-            <div class="ym-field-grid ym-field-grid--2">
-              <VTextField v-model.number="guardForm.idle_days" label="长期无更新自动休眠（天）" type="number" min="7" density="compact" variant="outlined" hide-details />
-              <VTextField v-model.number="guardForm.stall_hours" label="种子卡死超时换源（小时）" type="number" min="1" density="compact" variant="outlined" hide-details />
-            </div>
-          </section>
-        </template>
       </div>
 
       <div class="ym-tool-modal-foot">
@@ -170,16 +137,6 @@ const dialogMeta = computed(() => {
           variant="flat"
           :loading="busy"
           @click="emit('save-linked-delete', { ...linkedForm })"
-        >
-          保存配置
-        </VBtn>
-        <VBtn
-          v-else-if="activeDialog === 'subscribe_guard'"
-          size="small"
-          color="primary"
-          variant="flat"
-          :loading="busy"
-          @click="emit('save-subscribe-guard', { ...guardForm })"
         >
           保存配置
         </VBtn>

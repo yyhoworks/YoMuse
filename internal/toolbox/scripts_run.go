@@ -133,6 +133,8 @@ func (s *Service) RunScriptSync(ctx context.Context, id string) (ScriptRunResult
 	code := ent.Code
 	timeoutSec := ent.TimeoutSec
 	schema := append([]FieldSchema(nil), ent.Descriptor.Schema...)
+	perms := append([]string(nil), ent.Descriptor.Permissions...)
+	hasRun := ent.Descriptor.HasRun
 	s.wg.Add(1)
 	s.mu.Unlock()
 	s.prefMu.Unlock()
@@ -149,6 +151,10 @@ func (s *Service) RunScriptSync(ctx context.Context, id string) (ScriptRunResult
 		s.wg.Done()
 	}()
 
+	if !hasRun {
+		return ScriptRunResult{}, errors.New("该脚本仅声明事件或 Webhook 入口，请通过「代码 -> 模拟试跑」或对应触发器调用")
+	}
+
 	cfg := s.buildRuntimeConfig(ctx, id, schema, nil)
 	canPersistKV := func() bool {
 		s.mu.RLock()
@@ -156,7 +162,10 @@ func (s *Service) RunScriptSync(ctx context.Context, id string) (ScriptRunResult
 		cur, exists := s.scripts[id]
 		return exists && cur == ent && !cur.Deleted && cur.ExecToken == token
 	}
-	res, err := s.executeScriptInSandbox(runCtx, id, code, timeoutSec, cfg, true, canPersistKV)
+	res, _, err := s.executeScriptInvocation(runCtx, id, code, timeoutSec, cfg, true, canPersistKV, scriptInvocation{
+		Mode:        "run",
+		Permissions: perms,
+	})
 
 	now := time.Now()
 	s.mu.Lock()
@@ -276,7 +285,14 @@ func (s *Service) runDueScripts(ctx context.Context, now time.Time) {
 			s.mu.Unlock()
 			continue
 		}
+		// Hold mu across shuttingDown check + wg.Add(1) so Shutdown() cannot race into wg.Wait().
+		s.mu.RLock()
+		if s.shuttingDown {
+			s.mu.RUnlock()
+			return
+		}
 		s.wg.Add(1)
+		s.mu.RUnlock()
 		go func(scriptID string) {
 			defer s.wg.Done()
 			_, _ = s.RunScriptSync(ctx, scriptID)

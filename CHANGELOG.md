@@ -2,6 +2,19 @@
 
 All notable changes to **YoMuse** are documented in this file.
 
+## [v0.5.0] - 2026-12-22
+
+### Added
+- **原生「追剧保护助手 v2」全生命周期守护引擎与 4 标签工作台**（`internal/subscribe/{guard_config,guards,guard_lifecycle,guard_stalled,guard_http,guard_v2_test}.go`、`internal/downloader/qb_ops.go`、`internal/discover/tmdb_query.go`、`web/src/views/toolbox/{SubscribeGuardDialog,GuardOverviewTab,GuardLifecycleTab,GuardStalledTab,GuardWashTab}.vue`、`useToolboxGuard.ts`、`guardTypes.ts`）：
+  - **暂停与完结守卫**：新增未上映/未开播自动暂停与临近开播窗口自动唤醒、周更/冬歇长间隔自动暂停、在途下载挂起「下载待定（`P`）」防重复推种、普通剧集集齐后「完结前观察守卫」（严格校验 TMDB 季集有效数据防误完结），以及完结快照 TMDB 加更自动复活订阅并通知。
+  - **死种与防重下**：新增周期进度增量停滞判定、Tracker 响应错误关键字（如 `unregistered` / `not exist` / `banned`）死种检测、受持久化 H&R 记录 / 站方 H&R 规则 / 排除标签三层防护的安全自动删种（自动删种与删源文件默认关闭）、手动删种连续缺失去抖，以及坏种指纹黑名单（已接入 `SearchOne` 与 `RSS` 匹配自动跳过，防止反复拉回同一死种）。
+  - **自动洗版全生命周期**：支持普通订阅完结自动创建洗版订阅、分集洗版集齐自动提升为全季洗版，以及电影 / 全季 / 分集独立洗版时限自动收口。
+  - **工作台交互**：升级为与「QB 任务管家」同源的 `1060px` 居中 4 标签工作台（`守护总览` / `暂停与完结守卫` / `死种与防重下` / `自动洗版`），支持只读「模拟演练（Dry-Run）」和受控订阅/黑名单单条快捷干预；同步退役 `ToolboxDialogs.vue` 中旧版 3 字段小弹窗分支。
+- **JS 沙箱引擎 v2（事件钩子 + 独立鉴权 Webhook + 显式权限写 API + 模拟试跑器）**（`internal/toolbox/{events,sandbox,sandbox_bridge,sandbox_bridge_v2,ctx_api,text_util,registry_defaults,templates,http,sandbox_v2_test}.go`、`internal/auth/{auth,middleware}.go`、`internal/store/secrets.go`、`internal/system/system.go`、`internal/transfer/transfer.go`、`internal/cloudstrm/{service,webhook}.go`、`cmd/yomuse/script_deps.go`、`web/src/views/toolbox/{ToolboxScriptEditorDialog,ScriptCodeTab,ScriptTriggersTab,ScriptSimulatorTab,ToolboxScriptCards}.vue`、`docs/SCRIPT_TOOLS.md`）：
+  - 新增内核事件订阅 `exports.onEvent(ev, ctx)`（`download.added` / `transfer.done` / `subscribe.completed` / `emby.webhook`）与独立鉴权回调入口 `exports.onWebhook(req, ctx)`（自动签发 AES-256-GCM 静态加密 `ym_sk_*` 密钥、常量时间校验、支持在线重置与删脚本自动清除）。
+  - 新增显式最小权限机制 `exports.meta.permissions`：`qb.write`（分类/标签/停启/限速，永久不含删种）、`subscribes.write`（建订阅/改状态）、`http.extended`（单次 HTTP 配额由 30 放宽至 200）；单脚本隔离 KV 上限提升至 `1 MB`；新增只读 `ctx.sites.getTraffic()`、`ctx.transfer.listHistory()`、`ctx.tmdb.search/get`、`ctx.emby.refresh()` 及纯 Go 零依赖中文工具 `ctx.text.pinyin / t2s / s2t`；扩展至 6 套官方模板（新增种子自动分类打标、Plex/Emby 中文拼音排序、快捷指令 & Webhook 自动订阅）。
+  - **安全与并发加固**：沙箱 HTTP 客户端禁用环境变量代理防止绕过 DNS 固定解析与元数据 SSRF 防护；Dry-Run 模拟试跑全方法（含 `GET`/`HEAD`）拦截外部请求；结果条目数上限 `200`、字段长度与 Webhook 响应体（`256 KB`）严格截断防内存放大；修复 `DispatchEvent` / `runDueScripts` 与 `Shutdown()` 的 `WaitGroup` 并发入场竞态。
+
 ## [v0.4.0] - 2026-12-21
 
 ### Added

@@ -39,6 +39,14 @@ type Service struct {
 	logs                     *logRing
 	strmEnabledCheck         func(context.Context) bool
 	linkedDeleteEnabledCheck func(context.Context) bool
+	onEmbyWebhook            func(ctx context.Context, eventName, itemPath, itemName string)
+}
+
+// SetOnEmbyWebhook wires optional Emby webhook forwarding for JS script event hooks.
+func (s *Service) SetOnEmbyWebhook(fn func(ctx context.Context, eventName, itemPath, itemName string)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onEmbyWebhook = fn
 }
 
 // SetStrmEnabledCheck configures the predicate deciding whether the cloud/STRM subsystem is enabled.

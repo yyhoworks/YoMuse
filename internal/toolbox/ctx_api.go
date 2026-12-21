@@ -16,10 +16,11 @@ import (
 )
 
 const (
-	maxScriptHTTPRequests = 30
-	maxScriptHTTPBody     = 2 << 20 // 2 MiB
-	maxScriptKVBytes      = 64 << 10
-	maxScriptLogLines     = 200
+	maxScriptHTTPRequests         = 30
+	maxScriptExtendedHTTPRequests = 200
+	maxScriptHTTPBody             = 2 << 20 // 2 MiB
+	maxScriptKVBytes              = 1 << 20 // 1 MiB
+	maxScriptLogLines             = 200
 )
 
 // TorrentBrief is the sanitized qBittorrent task view exposed to sandboxed JS tools.
@@ -60,16 +61,78 @@ type MediaStatsBrief struct {
 	UserCount    int `json:"user_count"`
 }
 
+// SiteTrafficBrief is the sanitized site ratio & traffic view exposed to scripts.
+type SiteTrafficBrief struct {
+	Domain    string  `json:"domain"`
+	Name      string  `json:"name"`
+	Upload    int64   `json:"upload"`
+	Download  int64   `json:"download"`
+	Ratio     float64 `json:"ratio"`
+	Seeding   int     `json:"seeding"`
+	Bonus     float64 `json:"bonus"`
+	UpdatedAt string  `json:"updated_at"`
+}
+
+// TransferBrief is a read-only transfer history entry exposed to scripts.
+type TransferBrief struct {
+	ID       int64  `json:"id"`
+	Title    string `json:"title"`
+	Year     string `json:"year"`
+	Type     string `json:"type"`
+	TmdbID   int    `json:"tmdb_id"`
+	Season   int    `json:"season"`
+	Episode  int    `json:"episode"`
+	SrcPath  string `json:"src_path"`
+	DestPath string `json:"dest_path"`
+	Status   int    `json:"status"`
+}
+
+// TMDBSearchItem is a normalized TMDB search hit exposed to scripts.
+type TMDBSearchItem struct {
+	ID            int     `json:"id"`
+	MediaType     string  `json:"media_type"`
+	Name          string  `json:"name"`
+	OriginalTitle string  `json:"original_title"`
+	Year          string  `json:"year"`
+	VoteAverage   float64 `json:"vote_average"`
+	PosterPath    string  `json:"poster_path"`
+}
+
+// CreateSubscribeInput is the sanitized payload accepted by ctx.subscribes.create().
+type CreateSubscribeInput struct {
+	TmdbID      int    `json:"tmdb_id"`
+	Type        string `json:"type"` // "电影" | "电视剧" | "movie" | "tv"
+	Name        string `json:"name"`
+	Year        string `json:"year"`
+	Season      int    `json:"season"`
+	BestVersion bool   `json:"best_version"`
+	Filter      string `json:"filter"`
+	SavePath    string `json:"save_path"`
+}
+
 // ScriptDeps defines the whitelisted internal capabilities exposed to sandboxed scripts.
 type ScriptDeps struct {
-	Version        func() string
-	StrmEnabled    func(ctx context.Context) bool
-	SendNotify     func(ctx context.Context, title, text string) error
-	ListTorrents   func(ctx context.Context) ([]TorrentBrief, error)
-	ListSubscribes func(ctx context.Context) ([]SubscribeBrief, error)
-	EmbyStats      func(ctx context.Context) MediaStatsBrief
-	EmbyGet        func(ctx context.Context, endpoint string) (any, error)
-	HTTPClient     *http.Client // optional override for unit tests
+	Version              func() string
+	StrmEnabled          func(ctx context.Context) bool
+	SendNotify           func(ctx context.Context, title, text string) error
+	ListTorrents         func(ctx context.Context) ([]TorrentBrief, error)
+	QBSetCategory        func(ctx context.Context, hashes []string, category string) error
+	QBAddTags            func(ctx context.Context, hashes, tags []string) error
+	QBRemoveTags         func(ctx context.Context, hashes, tags []string) error
+	QBPause              func(ctx context.Context, hashes []string) error
+	QBResume             func(ctx context.Context, hashes []string) error
+	QBSetLimit           func(ctx context.Context, hashes []string, dlLimit, upLimit int64) error
+	ListSubscribes       func(ctx context.Context) ([]SubscribeBrief, error)
+	CreateSubscribe      func(ctx context.Context, in CreateSubscribeInput) (SubscribeBrief, error)
+	UpdateSubscribeState func(ctx context.Context, id, state string) error
+	ListSiteTraffic      func(ctx context.Context) ([]SiteTrafficBrief, error)
+	ListTransferHistory  func(ctx context.Context, limit int) ([]TransferBrief, error)
+	TMDBSearch           func(ctx context.Context, query, mediaType string) ([]TMDBSearchItem, error)
+	TMDBGet              func(ctx context.Context, path string, query map[string]string) (map[string]any, error)
+	EmbyStats            func(ctx context.Context) MediaStatsBrief
+	EmbyGet              func(ctx context.Context, endpoint string) (any, error)
+	EmbyRefresh          func(ctx context.Context, path string) error
+	HTTPClient           *http.Client // optional override for unit tests
 }
 
 type scriptLogEntry struct {
@@ -78,10 +141,12 @@ type scriptLogEntry struct {
 }
 
 type scriptExecEnv struct {
-	ctx      context.Context
-	scriptID string
-	deps     ScriptDeps
-	svc      *Service
+	ctx         context.Context
+	scriptID    string
+	deps        ScriptDeps
+	svc         *Service
+	permissions map[string]bool
+	dryRun      bool
 
 	mu        sync.Mutex
 	httpCount int
@@ -89,6 +154,24 @@ type scriptExecEnv struct {
 	kv        map[string]any
 	kvLoaded  bool
 	kvDirty   bool
+}
+
+func (e *scriptExecEnv) hasPerm(perm string) bool {
+	return e.permissions != nil && e.permissions[perm]
+}
+
+func (e *scriptExecEnv) requirePerm(perm string) error {
+	if e.hasPerm(perm) {
+		return nil
+	}
+	return fmt.Errorf("权限不足：请在 exports.meta.permissions 中显式声明 %q", perm)
+}
+
+func (e *scriptExecEnv) maxHTTPRequests() int {
+	if e.hasPerm(PermHTTPExtended) {
+		return maxScriptExtendedHTTPRequests
+	}
+	return maxScriptHTTPRequests
 }
 
 func (e *scriptExecEnv) appendLog(level, msg string) {
@@ -173,7 +256,7 @@ func (e *scriptExecEnv) kvSet(key string, val any) error {
 		if err != nil {
 			return err
 		}
-		return fmt.Errorf("脚本 KV 存储超出上限（64KB）")
+		return fmt.Errorf("脚本 KV 存储超出上限（1MB）")
 	}
 	e.kvDirty = true
 	return nil
@@ -202,7 +285,7 @@ func (e *scriptExecEnv) flushKV(ctx context.Context) error {
 		return fmt.Errorf("脚本 KV 序列化失败: %w", err)
 	}
 	if len(b) > maxScriptKVBytes {
-		return fmt.Errorf("脚本 KV 存储超出上限（64KB）")
+		return fmt.Errorf("脚本 KV 存储超出上限（1MB）")
 	}
 	return e.svc.store.SetSetting(ctx, settingPrefixScriptKV+e.scriptID, string(b))
 }
@@ -254,7 +337,8 @@ func isBlockedMetadataHost(rawURL string) error {
 func newPinnedSafeTransport() *http.Transport {
 	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
 	return &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
+		// Explicitly disable env proxies so target DNS resolution & metadata IP checks cannot be bypassed.
+		Proxy: nil,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			host, port, err := net.SplitHostPort(addr)
 			if err != nil {
@@ -307,10 +391,11 @@ func (e *scriptExecEnv) doHTTP(method, rawURL string, body any, headers map[stri
 	if err := e.ctx.Err(); err != nil {
 		return nil, err
 	}
+	limit := e.maxHTTPRequests()
 	e.mu.Lock()
-	if e.httpCount >= maxScriptHTTPRequests {
+	if e.httpCount >= limit {
 		e.mu.Unlock()
-		return nil, fmt.Errorf("单次执行 HTTP 请求次数超出上限（%d 次）", maxScriptHTTPRequests)
+		return nil, fmt.Errorf("单次执行 HTTP 请求次数超出上限（%d 次）", limit)
 	}
 	e.httpCount++
 	e.mu.Unlock()
@@ -321,6 +406,16 @@ func (e *scriptExecEnv) doHTTP(method, rawURL string, body any, headers map[stri
 	method = strings.ToUpper(strings.TrimSpace(method))
 	if method == "" {
 		method = http.MethodGet
+	}
+	if e.dryRun {
+		e.appendLog("info", fmt.Sprintf("[DRY-RUN] %s %s", method, rawURL))
+		return map[string]any{
+			"status":  200,
+			"ok":      true,
+			"text":    `{"dry_run":true}`,
+			"json":    map[string]any{"dry_run": true, "code": 200},
+			"headers": map[string]string{},
+		}, nil
 	}
 	if timeoutSec <= 0 || timeoutSec > 20 {
 		timeoutSec = 15

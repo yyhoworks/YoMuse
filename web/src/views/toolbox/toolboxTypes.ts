@@ -1,9 +1,10 @@
+export * from './guardTypes'
+
 export type ToolboxDialogKind =
   | null
   | 'qb_clean'
   | 'tracker_replace'
   | 'linked_delete'
-  | 'subscribe_guard'
 
 export type ToolboxPresetId = 'full' | 'local' | 'lite'
 
@@ -46,6 +47,10 @@ export interface ToolboxRegistryItem {
   schedule_cron?: string
   schedule_text: string
   has_schedule: boolean
+  has_run?: boolean
+  events?: string[]
+  webhook?: boolean
+  permissions?: string[]
   config_mode: 'custom' | 'schema' | 'none'
   requires_strm?: boolean
   schema?: ToolboxFieldSchema[]
@@ -82,6 +87,19 @@ export interface ScriptDetailResponse {
   load_error?: string
   config: Record<string, unknown>
   configured_secret_keys: string[]
+  webhook_token?: string
+}
+
+export interface ScriptWebhookResponsePayload {
+  status: number
+  headers?: Record<string, string>
+  body: unknown
+}
+
+export interface SimulateScriptResponse {
+  descriptor?: ToolboxRegistryItem
+  result?: ScriptRunResultPayload
+  webhook?: ScriptWebhookResponsePayload | null
 }
 
 export const DEFAULT_TOOLBOX_REGISTRY: ToolboxRegistryItem[] = [
@@ -133,8 +151,8 @@ export const DEFAULT_TOOLBOX_REGISTRY: ToolboxRegistryItem[] = [
     id: 'subscribe_guard',
     origin: 'builtin',
     name: '追剧保护助手',
-    meta: '订阅守护 · 替代 SubscribeAssistant',
-    description: '自动执行长期无更新休眠、洗版单集提升全季、卡死种子超时换源以及手动删种后自动补搜。',
+    meta: '全生命周期守护 · 替代 SubscribeAssistantEnhanced',
+    description: '上映与停播自动停启、卡死真删与坏种防重下、完结前观察与加更复活，以及全自动洗版收口。',
     icon: 'mdi-shield-check-outline',
     tone: 'emerald',
     job_id: 'subscribe_guards',
@@ -326,12 +344,6 @@ export interface HRRuleRow {
   mode: 'time' | 'or' | 'and'
 }
 
-export interface SubscribeGuardConfig {
-  enabled: boolean
-  idle_days: number
-  stall_hours: number
-}
-
 export interface LinkedDeleteConfig {
   delay_seconds: number
   webhook_secret: string
@@ -411,10 +423,4 @@ export const DEFAULT_AUTO_CLEAN_POLICY: AutoCleanPolicy = {
   hr_site_verify_before_clean: false,
   delete_files: false,
   dry_run: true,
-}
-
-export const DEFAULT_SUBSCRIBE_GUARD_CONFIG: SubscribeGuardConfig = {
-  enabled: true,
-  idle_days: 45,
-  stall_hours: 12,
 }

@@ -1,17 +1,19 @@
 <script setup lang="ts">
+import SubscribeGuardDialog from '@/views/toolbox/SubscribeGuardDialog.vue'
 import ToolboxBuiltinCards from '@/views/toolbox/ToolboxBuiltinCards.vue'
 import ToolboxButlerDialog from '@/views/toolbox/ToolboxButlerDialog.vue'
 import ToolboxDialogs from '@/views/toolbox/ToolboxDialogs.vue'
 import ToolboxManagerDialog from '@/views/toolbox/ToolboxManagerDialog.vue'
 import ToolboxResultDialog from '@/views/toolbox/ToolboxResultDialog.vue'
 import ToolboxSchemaDialog from '@/views/toolbox/ToolboxSchemaDialog.vue'
+import ToolboxScriptCards from '@/views/toolbox/ToolboxScriptCards.vue'
 import ToolboxScriptEditorDialog from '@/views/toolbox/ToolboxScriptEditorDialog.vue'
-import ToolboxToolCard from '@/views/toolbox/ToolboxToolCard.vue'
 import type { ToolboxRegistryItem } from '@/views/toolbox/toolboxTypes'
 import { scriptResultKey, useToolboxScripts } from '@/views/toolbox/useToolboxScripts'
 import { useToolboxState } from '@/views/toolbox/useToolboxState'
 
 const originFilter = ref<'all' | 'builtin' | 'script'>('all')
+const guardDialogOpen = ref(false)
 const {
   loading,
   busy,
@@ -38,6 +40,9 @@ const {
   cleanReport,
   butlerStatus,
   butlerBusyAction,
+  guardStatus,
+  guardBusyAction,
+  guardDryReport,
   subscribeGuardConfig,
   linkedDeleteConfig,
   resultMap,
@@ -45,12 +50,16 @@ const {
   formatJobState,
   loadAll,
   loadButlerStatus,
+  loadGuardStatus,
   handleSaveCleanPolicy,
   handleRunClean,
   handleButlerRefreshSiteCache,
   handleRunTrackerReplace,
   handleSaveLinkedDelete,
   handleSaveSubscribeGuard,
+  handleDryRunGuard,
+  handleRunGuardNow,
+  handleGuardItemAction,
   runSiteSignInNow,
   toggleSignInIgnore,
   triggerJob,
@@ -62,12 +71,18 @@ const {
   templates,
   scriptEditorOpen,
   scriptEditorMode,
+  scriptEditorInitialTab,
   scriptEditorId,
   scriptEditorCode,
   scriptEditorLoadError,
+  scriptWebhookToken,
   scriptSaving,
   scriptTesting,
+  scriptSimulating,
+  scriptRotatingWebhook,
   scriptDeleting,
+  scriptSimOutput,
+  scriptSimError,
   schemaDialogOpen,
   schemaTool,
   schemaConfig,
@@ -79,6 +94,9 @@ const {
   handleSaveScript,
   handleDeleteScript,
   handleTestScript,
+  handleSimulateScript,
+  handleRotateWebhookToken,
+  copyScriptWebhookUrl,
   handleSaveScriptConfig,
   handleRunScript,
 } = useToolboxScripts({
@@ -98,11 +116,6 @@ const filteredVisibleCount = computed(() => {
   if (originFilter.value === 'script') return scriptVisible
   return builtinVisible + scriptVisible
 })
-
-function resolveTone(tone: string): 'sky' | 'emerald' | 'amber' | 'rose' | 'slate' {
-  if (tone === 'sky' || tone === 'emerald' || tone === 'amber' || tone === 'rose' || tone === 'slate') return tone
-  return 'sky'
-}
 
 function hasScriptResult(tool: ToolboxRegistryItem): boolean {
   const key = scriptResultKey(tool.id)
@@ -155,6 +168,12 @@ function openButlerDialog() {
   cleanReport.value = null
   activeDialog.value = 'qb_clean'
   void loadButlerStatus()
+}
+
+function openGuardDialog() {
+  guardDryReport.value = null
+  guardDialogOpen.value = true
+  void loadGuardStatus()
 }
 
 onMounted(() => {
@@ -252,6 +271,7 @@ onMounted(() => {
         :strm-enabled="strmEnabled"
         :clean-policy="cleanPolicy"
         :butler-status="butlerStatus"
+        :guard-status="guardStatus"
         :subscribe-guard-config="subscribeGuardConfig"
         :linked-delete-config="linkedDeleteConfig"
         :result-map="resultMap"
@@ -259,6 +279,7 @@ onMounted(() => {
         :is-tool-visible="isToolVisible"
         :format-job-state="formatJobState"
         @open-butler="openButlerDialog"
+        @open-guard="openGuardDialog"
         @open-dialog="activeDialog = $event"
         @open-result="activeResultToolId = $event"
         @enable-tool="handleUpdateToolPref({ id: $event, enabled: true })"
@@ -266,79 +287,57 @@ onMounted(() => {
         @trigger-job="(jobId, label) => triggerJob(jobId, label)"
       />
 
-      <template v-if="showScriptCards">
-        <ToolboxToolCard
-          v-for="tool in visibleScriptTools"
-          :key="tool.id"
-          :icon="tool.icon || 'mdi-script-text-outline'"
-          :tone="resolveTone(tool.tone)"
-          :name="tool.name"
-          :meta="tool.meta"
-          :description="tool.description"
-          origin-tag="脚本扩展"
-          :badge-text="tool.load_error ? '语法错误' : tool.schedule_text"
-          :badge-color="tool.load_error ? 'error' : tool.has_schedule ? 'success' : 'warning'"
-          :state-text="formatScriptState(tool)"
-          :enabled="tool.enabled"
-          :saving="savingToolId === tool.id"
-          @enable="handleUpdateToolPref({ id: tool.id, enabled: true })"
-        >
-          <template #actions>
-            <VBtn
-              v-if="hasScriptResult(tool)"
-              size="small"
-              color="default"
-              variant="text"
-              @click="openScriptResult(tool)"
-            >
-              看结果
-            </VBtn>
-            <VBtn
-              size="small"
-              color="default"
-              variant="outlined"
-              @click="openEditScriptDialog(tool.id)"
-            >
-              代码
-            </VBtn>
-            <VBtn
-              v-if="tool.config_mode === 'schema' && !tool.load_error"
-              size="small"
-              color="default"
-              variant="outlined"
-              @click="openScriptConfigDialog(tool)"
-            >
-              配置
-            </VBtn>
-            <VBtn
-              v-if="tool.enabled && !tool.load_error"
-              size="small"
-              color="primary"
-              variant="tonal"
-              :loading="runningToolId === scriptResultKey(tool.id)"
-              :disabled="busy || (runningToolId !== null && runningToolId !== scriptResultKey(tool.id))"
-              @click="handleRunScript(tool)"
-            >
-              立即执行
-            </VBtn>
-          </template>
-        </ToolboxToolCard>
-      </template>
+      <ToolboxScriptCards
+        v-if="showScriptCards"
+        :tools="visibleScriptTools"
+        :busy="busy"
+        :running-tool-id="runningToolId"
+        :saving-tool-id="savingToolId"
+        :has-result="hasScriptResult"
+        :format-state="formatScriptState"
+        @enable="handleUpdateToolPref({ id: $event, enabled: true })"
+        @open-result="openScriptResult"
+        @open-edit="(id, tab) => openEditScriptDialog(id, tab)"
+        @open-config="openScriptConfigDialog"
+        @run="handleRunScript"
+      />
     </div>
 
     <ToolboxScriptEditorDialog
       v-model="scriptEditorOpen"
       :mode="scriptEditorMode"
+      :initial-tab="scriptEditorInitialTab"
       :script-id="scriptEditorId"
       :code="scriptEditorCode"
       :load-error="scriptEditorLoadError"
+      :webhook-token="scriptWebhookToken"
       :templates="templates"
       :saving="scriptSaving"
       :testing="scriptTesting"
+      :simulating="scriptSimulating"
+      :rotating-webhook="scriptRotatingWebhook"
       :deleting="scriptDeleting"
+      :sim-output="scriptSimOutput"
+      :sim-error="scriptSimError"
       @save="handleSaveScript"
       @test="handleTestScript"
+      @simulate="handleSimulateScript"
+      @rotate-webhook="handleRotateWebhookToken"
+      @copy-webhook="copyScriptWebhookUrl"
       @delete="handleDeleteScript"
+    />
+
+    <SubscribeGuardDialog
+      v-model="guardDialogOpen"
+      :busy="busy"
+      :busy-action="guardBusyAction"
+      :status="guardStatus"
+      :dry-report="guardDryReport"
+      @save-config="handleSaveSubscribeGuard"
+      @dry-run="handleDryRunGuard"
+      @run-now="handleRunGuardNow"
+      @item-action="handleGuardItemAction"
+      @clear-report="guardDryReport = null"
     />
 
     <ToolboxSchemaDialog
@@ -378,13 +377,11 @@ onMounted(() => {
     <ToolboxDialogs
       :active-dialog="activeDialog"
       :busy="busy"
-      :subscribe-guard-config="subscribeGuardConfig"
       :linked-delete-config="linkedDeleteConfig"
       :webhook-url="webhookUrl"
       @close="activeDialog = null"
       @run-tracker-replace="handleRunTrackerReplace"
       @save-linked-delete="handleSaveLinkedDelete"
-      @save-subscribe-guard="handleSaveSubscribeGuard"
       @copy-webhook="copyWebhookUrl"
     />
 

@@ -55,15 +55,21 @@ type Service struct {
 	store      *store.Store
 	pool       *mpcore.Pool
 	notifier   *notify.Service
-	cacheKeyFn func() string
-	torrents   TorrentLister
-	client     *http.Client
-	autoMu     sync.Mutex
+	cacheKeyFn     func() string
+	torrents       TorrentLister
+	onTransferDone func(ctx context.Context, res Result, req ManualRequest)
+	client         *http.Client
+	autoMu         sync.Mutex
 }
 
 // SetTorrentLister attaches a downloader client used by periodic completion auto-transfer.
 func (s *Service) SetTorrentLister(tl TorrentLister) {
 	s.torrents = tl
+}
+
+// SetOnTransferDone attaches an optional hook fired after media transfer succeeds.
+func (s *Service) SetOnTransferDone(fn func(ctx context.Context, res Result, req ManualRequest)) {
+	s.onTransferDone = fn
 }
 
 func New(st *store.Store, pool *mpcore.Pool, notifier *notify.Service, cacheKeyFn func() string) *Service {
@@ -279,7 +285,11 @@ func (s *Service) Organize(ctx context.Context, req ManualRequest) (Result, erro
 			},
 		})
 	}
-	return Result{SrcPath: req.SrcPath, DestPath: dest, Mode: req.Mode, Subtitles: subs, NFOWrote: nfoWrote}, nil
+	res := Result{SrcPath: req.SrcPath, DestPath: dest, Mode: req.Mode, Subtitles: subs, NFOWrote: nfoWrote}
+	if s.onTransferDone != nil {
+		s.onTransferDone(ctx, res, req)
+	}
+	return res, nil
 }
 
 // transferFileSafe never deletes dest before validating src and staging replacements atomically.

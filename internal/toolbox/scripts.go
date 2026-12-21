@@ -50,6 +50,7 @@ type ScriptDetailPayload struct {
 	LoadError            string         `json:"load_error,omitempty"`
 	Config               map[string]any `json:"config"`
 	ConfiguredSecretKeys []string       `json:"configured_secret_keys"`
+	WebhookToken         string         `json:"webhook_token,omitempty"`
 }
 
 // ToolsDir returns the on-disk directory where single-file .js script tools live (<dataDir>/tools).
@@ -339,6 +340,9 @@ func (s *Service) SaveScript(ctx context.Context, rawID, code string, overwrite 
 	s.reloadScriptsLocked()
 	s.fileMu.Unlock()
 
+	if parsed.Descriptor.Webhook {
+		_ = s.ensureWebhookToken(ctx, id)
+	}
 	return parsed.Descriptor, s.Snapshot(ctx), nil
 }
 
@@ -363,6 +367,10 @@ func (s *Service) GetScript(ctx context.Context, id string) (ScriptDetailPayload
 
 	rawCfg := s.loadScriptConfigRaw(ctx, id)
 	redacted, configuredSecrets := buildRedactedConfig(desc.Schema, rawCfg)
+	whToken := ""
+	if desc.Webhook {
+		whToken = s.ensureWebhookToken(ctx, id)
+	}
 	return ScriptDetailPayload{
 		ID:                   id,
 		Code:                 code,
@@ -370,6 +378,7 @@ func (s *Service) GetScript(ctx context.Context, id string) (ScriptDetailPayload
 		LoadError:            loadErr,
 		Config:               redacted,
 		ConfiguredSecretKeys: configuredSecrets,
+		WebhookToken:         whToken,
 	}, nil
 }
 
@@ -474,6 +483,7 @@ func (s *Service) DeleteScript(ctx context.Context, id string) (RegistrySnapshot
 	if s.store != nil {
 		_ = s.store.DeleteSetting(ctx, settingPrefixScriptConfig+id)
 		_ = s.store.DeleteSetting(ctx, settingPrefixScriptKV+id)
+		_ = s.store.DeleteSetting(ctx, settingPrefixScriptWebhookToken+id)
 	}
 
 	s.prefMu.Lock()

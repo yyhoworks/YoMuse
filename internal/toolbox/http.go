@@ -16,11 +16,15 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/toolbox/templates", s.handleGetTemplates)
 	mux.HandleFunc("POST /api/v1/toolbox/scripts/reload", s.handleReloadScripts)
 	mux.HandleFunc("POST /api/v1/toolbox/scripts/test", s.handleTestScript)
+	mux.HandleFunc("POST /api/v1/toolbox/scripts/simulate", s.handleSimulateScript)
 	mux.HandleFunc("POST /api/v1/toolbox/scripts", s.handleSaveScript)
 	mux.HandleFunc("GET /api/v1/toolbox/scripts/{id}", s.handleGetScript)
 	mux.HandleFunc("DELETE /api/v1/toolbox/scripts/{id}", s.handleDeleteScript)
 	mux.HandleFunc("POST /api/v1/toolbox/scripts/{id}/config", s.handleSaveScriptConfig)
 	mux.HandleFunc("POST /api/v1/toolbox/scripts/{id}/run", s.handleRunScript)
+	mux.HandleFunc("POST /api/v1/toolbox/scripts/{id}/webhook/rotate", s.handleRotateWebhookToken)
+	mux.HandleFunc("POST /api/v1/toolbox/scripts/{id}/hook", s.handleScriptWebhook)
+	mux.HandleFunc("GET /api/v1/toolbox/scripts/{id}/hook", s.handleScriptWebhook)
 }
 
 func (s *Service) handleGetRegistry(w http.ResponseWriter, r *http.Request) {
@@ -165,4 +169,31 @@ func (s *Service) handleTestScript(w http.ResponseWriter, r *http.Request) {
 		"descriptor": desc,
 		"result":     res,
 	})
+}
+
+func (s *Service) handleSimulateScript(w http.ResponseWriter, r *http.Request) {
+	var body SimulateScriptRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxScriptFileBytes+65536)).Decode(&body); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, "无效的脚本模拟试跑载荷")
+		return
+	}
+	desc, res, wh, err := s.SimulateScript(r.Context(), body)
+	if err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httpx.OKMessage(w, res.Summary, map[string]any{
+		"descriptor": desc,
+		"result":     res,
+		"webhook":    wh,
+	})
+}
+
+func (s *Service) handleRotateWebhookToken(w http.ResponseWriter, r *http.Request) {
+	tok, err := s.RotateWebhookToken(r.Context(), r.PathValue("id"))
+	if err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httpx.OKMessage(w, "Webhook 密钥已重置", map[string]any{"webhook_token": tok})
 }

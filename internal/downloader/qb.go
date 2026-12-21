@@ -91,6 +91,7 @@ type Service struct {
 
 	baseCtx context.Context
 	bgWG    sync.WaitGroup
+	onAdded func(ctx context.Context, ev TorrentAddedEvent)
 }
 
 func New(st *store.Store) *Service {
@@ -446,6 +447,19 @@ func (s *Service) AddTorrentWithMeta(ctx context.Context, in TorrentAddInput) er
 		log.Printf("qb push torrent: site=%s hr=%v tags=%s category=%s", strings.TrimSpace(in.SiteTag), hr, strings.Join(tags, ","), resolvedCategory)
 		in.IsHR = hr
 		s.onTorrentAdded(ctx, in)
+		s.mu.Lock()
+		cb := s.onAdded
+		s.mu.Unlock()
+		if cb != nil {
+			cb(ctx, TorrentAddedEvent{
+				Title:    strings.TrimSpace(in.Title),
+				Site:     strings.TrimSpace(in.SiteTag),
+				Category: resolvedCategory,
+				Tags:     append([]string(nil), tags...),
+				IsHR:     hr,
+				SavePath: in.SavePath,
+			})
+		}
 	}
 	return err
 }

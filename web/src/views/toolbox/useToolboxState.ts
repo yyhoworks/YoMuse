@@ -1,17 +1,17 @@
 import api from '@/api'
 import { useToast } from 'vue-toastification'
 import { normalizePolicyFromServer } from './butlerHelpers'
+import { useToolboxGuard } from './useToolboxGuard'
 import { useToolboxRegistry } from './useToolboxRegistry'
 import {
   DEFAULT_AUTO_CLEAN_POLICY,
-  DEFAULT_SUBSCRIBE_GUARD_CONFIG,
   type AutoCleanPolicy,
   type AutoCleanReport,
   type ButlerStatusResponse,
+  type GuardStatusResponse,
   type LinkedDeleteConfig,
   type SchedulerJobInfo,
   type SiteSignInItem,
-  type SubscribeGuardConfig,
   type ToolboxDialogKind,
   type ToolboxRegistryResponse,
   type ToolResultRecord,
@@ -41,6 +41,7 @@ export function useToolboxState() {
 
   const registry = useToolboxRegistry({ busy, resultMap })
   const { applyRegistrySnapshot } = registry
+  const guard = useToolboxGuard({ busy })
 
   const cleanPolicy = ref<AutoCleanPolicy>({ ...DEFAULT_AUTO_CLEAN_POLICY })
   const cleanReport = ref<AutoCleanReport | null>(null)
@@ -77,7 +78,6 @@ export function useToolboxState() {
     sites: [],
     qb_connected: false,
   })
-  const subscribeGuardConfig = ref<SubscribeGuardConfig>({ ...DEFAULT_SUBSCRIBE_GUARD_CONFIG })
   const linkedDeleteConfig = ref<LinkedDeleteConfig>({
     delay_seconds: 600,
     webhook_secret: '',
@@ -135,11 +135,11 @@ export function useToolboxState() {
   async function loadAll() {
     loading.value = true
     try {
-      const [schedRes, envRes, cleanRes, guardRes, exclRes, butlerRes, regRes] = await Promise.allSettled([
+      const [schedRes, envRes, cleanRes, guardStatusRes, exclRes, butlerRes, regRes] = await Promise.allSettled([
         api.get<SchedulerJobInfo[]>('system/scheduler', { feedback: 'silent' }),
         api.get<Record<string, unknown>>('system/env', { feedback: 'silent' }),
         api.get<{ value?: Partial<AutoCleanPolicy> }>('system/setting/ToolQBAutoClean', { feedback: 'silent' }),
-        api.get<{ value?: Partial<SubscribeGuardConfig> }>('system/setting/ToolSubscribeGuard', { feedback: 'silent' }),
+        api.get<GuardStatusResponse>('toolbox/subscribe-guard/status', { feedback: 'silent' }),
         api.get<{ value?: string[] }>('system/setting/ToolSignInExcludedSites', { feedback: 'silent' }),
         api.get<ButlerStatusResponse>('download/butler/status', { feedback: 'silent' }),
         api.get<ToolboxRegistryResponse>('toolbox/registry', { feedback: 'silent' }),
@@ -188,11 +188,8 @@ export function useToolboxState() {
         }
       }
 
-      if (guardRes.status === 'fulfilled') {
-        const val = unwrapData<{ value?: Partial<SubscribeGuardConfig> }>(guardRes.value)?.value
-        if (val && typeof val === 'object') {
-          subscribeGuardConfig.value = { ...DEFAULT_SUBSCRIBE_GUARD_CONFIG, ...val }
-        }
+      if (guardStatusRes.status === 'fulfilled') {
+        guard.applyGuardStatus(unwrapData<GuardStatusResponse>(guardStatusRes.value))
       }
 
       if (exclRes.status === 'fulfilled') {
@@ -301,25 +298,6 @@ export function useToolboxState() {
       }
       activeDialog.value = null
       toast.success('Emby 联动删除配置已保存')
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : '保存失败')
-    } finally {
-      busy.value = false
-    }
-  }
-
-  async function handleSaveSubscribeGuard(cfg: SubscribeGuardConfig) {
-    busy.value = true
-    try {
-      const normalized: SubscribeGuardConfig = {
-        enabled: cfg.enabled,
-        idle_days: Math.max(7, Number(cfg.idle_days) || 45),
-        stall_hours: Math.max(1, Number(cfg.stall_hours) || 12),
-      }
-      await api.post('system/setting/ToolSubscribeGuard', normalized)
-      subscribeGuardConfig.value = normalized
-      activeDialog.value = null
-      toast.success('追剧保护助手配置已保存')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '保存失败')
     } finally {
@@ -475,11 +453,11 @@ export function useToolboxState() {
     activeResultToolId,
     activeResultRecord,
     ...registry,
+    ...guard,
     cleanPolicy,
     cleanReport,
     butlerStatus,
     butlerBusyAction,
-    subscribeGuardConfig,
     linkedDeleteConfig,
     resultMap,
     webhookUrl,
@@ -491,7 +469,6 @@ export function useToolboxState() {
     handleButlerRefreshSiteCache,
     handleRunTrackerReplace,
     handleSaveLinkedDelete,
-    handleSaveSubscribeGuard,
     runSiteSignInNow,
     toggleSignInIgnore,
     triggerJob,

@@ -64,10 +64,16 @@ func IsSuperuserFromContext(ctx context.Context) bool {
 
 // Service manages multi-user authentication (scrypt + MP3 bcrypt) and per-user UI config persistence.
 type Service struct {
-	store     *store.Store
-	tokenKey  []byte
-	bootstrap string // one-time generated password (only populated on first init without env)
-	limiter   *loginRateLimiter
+	store                 *store.Store
+	tokenKey              []byte
+	bootstrap             string // one-time generated password (only populated on first init without env)
+	limiter               *loginRateLimiter
+	scriptWebhookVerifier func(r *http.Request, scriptID string) bool
+}
+
+// SetScriptWebhookVerifier wires per-script webhook token verification for /api/v1/toolbox/scripts/{id}/hook.
+func (s *Service) SetScriptWebhookVerifier(fn func(r *http.Request, scriptID string) bool) {
+	s.scriptWebhookVerifier = fn
 }
 
 type tokenClaims struct {

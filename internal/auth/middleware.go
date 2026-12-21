@@ -98,6 +98,10 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		if scriptID, ok := extractScriptWebhookID(p); ok && s.scriptWebhookVerifier != nil && s.scriptWebhookVerifier(r, scriptID) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		tok := extractBearer(r)
 		claims, err := s.VerifyClaims(tok)
 		if err != nil {
@@ -164,6 +168,19 @@ func (s *Service) validWebhookSecret(r *http.Request) bool {
 		}
 	}
 	return false
+}
+
+func extractScriptWebhookID(p string) (string, bool) {
+	const prefix = "/api/v1/toolbox/scripts/"
+	const suffix = "/hook"
+	if !strings.HasPrefix(p, prefix) || !strings.HasSuffix(p, suffix) {
+		return "", false
+	}
+	id := strings.TrimSuffix(strings.TrimPrefix(p, prefix), suffix)
+	if id == "" || strings.Contains(id, "/") {
+		return "", false
+	}
+	return id, true
 }
 
 func extractBearer(r *http.Request) string {

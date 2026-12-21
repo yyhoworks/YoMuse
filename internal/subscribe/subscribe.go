@@ -51,11 +51,36 @@ type Service struct {
 	store           *store.Store
 	indexer         *indexer.Service
 	dl              *downloader.Service
+	scheduleFn      func(ctx context.Context, mediaType string, tmdbID, season int) (MediaSchedule, error)
+	notifyFn        func(ctx context.Context, title, text string)
+	onEventFn       func(ctx context.Context, eventName string, payload map[string]any)
 	ctx             context.Context
 	cancel          context.CancelFunc
 	wg              sync.WaitGroup
+	guardMu         sync.Mutex
 	searchSem       chan struct{}
 	pendingSearches atomic.Int32
+}
+
+// SetScheduleProvider wires TMDB air-date & episode count lookups for Subscribe Guard v2.
+func (s *Service) SetScheduleProvider(fn func(ctx context.Context, mediaType string, tmdbID, season int) (MediaSchedule, error)) {
+	s.scheduleFn = fn
+}
+
+// SetNotifier wires optional system notifications for guard resurrection alerts.
+func (s *Service) SetNotifier(fn func(ctx context.Context, title, text string)) {
+	s.notifyFn = fn
+}
+
+// SetEventDispatcher wires optional lifecycle event hooks (e.g., subscribe.completed for JS scripts).
+func (s *Service) SetEventDispatcher(fn func(ctx context.Context, eventName string, payload map[string]any)) {
+	s.onEventFn = fn
+}
+
+func (s *Service) emitGuardEvent(ctx context.Context, eventName string, payload map[string]any) {
+	if s.onEventFn != nil {
+		s.onEventFn(ctx, eventName, payload)
+	}
 }
 
 const maxPendingInitialSearches = 16
@@ -312,10 +337,14 @@ func (s *Service) filterBySeasonAndDuplicates(ctx context.Context, sub Subscript
 		metas, _ = pool.ParseMetaBatch(ctx, items)
 	}
 
-	// Preserve incoming WASM/priority order while filtering duplicates, wrong seasons, and non-full-season releases.
+	// Preserve incoming WASM/priority order while filtering blacklisted, duplicate, wrong-season, and non-full-season releases.
+	blacklisted := s.activeBlacklistSet(ctx, time.Now())
 	filtered := make([]indexer.SearchResult, 0, len(results))
 	for i, r := range results {
 		if activeNames[strings.ToLower(strings.TrimSpace(r.Title))] {
+			continue
+		}
+		if norm := normalizeMatchKey(r.Title); norm != "" && blacklisted[norm] {
 			continue
 		}
 		isFullSeason := sub.Type == "电视剧"
@@ -410,6 +439,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/subscribe/rss-match", s.handleRSSMatch)
 	mux.HandleFunc("GET /api/v1/subscribe/{id}", s.handleGetOne)
 	mux.HandleFunc("DELETE /api/v1/subscribe/{id}", s.handleDelete)
+	s.registerGuardRoutes(mux)
 }
 
 func (s *Service) handleSave(w http.ResponseWriter, r *http.Request) {

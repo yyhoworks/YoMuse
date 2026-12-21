@@ -23,6 +23,15 @@ const (
 	defaultScriptTimeoutSec = 30
 	maxScriptTimeoutSec     = 120
 	metadataParseTimeout    = 2 * time.Second
+
+	EventDownloadAdded      = "download.added"
+	EventTransferDone       = "transfer.done"
+	EventSubscribeCompleted = "subscribe.completed"
+	EventEmbyWebhook        = "emby.webhook"
+
+	PermQBWrite         = "qb.write"
+	PermSubscribesWrite = "subscribes.write"
+	PermHTTPExtended    = "http.extended"
 )
 
 var (
@@ -30,7 +39,18 @@ var (
 	scriptIconPattern = regexp.MustCompile(`^mdi-[a-z0-9-]+$`)
 	validToolTones    = map[string]bool{"sky": true, "emerald": true, "amber": true, "rose": true, "slate": true}
 	validFieldTypes   = map[string]bool{"text": true, "password": true, "number": true, "switch": true, "select": true, "textarea": true}
-	cronParser        = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
+	validScriptEvents = map[string]bool{
+		EventDownloadAdded:      true,
+		EventTransferDone:       true,
+		EventSubscribeCompleted: true,
+		EventEmbyWebhook:        true,
+	}
+	validScriptPermissions = map[string]bool{
+		PermQBWrite:         true,
+		PermSubscribesWrite: true,
+		PermHTTPExtended:    true,
+	}
+	cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
 )
 
 // ScriptRunItem mirrors ToolboxResultDialog's structured item row.
@@ -147,28 +167,67 @@ func parseScriptMetadata(fallbackID, code string) (parsedScriptMeta, error) {
 
 		exp := extractExports(vm, moduleObj)
 		if exp == nil {
-			return parsedScriptMeta{}, fmt.Errorf("脚本必须导出 exports.meta 与 exports.run")
+			return parsedScriptMeta{}, fmt.Errorf("脚本必须导出 exports.meta 及至少一个入口函数（run / onEvent / onWebhook）")
 		}
-		runVal := exp.Get("run")
-		if _, ok := goja.AssertFunction(runVal); !ok {
-			return parsedScriptMeta{}, fmt.Errorf("脚本必须导出 exports.run = function(ctx) { ... }")
+		_, hasRun := goja.AssertFunction(exp.Get("run"))
+		_, hasOnEvent := goja.AssertFunction(exp.Get("onEvent"))
+		_, hasOnWebhook := goja.AssertFunction(exp.Get("onWebhook"))
+		if !hasRun && !hasOnEvent && !hasOnWebhook {
+			return parsedScriptMeta{}, fmt.Errorf("脚本必须至少导出 exports.run、exports.onEvent 或 exports.onWebhook 之一")
 		}
 
 		var meta struct {
-			ID           string `json:"id"`
-			Name         string `json:"name"`
-			Meta         string `json:"meta"`
-			Description  string `json:"description"`
-			Icon         string `json:"icon"`
-			Tone         string `json:"tone"`
-			Schedule     string `json:"schedule"`
-			ScheduleText string `json:"schedule_text"`
-			TimeoutSec   int    `json:"timeout_sec"`
+			ID           string   `json:"id"`
+			Name         string   `json:"name"`
+			Meta         string   `json:"meta"`
+			Description  string   `json:"description"`
+			Icon         string   `json:"icon"`
+			Tone         string   `json:"tone"`
+			Schedule     string   `json:"schedule"`
+			ScheduleText string   `json:"schedule_text"`
+			TimeoutSec   int      `json:"timeout_sec"`
+			Events       []string `json:"events"`
+			Webhook      bool     `json:"webhook"`
+			Permissions  []string `json:"permissions"`
 		}
 		if mv := exp.Get("meta"); mv != nil && !goja.IsUndefined(mv) && !goja.IsNull(mv) {
 			if b, err := json.Marshal(mv.Export()); err == nil {
 				_ = json.Unmarshal(b, &meta)
 			}
+		}
+
+		events := make([]string, 0, len(meta.Events))
+		seenEv := map[string]bool{}
+		for _, rawEv := range meta.Events {
+			ev := strings.ToLower(strings.TrimSpace(rawEv))
+			if ev == "" || seenEv[ev] {
+				continue
+			}
+			if !validScriptEvents[ev] {
+				return parsedScriptMeta{}, fmt.Errorf("不支持的事件名称 %q（可选：download.added / transfer.done / subscribe.completed / emby.webhook）", rawEv)
+			}
+			seenEv[ev] = true
+			events = append(events, ev)
+		}
+		if len(events) > 0 && !hasOnEvent {
+			return parsedScriptMeta{}, fmt.Errorf("meta.events 已声明监听事件，脚本必须导出 exports.onEvent = function(ev, ctx) { ... }")
+		}
+		webhookEnabled := meta.Webhook || hasOnWebhook
+		if webhookEnabled && !hasOnWebhook {
+			return parsedScriptMeta{}, fmt.Errorf("meta.webhook 已开启，脚本必须导出 exports.onWebhook = function(req, ctx) { ... }")
+		}
+		perms := make([]string, 0, len(meta.Permissions))
+		seenPerm := map[string]bool{}
+		for _, rawPerm := range meta.Permissions {
+			p := strings.ToLower(strings.TrimSpace(rawPerm))
+			if p == "" || seenPerm[p] {
+				continue
+			}
+			if !validScriptPermissions[p] {
+				return parsedScriptMeta{}, fmt.Errorf("不支持的权限声明 %q（可选：qb.write / subscribes.write / http.extended）", rawPerm)
+			}
+			seenPerm[p] = true
+			perms = append(perms, p)
 		}
 
 		id := strings.TrimSpace(fallbackID)
@@ -217,9 +276,14 @@ func parseScriptMetadata(fallbackID, code string) (parsedScriptMeta, error) {
 		}
 		schedText := strings.TrimSpace(meta.ScheduleText)
 		if schedText == "" {
-			if cronExpr != "" {
+			switch {
+			case cronExpr != "":
 				schedText = "Cron " + cronExpr
-			} else {
+			case len(events) > 0:
+				schedText = "事件触发"
+			case webhookEnabled:
+				schedText = "Webhook"
+			default:
 				schedText = "按需执行"
 			}
 		}
@@ -266,6 +330,10 @@ func parseScriptMetadata(fallbackID, code string) (parsedScriptMeta, error) {
 				ScheduleCron: cronExpr,
 				ScheduleText: schedText,
 				HasSchedule:  cronExpr != "",
+				HasRun:       hasRun,
+				Events:       events,
+				Webhook:      webhookEnabled,
+				Permissions:  perms,
 				ConfigMode:   cfgMode,
 				Schema:       schema,
 			},
@@ -273,6 +341,14 @@ func parseScriptMetadata(fallbackID, code string) (parsedScriptMeta, error) {
 			Schedule:   sched,
 		}, nil
 	})
+}
+
+type scriptInvocation struct {
+	Mode        string // "run" | "event" | "webhook"
+	EventName   string
+	Payload     any
+	Permissions []string
+	DryRun      bool
 }
 
 func (s *Service) executeScriptInSandbox(
@@ -284,52 +360,116 @@ func (s *Service) executeScriptInSandbox(
 	persistKV bool,
 	canPersistKV func() bool,
 ) (ScriptRunResult, error) {
+	parsed, err := parseScriptMetadata(scriptID, code)
+	if err != nil {
+		return ScriptRunResult{}, err
+	}
+	res, _, err := s.executeScriptInvocation(parentCtx, scriptID, code, timeoutSec, cfg, persistKV, canPersistKV, scriptInvocation{
+		Mode:        "run",
+		Permissions: parsed.Descriptor.Permissions,
+	})
+	return res, err
+}
+
+func (s *Service) executeScriptInvocation(
+	parentCtx context.Context,
+	scriptID string,
+	code string,
+	timeoutSec int,
+	cfg map[string]any,
+	persistKV bool,
+	canPersistKV func() bool,
+	inv scriptInvocation,
+) (ScriptRunResult, *WebhookResponse, error) {
 	if timeoutSec <= 0 {
 		timeoutSec = defaultScriptTimeoutSec
 	}
 	if timeoutSec > maxScriptTimeoutSec {
 		timeoutSec = maxScriptTimeoutSec
 	}
+	mode := strings.ToLower(strings.TrimSpace(inv.Mode))
+	if mode == "" {
+		mode = "run"
+	}
 
 	runCtx, cancel := context.WithTimeout(parentCtx, time.Duration(timeoutSec)*time.Second)
 	defer cancel()
 
-	start := time.Now()
-	env := &scriptExecEnv{
-		ctx:      runCtx,
-		scriptID: scriptID,
-		deps:     s.scriptDeps,
-		svc:      s,
+	permSet := make(map[string]bool, len(inv.Permissions))
+	for _, p := range inv.Permissions {
+		permSet[p] = true
 	}
 
+	start := time.Now()
+	env := &scriptExecEnv{
+		ctx:         runCtx,
+		scriptID:    scriptID,
+		deps:        s.scriptDeps,
+		svc:         s,
+		permissions: permSet,
+		dryRun:      inv.DryRun,
+	}
+
+	type execOut struct {
+		res ScriptRunResult
+		wh  *WebhookResponse
+	}
 	vm, moduleObj := initSandboxedVM()
-	res, err := runSandboxed(runCtx, vm, func() (ScriptRunResult, error) {
+	out, err := runSandboxed(runCtx, vm, func() (execOut, error) {
 		if _, err := vm.RunString(code); err != nil {
-			return ScriptRunResult{}, fmt.Errorf("脚本加载失败: %w", err)
+			return execOut{}, fmt.Errorf("脚本加载失败: %w", err)
 		}
 		exp := extractExports(vm, moduleObj)
 		if exp == nil {
-			return ScriptRunResult{}, fmt.Errorf("脚本未导出 exports")
-		}
-		runFn, ok := goja.AssertFunction(exp.Get("run"))
-		if !ok {
-			return ScriptRunResult{}, fmt.Errorf("脚本缺少 exports.run 函数")
+			return execOut{}, fmt.Errorf("脚本未导出 exports")
 		}
 		ctxObj := buildJSContextObject(vm, env, cfg)
-		rawRes, err := runFn(goja.Undefined(), ctxObj)
-		if err != nil {
-			return ScriptRunResult{}, err
+
+		var rawRes goja.Value
+		switch mode {
+		case "event":
+			fn, ok := goja.AssertFunction(exp.Get("onEvent"))
+			if !ok {
+				return execOut{}, fmt.Errorf("脚本未导出 exports.onEvent(ev, ctx)")
+			}
+			var callErr error
+			rawRes, callErr = fn(goja.Undefined(), vm.ToValue(inv.Payload), ctxObj)
+			if callErr != nil {
+				return execOut{}, callErr
+			}
+		case "webhook":
+			fn, ok := goja.AssertFunction(exp.Get("onWebhook"))
+			if !ok {
+				return execOut{}, fmt.Errorf("脚本未导出 exports.onWebhook(req, ctx)")
+			}
+			var callErr error
+			rawRes, callErr = fn(goja.Undefined(), vm.ToValue(inv.Payload), ctxObj)
+			if callErr != nil {
+				return execOut{}, callErr
+			}
+			wh := normalizeWebhookResponse(rawRes)
+			res := normalizeScriptResult(rawRes, env.snapshotLogs(), time.Since(start))
+			return execOut{res: res, wh: &wh}, nil
+		default:
+			fn, ok := goja.AssertFunction(exp.Get("run"))
+			if !ok {
+				return execOut{}, fmt.Errorf("脚本未导出 exports.run(ctx)")
+			}
+			var callErr error
+			rawRes, callErr = fn(goja.Undefined(), ctxObj)
+			if callErr != nil {
+				return execOut{}, callErr
+			}
 		}
-		// Convert result inside runSandboxed so throwing/infinite JS getters stay protected.
-		return normalizeScriptResult(rawRes, env.snapshotLogs(), time.Since(start)), nil
+		return execOut{res: normalizeScriptResult(rawRes, env.snapshotLogs(), time.Since(start))}, nil
 	})
 	if err != nil {
-		return ScriptRunResult{}, err
+		return ScriptRunResult{}, nil, err
 	}
-	if persistKV && (canPersistKV == nil || canPersistKV()) {
+	if persistKV && !inv.DryRun && (canPersistKV == nil || canPersistKV()) {
 		if ferr := env.flushKV(context.Background()); ferr != nil {
-			return ScriptRunResult{}, ferr
+			return ScriptRunResult{}, nil, ferr
 		}
 	}
-	return res, nil
+	return out.res, out.wh, nil
 }

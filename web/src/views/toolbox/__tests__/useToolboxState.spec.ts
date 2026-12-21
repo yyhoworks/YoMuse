@@ -42,8 +42,15 @@ describe('useToolboxState', () => {
       if (url === 'system/setting/ToolQBAutoClean') {
         return { value: { min_seeding_hours: 120, exclude_tags: ['KEEP'] } }
       }
-      if (url === 'system/setting/ToolSubscribeGuard') {
-        return { value: { sleep_days: 45 } }
+      if (url === 'toolbox/subscribe-guard/status') {
+        return {
+          version: '2.0',
+          config: { enabled: true, idle_days: 45, stall_hours: 12, pause_before_air: true },
+          stats: { active_total: 8, paused_total: 2, pending_total: 1, blacklist_total: 3 },
+          watchlist: [],
+          blacklist: [],
+          last_run: { time: '23:00:00', summary: '巡检 11 部订阅' },
+        }
       }
       if (url === 'system/setting/ToolSignInExcludedSites') {
         return { value: ['DemoPT-NoSign'] }
@@ -150,5 +157,56 @@ describe('useToolboxState', () => {
     expect(tb.activePreset.value).toBe('local')
     expect(tb.strmEnabled.value).toBe(false)
     expect(tb.visibleToolCount.value).toBe(6)
+  })
+
+  it('manages Subscribe Guard v2 status, dry-run, config save, and item actions', async () => {
+    const tb = useToolboxState()
+
+    mocks.post.mockResolvedValueOnce({
+      time: '23:10:00',
+      dry_run: true,
+      summary: '模拟演练 6 部订阅 · 暂停 1',
+      checked: 6,
+      paused: 1,
+      items: [{ label: '沙丘 S02', action: 'pause_pre_air', status: 'ok', badge: '上映前暂停', detail: '未开播' }],
+    })
+    await tb.handleDryRunGuard(tb.subscribeGuardConfig.value)
+    expect(tb.guardDryReport.value?.dry_run).toBe(true)
+    expect(tb.guardDryReport.value?.items).toHaveLength(1)
+
+    mocks.post.mockResolvedValueOnce({
+      version: '2.0',
+      config: { ...tb.subscribeGuardConfig.value, auto_delete_stalled: true },
+      stats: { active_total: 5, paused_total: 1, pending_total: 0, blacklist_total: 1 },
+      watchlist: [],
+      blacklist: [],
+      last_run: { time: '', summary: '' },
+    })
+    await tb.handleSaveSubscribeGuard({ ...tb.subscribeGuardConfig.value, auto_delete_stalled: true })
+    expect(tb.subscribeGuardConfig.value.auto_delete_stalled).toBe(true)
+    expect(tb.guardStatus.value.stats.active_total).toBe(5)
+
+    mocks.post.mockResolvedValueOnce({
+      version: '2.0',
+      config: tb.subscribeGuardConfig.value,
+      stats: { active_total: 6, paused_total: 0, pending_total: 0, blacklist_total: 0 },
+      watchlist: [],
+      blacklist: [],
+      last_run: { time: '', summary: '' },
+    })
+    await tb.handleGuardItemAction({
+      id: 'sub:1',
+      sub_id: '1',
+      kind: 'paused',
+      category: 'paused_pre_air',
+      title: '沙丘 S02',
+      subtitle: 'TMDB #1',
+      badge: '上映前暂停',
+      badge_tone: 'warning',
+      reason: '未开播',
+      action_key: 'resume',
+      action_text: '立即恢复',
+    })
+    expect(tb.guardStatus.value.stats.paused_total).toBe(0)
   })
 })

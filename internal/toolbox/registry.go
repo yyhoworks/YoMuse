@@ -49,6 +49,10 @@ type ToolDescriptor struct {
 	ScheduleCron string        `json:"schedule_cron,omitempty"`
 	ScheduleText string        `json:"schedule_text"`
 	HasSchedule  bool          `json:"has_schedule"`
+	HasRun       bool          `json:"has_run"`
+	Events       []string      `json:"events,omitempty"`
+	Webhook      bool          `json:"webhook,omitempty"`
+	Permissions  []string      `json:"permissions,omitempty"`
 	ConfigMode   string        `json:"config_mode"`
 	RequiresStrm bool          `json:"requires_strm,omitempty"`
 	Schema       []FieldSchema `json:"schema,omitempty"`
@@ -116,6 +120,7 @@ type Service struct {
 	scriptOrder   []string
 	scriptDeps    ScriptDeps
 	wg            sync.WaitGroup
+	eventSem      chan struct{}
 }
 
 // New creates a toolbox registry pre-populated with YoMuse's built-in Go tools.
@@ -127,6 +132,7 @@ func New(st *store.Store, sys SystemBridge) *Service {
 		byID:          make(map[string]ToolDescriptor),
 		byJobID:       make(map[string]string),
 		scripts:       make(map[string]*scriptEntry),
+		eventSem:      make(chan struct{}, 4),
 	}
 	for _, d := range defaultBuiltinDescriptors() {
 		s.Register(d)
@@ -161,87 +167,7 @@ func (s *Service) Register(desc ToolDescriptor) {
 	}
 }
 
-func defaultBuiltinDescriptors() []ToolDescriptor {
-	return []ToolDescriptor{
-		{
-			ID:           "qb_clean",
-			Origin:       OriginBuiltin,
-			Name:         "QB 任务管家",
-			Meta:         "qBittorrent · H&R 核验与安全清理",
-			Description:  "三路 H&R 精准保护、单种详情页与站方状态页双重核验、非 H&R 自动快清、站点补标与孤儿空标签回收。",
-			Icon:         "mdi-broom",
-			Tone:         "sky",
-			JobID:        "qb_auto_clean",
-			ScheduleText: "每 10 分钟巡检",
-			HasSchedule:  true,
-			ConfigMode:   ConfigModeCustom,
-		},
-		{
-			ID:           "tracker_replace",
-			Origin:       OriginBuiltin,
-			Name:         "批量替换 Tracker",
-			Meta:         "种子维护 · 替代 TrackerEditor",
-			Description:  "一键批量查找并替换 qBittorrent 队列中匹配种子的 Tracker 域名或 Passkey，站点换域名免逐条手改。",
-			Icon:         "mdi-swap-horizontal-circle-outline",
-			Tone:         "amber",
-			ScheduleText: "按需执行",
-			HasSchedule:  false,
-			ConfigMode:   ConfigModeCustom,
-		},
-		{
-			ID:           "linked_delete",
-			Origin:       OriginBuiltin,
-			Name:         "Emby 联动删除",
-			Meta:         "延迟回收站 · 替代 LinkedMediaDel",
-			Description:  "接收 Emby 删片 Webhook，同步清理本地整理文件或延迟移入云端回收站，倒计时结束前支持一键撤销。",
-			Icon:         "mdi-delete-restore",
-			Tone:         "rose",
-			JobID:        "linked_delete_queue",
-			ScheduleText: "每 1 分钟巡检",
-			HasSchedule:  true,
-			ConfigMode:   ConfigModeCustom,
-		},
-		{
-			ID:           "subscribe_guard",
-			Origin:       OriginBuiltin,
-			Name:         "追剧保护助手",
-			Meta:         "订阅守护 · 替代 SubscribeAssistant",
-			Description:  "自动执行长期无更新休眠、洗版单集提升全季、卡死种子超时换源以及手动删种后自动补搜。",
-			Icon:         "mdi-shield-check-outline",
-			Tone:         "emerald",
-			JobID:        "subscribe_guards",
-			ScheduleText: "每 30 分钟",
-			HasSchedule:  true,
-			ConfigMode:   ConfigModeCustom,
-		},
-		{
-			ID:           "site_signin",
-			Origin:       OriginBuiltin,
-			Name:         "站点自动签到",
-			Meta:         "NexusPHP · 替代 AutoSignIn",
-			Description:  "纯轻量 HTTP 自动为已启用的标准 NexusPHP 站点执行每日签到，自动识别无签到页站点并支持一键忽略。",
-			Icon:         "mdi-calendar-check-outline",
-			Tone:         "sky",
-			JobID:        "site_signin",
-			ScheduleText: "每 12 小时",
-			HasSchedule:  true,
-			ConfigMode:   ConfigModeNone,
-		},
-		{
-			ID:           "remote_identifiers",
-			Origin:       OriginBuiltin,
-			Name:         "远程识别词同步",
-			Meta:         "WASM 识别核 · 替代 RemoteIdentifiers",
-			Description:  "定时同步远端共享自定义识别词并实时热加载到内置 Rust WASM 识别引擎，提升冷门番剧命中率。",
-			Icon:         "mdi-cloud-sync-outline",
-			Tone:         "slate",
-			JobID:        "remote_identifiers",
-			ScheduleText: "每 24 小时",
-			HasSchedule:  true,
-			ConfigMode:   ConfigModeNone,
-		},
-	}
-}
+// defaultBuiltinDescriptors lives in registry_defaults.go.
 
 func (s *Service) defaultPreferences() PreferencesDoc {
 	s.mu.RLock()

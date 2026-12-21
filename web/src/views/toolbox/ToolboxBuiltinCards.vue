@@ -4,6 +4,7 @@ import ToolboxToolCard from './ToolboxToolCard.vue'
 import type {
   AutoCleanPolicy,
   ButlerStatusResponse,
+  GuardStatusResponse,
   LinkedDeleteConfig,
   SubscribeGuardConfig,
   ToolboxDialogKind,
@@ -17,6 +18,7 @@ const props = defineProps<{
   strmEnabled: boolean
   cleanPolicy: AutoCleanPolicy
   butlerStatus: ButlerStatusResponse
+  guardStatus: GuardStatusResponse
   subscribeGuardConfig: SubscribeGuardConfig
   linkedDeleteConfig: LinkedDeleteConfig
   resultMap: Record<string, ToolResultRecord>
@@ -27,6 +29,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'open-butler': []
+  'open-guard': []
   'open-dialog': [kind: Exclude<ToolboxDialogKind, null>]
   'open-result': [toolId: string]
   'enable-tool': [id: string]
@@ -129,45 +132,22 @@ const router = useRouter()
     icon="mdi-shield-check-outline"
     tone="emerald"
     name="追剧保护助手"
-    meta="订阅守护 · 替代 SubscribeAssistant"
-    description="自动执行长期无更新休眠、洗版单集提升全季、卡死种子超时换源以及手动删种后自动补搜。"
+    meta="全生命周期守护 · 替代 SubscribeAssistantEnhanced"
+    description="上映与停播自动停启、卡死真删与坏种防重下、完结前观察与加更复活，以及全自动洗版收口。"
     :badge-text="subscribeGuardConfig.enabled ? '每 30 分钟' : '已停用'"
     :badge-color="subscribeGuardConfig.enabled ? 'success' : 'default'"
     :state-text="
       !props.isToolEnabled('subscribe_guard')
         ? '已在管理工具箱停用 · 定时巡检暂停'
-        : resultMap.subscribe_guards
-          ? props.formatJobState('subscribe_guards')
-          : `${subscribeGuardConfig.idle_days} 天休眠 · ${subscribeGuardConfig.stall_hours}h 换源`
+        : `守护 ${guardStatus.stats.active_total} · 暂停 ${guardStatus.stats.paused_total} · 待定 ${guardStatus.stats.pending_total} · 黑名单 ${guardStatus.stats.blacklist_total}`
     "
     :enabled="props.isToolEnabled('subscribe_guard')"
     :saving="savingToolId === 'subscribe_guard'"
     @enable="emit('enable-tool', 'subscribe_guard')"
   >
     <template #actions>
-      <template v-if="props.isToolEnabled('subscribe_guard')">
-        <VBtn
-          v-if="resultMap.subscribe_guards"
-          size="small"
-          color="default"
-          variant="text"
-          @click="emit('open-result', 'subscribe_guards')"
-        >
-          看结果
-        </VBtn>
-        <VBtn
-          size="small"
-          color="default"
-          variant="outlined"
-          :loading="runningToolId === 'subscribe_guards'"
-          :disabled="busy || (runningToolId !== null && runningToolId !== 'subscribe_guards')"
-          @click="emit('trigger-job', 'subscribe_guards', '追剧保护巡检')"
-        >
-          立即巡检
-        </VBtn>
-      </template>
-      <VBtn size="small" color="primary" variant="tonal" @click="emit('open-dialog', 'subscribe_guard')">
-        配置
+      <VBtn size="small" color="primary" variant="tonal" @click="emit('open-guard')">
+        打开工作台
       </VBtn>
     </template>
   </ToolboxToolCard>

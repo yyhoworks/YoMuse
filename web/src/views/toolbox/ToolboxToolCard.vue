@@ -38,6 +38,10 @@ const emit = defineEmits<{
 
     <p class="ym-tool-desc">{{ description }}</p>
 
+    <div v-if="$slots.caps" class="ym-tool-caps">
+      <slot name="caps" />
+    </div>
+
     <div class="ym-tool-foot">
       <span class="ym-tool-state tabular-nums">{{ stateText }}</span>
       <div class="ym-tool-actions">
@@ -172,6 +176,40 @@ const emit = defineEmits<{
   color: var(--ym-ink-secondary);
   font-size: 0.84375rem;
   line-height: 1.62;
+}
+
+.ym-tool-caps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+
+  :deep(.ym-cap-pill) {
+    padding: 2px 8px;
+    border: 1px solid var(--ym-border);
+    border-radius: 6px;
+    background: var(--ym-bg-subtle);
+    color: var(--ym-ink-muted);
+    font-family: var(--ym-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-size: 0.7rem;
+  }
+
+  :deep(.ym-cap-pill--ev) {
+    border-color: var(--ym-border-strong);
+    background: var(--ym-success-soft);
+    color: var(--ym-success);
+  }
+
+  :deep(.ym-cap-pill--hook) {
+    border-color: var(--ym-border-strong);
+    background: var(--ym-primary-soft);
+    color: var(--ym-primary);
+  }
+
+  :deep(.ym-cap-pill--perm) {
+    border-color: var(--ym-border-strong);
+    background: var(--ym-warning-soft);
+    color: var(--ym-warning);
+  }
 }
 
 .ym-tool-foot {

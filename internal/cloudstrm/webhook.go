@@ -29,23 +29,30 @@ type embyWebhookPayload struct {
 }
 
 func (s *Service) handleEmbyWebhook(w http.ResponseWriter, r *http.Request) {
-	if !s.isLinkedDeleteEnabled(r.Context()) {
-		httpx.OK(w, map[string]any{"ignored": true, "reason": "tool_disabled"})
-		return
-	}
 	payload, ok := decodeEmbyWebhook(r)
 	if !ok {
 		httpx.Fail(w, http.StatusBadRequest, "无效的 Emby Webhook 载荷")
+		return
+	}
+	itemPath := strings.TrimSpace(payload.Item.Path)
+	if itemPath == "" {
+		itemPath = strings.TrimSpace(payload.Path)
+	}
+	s.mu.Lock()
+	cb := s.onEmbyWebhook
+	s.mu.Unlock()
+	if cb != nil {
+		cb(r.Context(), strings.TrimSpace(payload.Event), itemPath, strings.TrimSpace(payload.Item.Name))
+	}
+
+	if !s.isLinkedDeleteEnabled(r.Context()) {
+		httpx.OK(w, map[string]any{"ignored": true, "reason": "tool_disabled"})
 		return
 	}
 	ev := strings.ToLower(strings.TrimSpace(payload.Event))
 	if !isEmbyDeleteEvent(ev) {
 		httpx.OK(w, map[string]any{"ignored": true, "event": payload.Event})
 		return
-	}
-	itemPath := strings.TrimSpace(payload.Item.Path)
-	if itemPath == "" {
-		itemPath = strings.TrimSpace(payload.Path)
 	}
 	if itemPath == "" {
 		httpx.OK(w, map[string]any{"queued": 0, "reason": "empty_path"})
