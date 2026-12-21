@@ -32,7 +32,7 @@ import (
 	"github.com/yyhoworks/YoMuse/internal/transfer"
 )
 
-var Version = "v0.2.7"
+var Version = "v0.2.8"
 
 func envOr(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
@@ -183,7 +183,15 @@ func main() {
 	sysSvc := system.New(ctx, st, pool, Version, logs)
 	notifySvc := notify.New(st)
 	dlSvc := downloader.New(st)
+	dlSvc.SetBaseContext(ctx)
 	siteSvc := site.New(st)
+	dlSvc.SetSiteProvider(siteSvc)
+	sysSvc.SetOnSettingSaved(func(key string) {
+		if key == "ToolQBAutoClean" {
+			dlSvc.ClearSiteVerifyCache()
+		}
+	})
+	defer dlSvc.Wait()
 	idxSvc := indexer.New(st, pool)
 	discSvc := discover.New(st, pool, sysSvc.CacheKey, func(c context.Context, raw string) (string, string, int, error) {
 		return transfer.FallbackRecognize(c, st, raw)
@@ -224,7 +232,7 @@ func main() {
 		Run: sysSvc.SyncRemoteIdentifiers,
 	})
 	sysSvc.RegisterJob(system.JobSpec{
-		ID: "qb_auto_clean", Name: "保种与 HR 定时安全清理", Provider: "YOMUSE", Interval: 10 * time.Minute,
+		ID: "qb_auto_clean", Name: "QB 任务管家安全巡检", Provider: "YOMUSE", Interval: 10 * time.Minute,
 		Run: dlSvc.RunScheduledAutoClean,
 	})
 	sysSvc.StartScheduler(ctx)

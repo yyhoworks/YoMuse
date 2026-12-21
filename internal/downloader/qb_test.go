@@ -70,39 +70,45 @@ func TestDecodeQBMaindataServerStateLargePayload(t *testing.T) {
 	}
 }
 
-func TestBuildTorrentTagsConfig(t *testing.T) {
-	tags, cat := buildTorrentTags(DownloadSiteTagConfig{
-		Enabled:     true,
-		BaseTag:     "YoMuse, 自定义",
-		AddSiteTag:  true,
-		AddMediaTag: true,
-		AddHRTag:    true,
-		HRTag:       "HR",
-		SetCategory: true,
+func TestBuildPushTorrentTagsPolicy(t *testing.T) {
+	on, off := true, false
+	tags, cat := buildPushTorrentTags(AutoCleanPolicy{
+		BaseTag:        "YOMUSE, 自定义",
+		SiteTagEnabled: true,
+		SiteTagPrefix:  "PT-",
+		AddMediaTag:    &on,
+		HRAutoTag:      &on,
+		HRTags:         []string{"H&R", "HR"},
+		SetCategory:    &on,
 	}, "电视剧", "DemoPT-A", "电视剧", true)
-	if got := strings.Join(tags, ","); got != "YoMuse,自定义,DemoPT-A,电视剧,HR" {
-		t.Fatalf("unexpected HR tags: %s", got)
+	if got := strings.Join(tags, ","); got != "YOMUSE,自定义,PT-DemoPT-A,电视剧,H&R" {
+		t.Fatalf("unexpected HR push tags: %s", got)
 	}
 	if cat != "电视剧" {
 		t.Fatalf("expected category 电视剧, got %q", cat)
 	}
 
-	tagsNoHR, _ := buildTorrentTags(DownloadSiteTagConfig{
-		Enabled:     true,
-		BaseTag:     "YoMuse",
-		AddSiteTag:  true,
-		AddMediaTag: true,
-		AddHRTag:    true,
-		HRTag:       "HR",
-		SetCategory: true,
+	tagsNoHR, _ := buildPushTorrentTags(AutoCleanPolicy{
+		BaseTag:        "YOMUSE",
+		SiteTagEnabled: true,
+		AddMediaTag:    &on,
+		HRAutoTag:      &on,
+		HRTags:         []string{"H&R"},
+		SetCategory:    &on,
 	}, "电影", "DemoPT-A", "电影", false)
-	if got := strings.Join(tagsNoHR, ","); got != "YoMuse,DemoPT-A,电影" {
+	if got := strings.Join(tagsNoHR, ","); got != "YOMUSE,DemoPT-A,电影" {
 		t.Fatalf("non-HR torrent should not include HR tag, got: %s", got)
 	}
 
-	tagsOff, catOff := buildTorrentTags(DownloadSiteTagConfig{Enabled: false, BaseTag: "YoMuse"}, "电影", "DemoPT-A", "电影", true)
-	if len(tagsOff) != 0 || catOff != "" {
-		t.Fatalf("disabled config should emit no tags/category, got %v %q", tagsOff, catOff)
+	tagsMinimal, catOff := buildPushTorrentTags(AutoCleanPolicy{
+		BaseTag:        "YOMUSE",
+		SiteTagEnabled: false,
+		AddMediaTag:    &off,
+		HRAutoTag:      &off,
+		SetCategory:    &off,
+	}, "电影", "DemoPT-A", "电影", true)
+	if got := strings.Join(tagsMinimal, ","); got != "YOMUSE" || catOff != "" {
+		t.Fatalf("minimal push policy should only emit base_tag and no category, got %q %q", got, catOff)
 	}
 }
 

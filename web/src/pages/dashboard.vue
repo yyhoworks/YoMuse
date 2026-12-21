@@ -9,6 +9,7 @@ import AnalyticsSpeed from '@/views/dashboard/AnalyticsSpeed.vue'
 import AnalyticsStorage from '@/views/dashboard/AnalyticsStorage.vue'
 import AnalyticsWeeklyOverview from '@/views/dashboard/AnalyticsWeeklyOverview.vue'
 import CloudStrmCard from '@/views/dashboard/CloudStrmCard.vue'
+import CloudStrmKpiCard from '@/views/dashboard/CloudStrmKpiCard.vue'
 import DashboardConfigDialog from '@/views/dashboard/DashboardConfigDialog.vue'
 import DashboardQuickActions from '@/views/dashboard/DashboardQuickActions.vue'
 import DashboardRecentImports from '@/views/dashboard/DashboardRecentImports.vue'
@@ -28,6 +29,10 @@ const COMPONENT_MAP: Record<DashboardWidgetId, Component> = {
   cloudStrm: CloudStrmCard,
   mediaRecommend: MediaRecommend,
   subscribeProgress: DashboardSubscribeProgress,
+  kpiStrm: CloudStrmKpiCard,
+  kpiDirect: CloudStrmKpiCard,
+  kpiUrlCache: CloudStrmKpiCard,
+  kpiCloudOps: CloudStrmKpiCard,
   library: MediaServerLibrary,
   latest: MediaServerLatest,
   playing: MediaServerPlaying,
@@ -43,8 +48,19 @@ const COMPONENT_MAP: Record<DashboardWidgetId, Component> = {
   processes: AnalyticsProcesses,
 }
 
+const KPI_METRIC_MAP: Partial<Record<DashboardWidgetId, 'strm' | 'direct' | 'cache' | 'ops'>> = {
+  kpiStrm: 'strm',
+  kpiDirect: 'direct',
+  kpiUrlCache: 'cache',
+  kpiCloudOps: 'ops',
+}
+
 const REFRESH_PROP_WIDGETS = new Set<DashboardWidgetId>([
   'cloudStrm',
+  'kpiStrm',
+  'kpiDirect',
+  'kpiUrlCache',
+  'kpiCloudOps',
   'speed',
   'weeklyOverview',
   'scheduler',
@@ -86,6 +102,8 @@ function widgetProps(id: DashboardWidgetId): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   if (REFRESH_PROP_WIDGETS.has(id)) out.allowRefresh = pageActive.value
   if (id === 'mediaRecommend') out.lockHeight = true
+  const kpiMetric = KPI_METRIC_MAP[id]
+  if (kpiMetric) out.metric = kpiMetric
   return out
 }
 
@@ -337,6 +355,10 @@ onBeforeUnmount(disposeTimers)
   &--ops > .ym-card-cell {
     block-size: 20rem;
   }
+
+  &--quad > .ym-card-cell {
+    min-block-size: 7.25rem;
+  }
 }
 
 .ym-card-cell {
@@ -382,12 +404,22 @@ onBeforeUnmount(disposeTimers)
   .ym-row-grid {
     grid-template-columns: 1fr;
 
+    &--quad {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
     &--stage > .ym-card-cell,
     &--tri > .ym-card-cell,
     &--ops > .ym-card-cell {
       block-size: auto;
       min-block-size: 260px;
     }
+  }
+}
+
+@media (max-width: 680px) {
+  .ym-row-grid--quad {
+    grid-template-columns: 1fr;
   }
 }
 </style>

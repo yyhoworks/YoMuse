@@ -1,12 +1,12 @@
 import api from '@/api'
 import { useToast } from 'vue-toastification'
+import { normalizePolicyFromServer } from './butlerHelpers'
 import {
   DEFAULT_AUTO_CLEAN_POLICY,
-  DEFAULT_DOWNLOAD_TAG_CONFIG,
   DEFAULT_SUBSCRIBE_GUARD_CONFIG,
   type AutoCleanPolicy,
   type AutoCleanReport,
-  type DownloadSiteTagConfig,
+  type ButlerStatusResponse,
   type LinkedDeleteConfig,
   type SchedulerJobInfo,
   type SiteSignInItem,
@@ -38,7 +38,39 @@ export function useToolboxState() {
 
   const cleanPolicy = ref<AutoCleanPolicy>({ ...DEFAULT_AUTO_CLEAN_POLICY })
   const cleanReport = ref<AutoCleanReport | null>(null)
-  const downloadTagConfig = ref<DownloadSiteTagConfig>({ ...DEFAULT_DOWNLOAD_TAG_CONFIG })
+  const butlerBusyAction = ref<'' | 'refresh' | 'dry' | 'run' | 'save'>('')
+  const butlerStatus = ref<ButlerStatusResponse>({
+    version: '1.4.3',
+    policy: { ...DEFAULT_AUTO_CLEAN_POLICY },
+    warnings: [],
+    last_run: {
+      time: '',
+      dry_run: true,
+      scanned: 0,
+      deleted: 0,
+      hr_protected: 0,
+      hr_released: 0,
+      site_blocked: 0,
+      site_tags_added: 0,
+      hr_tags_added: 0,
+      unused_tags_removed: 0,
+      summary: '',
+    },
+    watchlist: { total: 0, items: [] },
+    clean_history: [],
+    stats: {
+      protected_total: 0,
+      seeding_count: 0,
+      site_blocked_count: 0,
+      ready_count: 0,
+      error_count: 0,
+      recent_cleaned_count: 0,
+      verify_site_count: 0,
+      last_unused_tags_removed: 0,
+    },
+    sites: [],
+    qb_connected: false,
+  })
   const subscribeGuardConfig = ref<SubscribeGuardConfig>({ ...DEFAULT_SUBSCRIBE_GUARD_CONFIG })
   const linkedDeleteConfig = ref<LinkedDeleteConfig>({
     delay_seconds: 600,
@@ -74,16 +106,37 @@ export function useToolboxState() {
     return job.status || '等待调度'
   }
 
+  async function loadButlerStatus() {
+    try {
+      const res = await api.get<ButlerStatusResponse>('download/butler/status', { feedback: 'silent' })
+      const data = unwrapData<ButlerStatusResponse>(res)
+      if (data && typeof data === 'object' && data.stats) {
+        butlerStatus.value = {
+          ...butlerStatus.value,
+          ...data,
+          policy: normalizePolicyFromServer(data.policy),
+          warnings: Array.isArray(data.warnings) ? data.warnings : [],
+          watchlist: data.watchlist ?? { total: 0, items: [] },
+          clean_history: Array.isArray(data.clean_history) ? data.clean_history : [],
+          sites: Array.isArray(data.sites) ? data.sites : [],
+        }
+        cleanPolicy.value = normalizePolicyFromServer(data.policy)
+      }
+    } catch {
+      // Keep graceful fallback when backend butler endpoint is unavailable.
+    }
+  }
+
   async function loadAll() {
     loading.value = true
     try {
-      const [schedRes, envRes, cleanRes, tagRes, guardRes, exclRes] = await Promise.allSettled([
+      const [schedRes, envRes, cleanRes, guardRes, exclRes, butlerRes] = await Promise.allSettled([
         api.get<SchedulerJobInfo[]>('system/scheduler', { feedback: 'silent' }),
         api.get<Record<string, unknown>>('system/env', { feedback: 'silent' }),
         api.get<{ value?: Partial<AutoCleanPolicy> }>('system/setting/ToolQBAutoClean', { feedback: 'silent' }),
-        api.get<{ value?: Partial<DownloadSiteTagConfig> }>('system/setting/ToolDownloadSiteTag', { feedback: 'silent' }),
         api.get<{ value?: Partial<SubscribeGuardConfig> }>('system/setting/ToolSubscribeGuard', { feedback: 'silent' }),
         api.get<{ value?: string[] }>('system/setting/ToolSignInExcludedSites', { feedback: 'silent' }),
+        api.get<ButlerStatusResponse>('download/butler/status', { feedback: 'silent' }),
       ])
 
       if (schedRes.status === 'fulfilled') {
@@ -100,25 +153,32 @@ export function useToolboxState() {
           secret_configured: Boolean(envData.WEBHOOK_SECRET_CONFIGURED),
         }
         if (typeof envData.TORRENT_TAG === 'string' && envData.TORRENT_TAG.trim()) {
-          downloadTagConfig.value.base_tag = envData.TORRENT_TAG.trim()
+          cleanPolicy.value.base_tag = envData.TORRENT_TAG.trim()
         }
       }
 
       if (cleanRes.status === 'fulfilled') {
         const val = unwrapData<{ value?: Partial<AutoCleanPolicy> }>(cleanRes.value)?.value
         if (val && typeof val === 'object') {
-          cleanPolicy.value = {
-            ...DEFAULT_AUTO_CLEAN_POLICY,
-            ...val,
-            exclude_tags: Array.isArray(val.exclude_tags) ? val.exclude_tags : DEFAULT_AUTO_CLEAN_POLICY.exclude_tags,
-          }
+          cleanPolicy.value = normalizePolicyFromServer(val)
         }
       }
 
-      if (tagRes.status === 'fulfilled') {
-        const val = unwrapData<{ value?: Partial<DownloadSiteTagConfig> }>(tagRes.value)?.value
-        if (val && typeof val === 'object') {
-          downloadTagConfig.value = { ...DEFAULT_DOWNLOAD_TAG_CONFIG, ...val }
+      if (butlerRes.status === 'fulfilled') {
+        const data = unwrapData<ButlerStatusResponse>(butlerRes.value)
+        if (data && typeof data === 'object' && data.stats) {
+          butlerStatus.value = {
+            ...butlerStatus.value,
+            ...data,
+            policy: normalizePolicyFromServer(data.policy),
+            warnings: Array.isArray(data.warnings) ? data.warnings : [],
+            watchlist: data.watchlist ?? { total: 0, items: [] },
+            clean_history: Array.isArray(data.clean_history) ? data.clean_history : [],
+            sites: Array.isArray(data.sites) ? data.sites : [],
+          }
+          if (!cleanRes || cleanRes.status !== 'fulfilled') {
+            cleanPolicy.value = normalizePolicyFromServer(data.policy)
+          }
         }
       }
 
@@ -140,51 +200,60 @@ export function useToolboxState() {
 
   async function handleSaveCleanPolicy(policy: AutoCleanPolicy) {
     busy.value = true
+    butlerBusyAction.value = 'save'
     try {
       await api.post('system/setting/ToolQBAutoClean', policy)
-      cleanPolicy.value = { ...policy }
-      toast.success('保种清理默认策略已保存')
+      cleanPolicy.value = normalizePolicyFromServer(policy)
+      toast.success('QB 任务管家策略已保存')
+      await loadButlerStatus()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '保存失败')
     } finally {
       busy.value = false
+      butlerBusyAction.value = ''
     }
   }
 
   async function handleRunClean(policy: AutoCleanPolicy, dryRun: boolean) {
     busy.value = true
+    butlerBusyAction.value = dryRun ? 'dry' : 'run'
     try {
-      const res = await api.post<AutoCleanReport>('download/clean-seeding', { ...policy, dry_run: dryRun })
+      const endpoint = dryRun ? 'download/butler/dry-run' : 'download/butler/run'
+      const res = await api.post<AutoCleanReport>(endpoint, { ...policy, dry_run: dryRun })
       const report = unwrapData<AutoCleanReport>(res)
       if (report) {
         cleanReport.value = report
         if (dryRun) {
-          toast.info(`试运行完成：扫描 ${report.scanned} 个，命中候选 ${report.candidates?.length ?? 0} 个`)
+          toast.info(`模拟演练完成：扫描 ${report.scanned} 个，命中候选 ${report.candidates?.length ?? 0} 个`)
         } else {
-          toast.success(`清理完成：已删除 ${report.deleted} 个种子（HR 保护跳过 ${report.skipped_hr} 个）`)
+          toast.success(`清理完成：已删除 ${report.deleted} 个任务（H&R 保护 ${report.skipped_hr} 个）`)
         }
       }
+      await loadButlerStatus()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '清理执行失败')
     } finally {
       busy.value = false
+      butlerBusyAction.value = ''
     }
   }
 
-  async function handleSaveDownloadTag(cfg: DownloadSiteTagConfig) {
+  async function handleButlerRefreshSiteCache() {
     busy.value = true
+    butlerBusyAction.value = 'refresh'
     try {
-      await Promise.all([
-        api.post('system/setting/ToolDownloadSiteTag', cfg),
-        api.post('system/env', { TORRENT_TAG: cfg.base_tag.trim() || 'YoMuse' }),
-      ])
-      downloadTagConfig.value = { ...cfg }
-      activeDialog.value = null
-      toast.success('下载自动标签配置已保存')
+      const res = await api.post<AutoCleanReport>('download/butler/refresh-site-cache', {})
+      const report = unwrapData<AutoCleanReport>(res)
+      if (report) {
+        cleanReport.value = report
+      }
+      await loadButlerStatus()
+      toast.success('已清空站方 H&R 缓存并完成最新复核')
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '保存失败')
+      toast.error(err instanceof Error ? err.message : '站方 H&R 核验失败')
     } finally {
       busy.value = false
+      butlerBusyAction.value = ''
     }
   }
 
@@ -397,16 +466,18 @@ export function useToolboxState() {
     activeResultRecord,
     cleanPolicy,
     cleanReport,
-    downloadTagConfig,
+    butlerStatus,
+    butlerBusyAction,
     subscribeGuardConfig,
     linkedDeleteConfig,
     resultMap,
     webhookUrl,
     formatJobState,
     loadAll,
+    loadButlerStatus,
     handleSaveCleanPolicy,
     handleRunClean,
-    handleSaveDownloadTag,
+    handleButlerRefreshSiteCache,
     handleRunTrackerReplace,
     handleSaveLinkedDelete,
     handleSaveSubscribeGuard,

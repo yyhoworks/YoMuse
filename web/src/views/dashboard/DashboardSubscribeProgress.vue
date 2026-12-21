@@ -191,8 +191,7 @@ onMounted(refresh)
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px 14px;
+  padding: 6px 14px 10px;
   overflow-y: auto;
   min-block-size: 0;
 }
@@ -202,16 +201,27 @@ onMounted(refresh)
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  padding: 0.5rem 0.6875rem;
-  border: 1px solid var(--ym-border);
-  border-radius: 0.625rem;
-  background: var(--ym-surface-2);
+  padding: 0.5625rem 0.375rem;
+  border-block-end: 1px solid var(--ym-border);
+  border-radius: 0;
+  background: transparent;
   color: inherit;
   text-decoration: none;
-  transition: border-color 140ms ease;
+  transition: background-color 140ms ease;
+
+  &:last-child {
+    border-block-end: 0;
+  }
 
   &:hover {
-    border-color: var(--ym-border-strong);
+    background: var(--ym-surface-hover);
+    border-radius: 0.5rem;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--ym-primary);
+    outline-offset: -2px;
+    border-radius: 0.5rem;
   }
 }
 

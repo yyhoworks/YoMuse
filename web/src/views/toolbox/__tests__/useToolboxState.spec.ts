@@ -42,9 +42,6 @@ describe('useToolboxState', () => {
       if (url === 'system/setting/ToolQBAutoClean') {
         return { value: { min_seeding_hours: 120, exclude_tags: ['KEEP'] } }
       }
-      if (url === 'system/setting/ToolDownloadSiteTag') {
-        return { value: { enabled: true, hr_tag: 'H&R' } }
-      }
       if (url === 'system/setting/ToolSubscribeGuard') {
         return { value: { sleep_days: 45 } }
       }
@@ -97,15 +94,30 @@ describe('useToolboxState', () => {
     mocks.post.mockResolvedValueOnce({
       dry_run: true,
       scanned: 12,
-      candidates: [{ hash: 'h1', name: 'Demo.mkv', reason: 'ok' }, { hash: 'h2', name: 'Demo2.mkv', reason: 'ok' }],
+      candidates: ['h1', 'h2'],
       deleted: 0,
       skipped_hr: 1,
-      skipped_non_mp: 3,
-      skipped_not_imported: 2,
-      skipped_excluded: 1,
+    })
+    mocks.get.mockResolvedValueOnce({
+      version: '1.4.3',
+      policy,
+      warnings: [],
+      last_run: { time: '2026-12-21 12:00:00', dry_run: true, scanned: 12, deleted: 0, hr_protected: 1, hr_released: 0, site_blocked: 0, site_tags_added: 0, hr_tags_added: 0, unused_tags_removed: 0, summary: '演练扫描 12' },
+      watchlist: { total: 1, items: [] },
+      clean_history: [],
+      stats: { protected_total: 1, seeding_count: 1, site_blocked_count: 0, ready_count: 0, error_count: 0, recent_cleaned_count: 0, verify_site_count: 0, last_unused_tags_removed: 0 },
+      sites: [],
+      qb_connected: true,
     })
     await tb.handleRunClean(policy, true)
+    expect(mocks.post).toHaveBeenLastCalledWith('download/butler/dry-run', expect.objectContaining({ dry_run: true }))
     expect(tb.cleanReport.value?.candidates).toHaveLength(2)
     expect(mocks.toast.info).toHaveBeenCalledWith(expect.stringContaining('命中候选 2 个'))
+
+    mocks.post.mockResolvedValueOnce({ dry_run: true, scanned: 5, candidates: [], deleted: 0, skipped_hr: 1 })
+    mocks.get.mockResolvedValueOnce({})
+    await tb.handleButlerRefreshSiteCache()
+    expect(mocks.post).toHaveBeenLastCalledWith('download/butler/refresh-site-cache', {})
+    expect(mocks.toast.success).toHaveBeenCalledWith(expect.stringContaining('站方 H&R 缓存'))
   })
 })

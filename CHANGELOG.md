@@ -2,6 +2,21 @@
 
 All notable changes to **YoMuse** are documented in this file.
 
+## [v0.2.8] - 2026-12-21
+
+### Added
+- **原生「QB 任务管家」（对齐 `qbautoclean` v1.4.3 全能力）与三页签居中工作台**（`internal/downloader/qb_*.go`、`internal/site/butler_provider.go`、`web/src/views/toolbox/ToolboxButlerDialog.vue`、`ButlerOverviewTab.vue`、`ButlerHrRulesTab.vue`、`ButlerSitePicker.vue`、`ButlerCleanupTab.vue`）：
+  - 实现三路 H&R 识别与 fail-closed 评估引擎（多行规则解析、安全缓冲、分享率保底做种时长、未知站点策略、豁免域名、不安全状态跳过、缺失 `tags`/`seeding_time` 保护与配置重叠告警）。
+  - 基于 `golang.org/x/net/html` 实现同站重定向校验与 `#outer` DOM 隔离解析（排除导航与 NFO）：支持推种异步详情页 H3/H5/`H&R: 3day` 核验（带严格标题与唯一候选匹配保护）以及删前 `myhr.php?hrtype=1/2`、`hnr.php` 与内存态 `hnr.php?id=<digits>` 二次核验（30 分钟凭据指纹缓存）。
+  - 支持存量站点补标、双读加锁孤儿空标签回收、watchlist 与最近 50 条清理历史持久化，以及 `/api/v1/download/butler/{status,dry-run,run,refresh-site-cache}` 管理员工作台 API。
+- **仪表盘 6 行极简布局与「网盘与 302 KPI」四列实时板块**（`web/src/pages/dashboard.vue`、`dashboardGridConfig.ts`、`useDashboardLayout.ts`、`useDashboardCloudOverview.ts`、`CloudStrmKpiCard.vue`）：
+  - 新增单源引用计数共享轮询与 4 列真实数据 KPI 卡（`STRM 资产记录` / `播放与 302 活动` / `302 URL 缓存` / `通道与联动删除`，严格零横条），支持与顶部多网盘芯片联动及完整纳入排序/开关体系。
+  - 配置存储升级至 V2，默认收敛为「上 3 行影音（核心资产 / 推荐与追剧 / 最近添加）+ 下 3 行运维（网盘与 302 KPI / 下载与任务 / 宿主机监控）」，`我的媒体库` 与 `快捷操作` 默认关闭保留自定义开关。
+
+### Changed & Improved
+- **合并退役「下载自动标签」并精简工具箱至 3×2（6 卡）**（`web/src/pages/toolbox.vue`、`ToolboxDialogs.vue`、`useToolboxState.ts`、`qb_butler_store.go`）：推种主标签、来源站点标签、媒体分类与 qB 分类全部收口进 QB 任务管家第 3 页签，彻底移除旧 `ToolboxCleanDialog.vue` 与重复入口（保留旧库键 `ToolDownloadSiteTag` 只读迁移桥接）。
+- **核心仪表盘卡片视觉精修**（`AnalyticsStorage.vue`、`AnalyticsMediaStatistic.vue`、`CloudStrmCard.vue`、`DashboardSubscribeProgress.vue`、`AnalyticsSpeed.vue`、`AnalyticsScheduler.vue`、`DashboardQuickActions.vue`）：本地存储新增 28 格精密刻度外环并支持点击原版多卷芯片聚焦单卷；媒体统计移除挤占宽度的 40px 圆形头像彻底消除月增截断；网盘空间升级为多盘切换芯片消除双盒嵌套与溢出隐藏；追剧进度与后台服务改为 1px 发丝线列表；实时速率新增滚动微折线；快捷操作收敛为单行水平胶囊条。
+
 ## [v0.2.7] - 2026-12-20
 
 ### Security

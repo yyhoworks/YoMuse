@@ -73,5 +73,5 @@ jobs:
         run: |
           npm run lint
           npm run typecheck
-          npx vitest run src/views/strm/__tests__/useStrmWorkbench.spec.ts src/views/toolbox/__tests__/useToolboxState.spec.ts src/views/dashboard/__tests__/useDashboardLayout.spec.ts src/stores/__tests__/auth.spec.ts src/composables/__tests__/useGithubTokenAuth.spec.ts
+          npx vitest run src/views/strm/__tests__/useStrmWorkbench.spec.ts src/views/toolbox/__tests__/useToolboxState.spec.ts src/views/toolbox/__tests__/butlerHelpers.spec.ts src/views/dashboard/__tests__/useDashboardLayout.spec.ts src/views/dashboard/__tests__/useDashboardCloudOverview.spec.ts src/stores/__tests__/auth.spec.ts src/composables/__tests__/useGithubTokenAuth.spec.ts
           npm run build

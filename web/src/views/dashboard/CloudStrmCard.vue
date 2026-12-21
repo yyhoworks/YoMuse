@@ -1,103 +1,20 @@
 <script setup lang="ts">
-import api from '@/api'
 import { formatFileSize } from '@/@core/utils/formatters'
-import { useBackground } from '@/composables/useBackground'
-
-interface CloudSummary {
-  id: string
-  name?: string
-  provider?: string
-  disabled?: boolean
-}
-
-interface CloudQuota {
-  total?: number
-  used?: number
-}
-
-interface StrmOverviewResp {
-  total_strm?: number
-  strm_total?: number
-  accounts?: CloudSummary[]
-  quotas?: Record<string, CloudQuota>
-  cache?: { hits?: number; misses?: number }
-  linked_delete_pending?: number
-}
+import { useDashboardCloudOverview } from './useDashboardCloudOverview'
 
 const props = withDefaults(defineProps<{ allowRefresh?: boolean }>(), { allowRefresh: true })
-const { useDataRefresh } = useBackground()
 
-const overview = ref<StrmOverviewResp>({})
-
-const clouds = computed(() => overview.value.accounts ?? [])
-const onlineCount = computed(() => clouds.value.filter(c => !c.disabled).length)
-const strmTotal = computed(() => overview.value.total_strm ?? overview.value.strm_total ?? 0)
-const pendingDelete = computed(() => overview.value.linked_delete_pending ?? 0)
-const hitRateText = computed(() => {
-  const hits = overview.value.cache?.hits ?? 0
-  const misses = overview.value.cache?.misses ?? 0
-  const sum = hits + misses
-  if (sum === 0) return '待命中'
-  return `${((hits / sum) * 100).toFixed(1)}%`
-})
-
-const loadFailed = ref(false)
-
-const cloudTiles = computed(() => {
-  const quotas = overview.value.quotas ?? {}
-  const mapped = clouds.value.map((acc, idx) => {
-    const q = acc.id ? quotas[acc.id] : undefined
-    const total = Number(q?.total ?? 0)
-    const used = Number(q?.used ?? 0)
-    const free = Math.max(0, total - used)
-    const hasQuota = total > 0
-    const percent = hasQuota ? Math.min(100, Math.round((used / total) * 100)) : 0
-    const tone = percent >= 95 ? 'danger' : percent >= 82 ? 'warn' : 'primary'
-    const priority = acc.disabled ? 0 : tone === 'danger' ? 1 : tone === 'warn' ? 2 : 3
-    return {
-      key: acc.id || `${acc.name}-${idx}`,
-      label: formatCloudName(acc),
-      online: !acc.disabled,
-      hasQuota,
-      free,
-      total,
-      percent,
-      tone,
-      priority,
-      idx,
-    }
-  })
-  return mapped
-    .sort((a, b) => a.priority - b.priority || a.idx - b.idx)
-    .slice(0, 2)
-})
-
-const hiddenCloudCount = computed(() => Math.max(0, clouds.value.length - 2))
-
-function formatCloudName(c: CloudSummary) {
-  if (c.name?.trim()) return c.name.trim()
-  const p = (c.provider ?? '').toLowerCase()
-  if (p.includes('quark')) return '夸克网盘'
-  if (p.includes('139') || p.includes('cmcc') || p.includes('mobile')) return '移动云盘'
-  if (p.includes('115')) return '115 网盘'
-  if (p.includes('ali')) return '阿里云盘'
-  return c.provider || '网盘'
-}
-
-async function loadCloudSummary() {
-  if (!props.allowRefresh) return
-  try {
-    const data = await api.get<StrmOverviewResp>('strm/overview', { feedback: 'silent' })
-    if (data && typeof data === 'object') {
-      overview.value = data
-      loadFailed.value = false
-    }
-  } catch {
-    loadFailed.value = true
-  }
-}
-
-useDataRefresh('dashboard-cloud-strm', loadCloudSummary, 30000, true)
+const {
+  drives,
+  selectedCloudId,
+  activeScope,
+  cacheMetrics,
+  onlineCount,
+  pendingDelete,
+  loadFailed,
+  selectCloud,
+  refresh,
+} = useDashboardCloudOverview(() => props.allowRefresh)
 </script>
 
 <template>
@@ -106,47 +23,74 @@ useDataRefresh('dashboard-cloud-strm', loadCloudSummary, 30000, true)
       <VCardTitle class="d-flex align-center justify-space-between gap-2">
         <span class="text-h6 font-weight-semibold">网盘空间与 302</span>
         <VBtn size="small" variant="text" color="primary" to="/strm" class="tabular-nums">
-          STRM {{ strmTotal.toLocaleString() }} · {{ hitRateText }} →
+          STRM {{ activeScope.strmCount.toLocaleString() }} · {{ cacheMetrics.hitRateText }} →
         </VBtn>
       </VCardTitle>
     </VCardItem>
 
     <VCardText class="ym-strm-body">
-      <!-- Zero-Bar Pure Typographic Cloud Quota Tiles -->
-      <div v-if="cloudTiles.length > 0" class="ym-cloud-grid tabular-nums" :class="{ 'is-single': cloudTiles.length === 1 }">
-        <div v-for="tile in cloudTiles" :key="tile.key" class="ym-cloud-tile">
-          <div class="ym-cloud-tile-top">
-            <span class="ym-cloud-name">
-              <i class="ym-strm-dot" :class="{ 'ym-strm-dot--on': tile.online }" />
-              {{ tile.label }}
-            </span>
-            <span v-if="tile.hasQuota" class="ym-pct-pill" :class="`ym-pct-pill--${tile.tone}`">
-              {{ tile.percent }}%
-            </span>
-            <span v-else class="ym-pct-pill ym-pct-pill--muted">{{ tile.online ? '在线' : '停用' }}</span>
-          </div>
-
-          <div v-if="tile.hasQuota" class="ym-cloud-main">
-            <strong :class="{ 'is-warn': tile.tone === 'danger' || tile.tone === 'warn' }">
-              {{ formatFileSize(tile.free) }}
-            </strong>
-            <span>可用</span>
-          </div>
-          <div v-else class="ym-cloud-main">
-            <strong>302</strong>
-            <span>直连就绪</span>
-          </div>
-
-          <div class="ym-cloud-sub">
-            <template v-if="tile.hasQuota">总计 {{ formatFileSize(tile.total) }}</template>
-            <template v-else>{{ tile.online ? '通道在线' : '已停用' }}</template>
-          </div>
+      <template v-if="drives.length > 0">
+        <!-- Multi-Cloud Selector Chips (Zero Nested Cards, Zero Hidden Drives) -->
+        <div class="ym-cloud-chips" role="group" aria-label="网盘筛选">
+          <button
+            v-if="drives.length > 1"
+            type="button"
+            class="ym-cloud-chip tabular-nums"
+            :class="{ 'is-active': selectedCloudId === 'all' }"
+            :aria-pressed="selectedCloudId === 'all'"
+            @click="selectCloud('all')"
+          >
+            全部 ({{ drives.length }})
+          </button>
+          <button
+            v-for="drive in drives"
+            :key="drive.id"
+            type="button"
+            class="ym-cloud-chip"
+            :class="{ 'is-active': selectedCloudId === drive.id }"
+            :aria-pressed="selectedCloudId === drive.id"
+            @click="selectCloud(drive.id)"
+          >
+            <i class="ym-strm-dot" :class="{ 'ym-strm-dot--on': drive.online }" />
+            <span class="ym-cloud-chip-label">{{ drive.label }}</span>
+          </button>
         </div>
-      </div>
+
+        <!-- Zero-Bar Pure Typographic Readout -->
+        <div class="ym-cloud-readout tabular-nums">
+          <div class="ym-cloud-readout-copy">
+            <div v-if="activeScope.hasQuota" class="ym-cloud-main">
+              <strong :class="{ 'is-warn': activeScope.tone === 'danger' || activeScope.tone === 'warn' }">
+                {{ formatFileSize(activeScope.free) }}
+              </strong>
+              <span>可用</span>
+            </div>
+            <div v-else class="ym-cloud-main">
+              <strong>302</strong>
+              <span>直连就绪</span>
+            </div>
+            <div class="ym-cloud-sub">
+              <template v-if="activeScope.hasQuota">
+                总计 {{ formatFileSize(activeScope.total) }} · 已用 {{ formatFileSize(activeScope.used) }}
+              </template>
+              <template v-else>
+                {{ activeScope.online ? '通道在线' : '已停用' }} · {{ activeScope.ruleCount }} 条同步规则
+              </template>
+            </div>
+          </div>
+
+          <span v-if="activeScope.hasQuota" class="ym-pct-pill" :class="`ym-pct-pill--${activeScope.tone}`">
+            {{ activeScope.percent }}%
+          </span>
+          <span v-else class="ym-pct-pill ym-pct-pill--muted">
+            {{ activeScope.online ? '在线' : '停用' }}
+          </span>
+        </div>
+      </template>
 
       <div v-else-if="loadFailed" class="ym-strm-empty">
         <span>网盘与 302 状态拉取失败</span>
-        <VBtn size="x-small" variant="tonal" color="primary" class="mt-2" @click="loadCloudSummary">重试</VBtn>
+        <VBtn size="x-small" variant="tonal" color="primary" class="mt-2" @click="refresh(true)">重试</VBtn>
       </div>
 
       <div v-else class="ym-strm-empty">
@@ -154,17 +98,14 @@ useDataRefresh('dashboard-cloud-strm', loadCloudSummary, 30000, true)
       </div>
 
       <div class="ym-strm-footer tabular-nums">
-        <span>
-          通道 {{ onlineCount }} / {{ clouds.length }} 在线
-          <template v-if="hiddenCloudCount > 0"> · 另有 {{ hiddenCloudCount }} 盘</template>
-        </span>
+        <span>通道 {{ onlineCount }} / {{ drives.length }} 在线</span>
         <VBtn
-          v-if="loadFailed && cloudTiles.length > 0"
+          v-if="loadFailed && drives.length > 0"
           size="x-small"
           variant="text"
           color="warning"
           class="px-1"
-          @click="loadCloudSummary"
+          @click="refresh(true)"
         >
           刷新失败 · 重试
         </VBtn>
@@ -187,58 +128,107 @@ useDataRefresh('dashboard-cloud-strm', loadCloudSummary, 30000, true)
   flex: 1 1 auto;
   flex-direction: column;
   justify-content: space-between;
-  gap: 0.625rem;
+  gap: 0.5rem;
   padding-block: 0.375rem 0.875rem;
 }
 
-.ym-cloud-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.75rem;
-  flex: 1 1 auto;
+.ym-cloud-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 
-  &.is-single {
-    grid-template-columns: 1fr;
+.ym-cloud-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-inline-size: 100%;
+  padding: 3px 9px;
+  border: 1px solid var(--ym-border);
+  border-radius: 999px;
+  background: var(--ym-surface-2);
+  color: var(--ym-ink-secondary);
+  font-size: var(--ym-text-xs, 12px);
+  font-weight: 560;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+
+  &:hover {
+    border-color: var(--ym-border-strong);
+    color: var(--ym-ink);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--ym-primary);
+    outline-offset: 2px;
+  }
+
+  &.is-active {
+    border-color: color-mix(in srgb, var(--ym-primary) 48%, var(--ym-border));
+    background: var(--ym-primary-soft);
+    color: var(--ym-primary);
   }
 }
 
-.ym-cloud-tile {
+.ym-cloud-chip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ym-cloud-readout {
   display: flex;
-  flex-direction: column;
+  align-items: flex-end;
   justify-content: space-between;
-  gap: 0.3125rem;
-  padding: 0.6875rem 0.8125rem;
-  border: 1px solid var(--ym-border);
-  border-radius: 0.6875rem;
-  background: var(--ym-surface-2);
+  gap: 10px;
+  padding-block: 2px;
   min-inline-size: 0;
 }
 
-.ym-cloud-tile-top {
+.ym-cloud-readout-copy {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  flex-direction: column;
+  gap: 3px;
+  min-inline-size: 0;
 }
 
-.ym-cloud-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ym-ink);
-  font-size: var(--ym-text-sm, 13px);
-  font-weight: 650;
-  white-space: nowrap;
+.ym-cloud-main {
+  display: flex;
+  align-items: baseline;
+  gap: 0.375rem;
+
+  strong {
+    color: var(--ym-ink);
+    font-size: clamp(1.45rem, 1.75vw, 1.8rem);
+    font-weight: 760;
+    letter-spacing: -0.025em;
+    line-height: 1.12;
+
+    &.is-warn {
+      color: var(--ym-warning);
+    }
+  }
+
+  span {
+    color: var(--ym-ink-muted);
+    font-size: var(--ym-text-xs, 12px);
+  }
+}
+
+.ym-cloud-sub {
   overflow: hidden;
+  color: var(--ym-ink-muted);
+  font-size: var(--ym-text-xs, 12px);
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ym-pct-pill {
-  padding: 2px 7px;
+  flex-shrink: 0;
+  padding: 2.5px 8px;
   border-radius: 999px;
   font-size: var(--ym-text-xs, 12px);
   font-weight: 700;
-  flex-shrink: 0;
 
   &--primary {
     background: var(--ym-primary-soft);
@@ -256,48 +246,17 @@ useDataRefresh('dashboard-cloud-strm', loadCloudSummary, 30000, true)
   }
 
   &--muted {
-    background: var(--ym-surface);
+    background: var(--ym-surface-2);
     color: var(--ym-ink-muted);
   }
-}
-
-.ym-cloud-main {
-  display: flex;
-  align-items: baseline;
-  gap: 0.3125rem;
-
-  strong {
-    color: var(--ym-ink);
-    font-size: 1.375rem;
-    font-weight: 760;
-    letter-spacing: -0.025em;
-    line-height: 1.15;
-
-    &.is-warn {
-      color: var(--ym-warning);
-    }
-  }
-
-  span {
-    color: var(--ym-ink-muted);
-    font-size: var(--ym-text-xs, 12px);
-  }
-}
-
-.ym-cloud-sub {
-  color: var(--ym-ink-muted);
-  font-size: var(--ym-text-xs, 12px);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .ym-strm-dot {
-  inline-size: 7px;
-  block-size: 7px;
+  flex-shrink: 0;
+  inline-size: 6px;
+  block-size: 6px;
   border-radius: 999px;
   background: var(--ym-ink-muted);
-  flex-shrink: 0;
 
   &--on {
     background: var(--ym-success);
@@ -315,6 +274,8 @@ useDataRefresh('dashboard-cloud-strm', loadCloudSummary, 30000, true)
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--ym-border);
   color: var(--ym-ink-muted);
   font-size: var(--ym-text-xs, 12px);
 }

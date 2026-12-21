@@ -19,6 +19,10 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/download/{hash}", s.handleDelete)
 	mux.HandleFunc("POST /api/v1/download/tracker-replace", s.handleTrackerReplace)
 	mux.HandleFunc("POST /api/v1/download/clean-seeding", s.handleCleanSeeding)
+	mux.HandleFunc("GET /api/v1/download/butler/status", s.handleButlerStatus)
+	mux.HandleFunc("POST /api/v1/download/butler/dry-run", s.handleButlerDryRun)
+	mux.HandleFunc("POST /api/v1/download/butler/run", s.handleButlerRun)
+	mux.HandleFunc("POST /api/v1/download/butler/refresh-site-cache", s.handleButlerRefreshSiteCache)
 }
 
 func (s *Service) handleList(w http.ResponseWriter, r *http.Request) {
@@ -55,6 +59,8 @@ func (s *Service) handleList(w http.ResponseWriter, r *http.Request) {
 func (s *Service) handleAdd(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		URL       string `json:"enclosure"`
+		PageURL   string `json:"page_url"`
+		Title     string `json:"title"`
 		SavePath  string `json:"save_path"`
 		Category  string `json:"category"`
 		SiteTag   string `json:"site_name"`
@@ -62,6 +68,8 @@ func (s *Service) handleAdd(w http.ResponseWriter, r *http.Request) {
 		HitAndRun bool   `json:"hit_and_run"`
 		TorrentIn *struct {
 			Enclosure string `json:"enclosure"`
+			PageURL   string `json:"page_url"`
+			Title     string `json:"title"`
 			SiteName  string `json:"site_name"`
 			HitAndRun bool   `json:"hit_and_run"`
 		} `json:"torrent_in"`
@@ -77,6 +85,12 @@ func (s *Service) handleAdd(w http.ResponseWriter, r *http.Request) {
 	if body.TorrentIn != nil {
 		if body.URL == "" {
 			body.URL = body.TorrentIn.Enclosure
+		}
+		if body.PageURL == "" {
+			body.PageURL = body.TorrentIn.PageURL
+		}
+		if body.Title == "" {
+			body.Title = body.TorrentIn.Title
 		}
 		if body.SiteTag == "" {
 			body.SiteTag = body.TorrentIn.SiteName
@@ -97,7 +111,16 @@ func (s *Service) handleAdd(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, "缺少种子链接")
 		return
 	}
-	if err := s.AddWithTags(r.Context(), body.URL, body.SavePath, body.Category, body.SiteTag, body.MediaTag, isHR); err != nil {
+	if err := s.AddTorrentWithMeta(r.Context(), TorrentAddInput{
+		TorrentURL: body.URL,
+		PageURL:    body.PageURL,
+		Title:      body.Title,
+		SavePath:   body.SavePath,
+		Category:   body.Category,
+		SiteTag:    body.SiteTag,
+		MediaTag:   body.MediaTag,
+		IsHR:       isHR,
+	}); err != nil {
 		httpx.Fail(w, http.StatusBadGateway, err.Error())
 		return
 	}

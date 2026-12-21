@@ -21,8 +21,11 @@ describe('useDashboardLayout', () => {
     mocks.post.mockResolvedValue({ ok: true })
   })
 
-  it('computes symmetric grid columns for stage, tri, and full rows', () => {
+  it('computes symmetric grid columns for stage, quad, tri, and full rows', () => {
     expect(rowGridStyle('full', ['mediaStatistic'])).toEqual({ '--ym-row-cols': 'minmax(0, 1fr)' })
+    expect(rowGridStyle('quad', ['kpiStrm', 'kpiDirect', 'kpiUrlCache', 'kpiCloudOps'])).toEqual({
+      '--ym-row-cols': 'repeat(4, minmax(0, 1fr))',
+    })
     expect(rowGridStyle('stage', ['mediaRecommend', 'subscribeProgress'])).toEqual({
       '--ym-row-cols': 'minmax(0, 8fr) minmax(0, 4fr)',
     })
@@ -32,6 +35,16 @@ describe('useDashboardLayout', () => {
     expect(rowGridStyle('tri', ['storage', 'cloudStrm', 'speed'])).toEqual({
       '--ym-row-cols': 'repeat(3, minmax(0, 1fr))',
     })
+  })
+
+  it('defaults to 6 curated rows with library off and cloudKpi enabled below latest', () => {
+    const layout = useDashboardLayout()
+    const visibleIds = layout.visibleRows.value.map(r => r.meta.id)
+    expect(visibleIds).toEqual(['assets', 'stage', 'latest', 'cloudKpi', 'auto', 'telemetry'])
+    expect(layout.config.value.enabled.library).toBe(false)
+    expect(layout.config.value.enabled.quickActions).toBe(false)
+    expect(layout.config.value.enabled.kpiStrm).toBe(true)
+    layout.disposeTimers()
   })
 
   it('requires two-step confirmation for resetDefault and supports row/card stepping', () => {

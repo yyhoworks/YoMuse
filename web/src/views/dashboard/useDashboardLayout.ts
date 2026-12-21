@@ -25,6 +25,7 @@ export function loadLocalDashboardConfig(): AdaptiveDashboardConfig {
 
 export function rowGridStyle(kind: string, cards: DashboardWidgetId[]): Record<string, string> {
   if (kind === 'full' || cards.length <= 1) return { '--ym-row-cols': 'minmax(0, 1fr)' }
+  if (kind === 'quad') return { '--ym-row-cols': `repeat(${Math.min(4, cards.length)}, minmax(0, 1fr))` }
   if (kind === 'stage' && cards.length === 2) {
     const firstWide = cards[0] === 'mediaRecommend'
     return {

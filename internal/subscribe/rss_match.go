@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/yyhoworks/YoMuse/internal/downloader"
 	"github.com/yyhoworks/YoMuse/internal/indexer"
 	"github.com/yyhoworks/YoMuse/internal/mpcore"
 )
@@ -87,7 +88,16 @@ func (s *Service) RunRSSMatchCycle(ctx context.Context) (int, error) {
 			if targetURL == "" {
 				continue
 			}
-			if err := s.dl.AddWithTags(ctx, targetURL, sub.SavePath, sub.Type, cand.SiteName, sub.Type, cand.HitAndRun); err != nil {
+			if err := s.dl.AddTorrentWithMeta(ctx, downloader.TorrentAddInput{
+				TorrentURL: targetURL,
+				PageURL:    cand.PageURL,
+				Title:      cand.Title,
+				SavePath:   sub.SavePath,
+				Category:   sub.Type,
+				SiteTag:    cand.SiteName,
+				MediaTag:   sub.Type,
+				IsHR:       cand.HitAndRun,
+			}); err != nil {
 				if firstErr == nil {
 					firstErr = err
 				}

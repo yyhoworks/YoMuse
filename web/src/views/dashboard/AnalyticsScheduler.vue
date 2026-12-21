@@ -152,9 +152,9 @@ useDataRefresh(
       <VList v-else class="card-list">
         <VListItem v-for="item in backgroundTasks" :key="item.id" class="background-task-item">
           <template #prepend>
-            <VAvatar size="38" variant="tonal" :color="item.color" class="me-3">
-              <VIcon :icon="item.icon" size="20" />
-            </VAvatar>
+            <span class="background-task-icon-box me-3">
+              <VIcon :icon="item.icon" :color="item.color" size="16" />
+            </span>
           </template>
 
           <div class="background-task-body">
@@ -202,7 +202,7 @@ useDataRefresh(
 }
 
 .card-list {
-  --v-card-list-gap: 0.45rem;
+  --v-card-list-gap: 0;
 
   overflow: hidden auto;
   flex: 1 1 auto;
@@ -213,6 +213,24 @@ useDataRefresh(
 
 .background-task-item {
   border-radius: 0;
+  border-block-end: 1px solid var(--ym-border);
+  padding-inline: 2px;
+
+  &:last-child {
+    border-block-end: 0;
+  }
+}
+
+.background-task-icon-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 30px;
+  block-size: 30px;
+  border: 1px solid var(--ym-border);
+  border-radius: 8px;
+  background: var(--ym-surface-2);
+  flex-shrink: 0;
 }
 
 .background-task-body,

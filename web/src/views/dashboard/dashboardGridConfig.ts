@@ -4,6 +4,10 @@ export type DashboardWidgetId =
   | 'cloudStrm'
   | 'mediaRecommend'
   | 'subscribeProgress'
+  | 'kpiStrm'
+  | 'kpiDirect'
+  | 'kpiUrlCache'
+  | 'kpiCloudOps'
   | 'library'
   | 'latest'
   | 'playing'
@@ -22,9 +26,10 @@ export type DashboardRowId =
   | 'assets'
   | 'stage'
   | 'playing'
-  | 'library'
   | 'latest'
+  | 'library'
   | 'recentImports'
+  | 'cloudKpi'
   | 'auto'
   | 'telemetry'
   | 'utilities'
@@ -42,7 +47,7 @@ export interface DashboardWidgetMeta {
 export interface DashboardRowMeta {
   id: DashboardRowId
   title: string
-  kind: 'equal' | 'stage' | 'full' | 'tri' | 'ops'
+  kind: 'equal' | 'stage' | 'full' | 'quad' | 'tri' | 'ops'
   defaultCards: DashboardWidgetId[]
 }
 
@@ -56,27 +61,27 @@ export interface AdaptiveDashboardConfig {
   enabled: WidgetEnabledMap
 }
 
-export const DASHBOARD_CONFIG_STORAGE_KEY = 'YM_ADAPTIVE_DASHBOARD_V1'
-export const DASHBOARD_CONFIG_REMOTE_KEY = 'YomuseAdaptiveDashboardV1'
+export const DASHBOARD_CONFIG_STORAGE_KEY = 'YM_ADAPTIVE_DASHBOARD_V2'
+export const DASHBOARD_CONFIG_REMOTE_KEY = 'YomuseAdaptiveDashboardV2'
 
 export const DASHBOARD_PRESETS: Array<{ id: DashboardPresetId; title: string; desc: string; rowOrder: DashboardRowId[] }> = [
   {
     id: 'balanced',
     title: '经典均衡',
-    desc: '资产 → 推荐 · 追剧 → 片库 → 监控',
-    rowOrder: ['assets', 'stage', 'playing', 'library', 'latest', 'recentImports', 'auto', 'telemetry', 'utilities'],
+    desc: '资产 → 推荐 · 追剧 → 最近添加 → 网盘 KPI → 监控',
+    rowOrder: ['assets', 'stage', 'playing', 'latest', 'library', 'recentImports', 'cloudKpi', 'auto', 'telemetry', 'utilities'],
   },
   {
     id: 'cinema',
     title: '影院优先',
     desc: '推荐与最新入库置顶',
-    rowOrder: ['stage', 'playing', 'latest', 'library', 'assets', 'recentImports', 'auto', 'telemetry', 'utilities'],
+    rowOrder: ['stage', 'playing', 'latest', 'library', 'assets', 'cloudKpi', 'recentImports', 'auto', 'telemetry', 'utilities'],
   },
   {
     id: 'ops',
     title: '运维优先',
-    desc: '存储、速率与监控置顶',
-    rowOrder: ['assets', 'auto', 'telemetry', 'stage', 'playing', 'library', 'latest', 'recentImports', 'utilities'],
+    desc: '存储、网盘 KPI、任务与监控置顶',
+    rowOrder: ['assets', 'cloudKpi', 'auto', 'telemetry', 'stage', 'playing', 'latest', 'library', 'recentImports', 'utilities'],
   },
 ]
 
@@ -84,9 +89,10 @@ export const DASHBOARD_ROWS: Record<DashboardRowId, DashboardRowMeta> = {
   assets: { id: 'assets', title: '核心资产', kind: 'equal', defaultCards: ['storage', 'mediaStatistic', 'cloudStrm'] },
   stage: { id: 'stage', title: '推荐与追剧', kind: 'stage', defaultCards: ['mediaRecommend', 'subscribeProgress'] },
   playing: { id: 'playing', title: '正在播放', kind: 'full', defaultCards: ['playing'] },
-  library: { id: 'library', title: '我的媒体库', kind: 'full', defaultCards: ['library'] },
   latest: { id: 'latest', title: '最近添加', kind: 'full', defaultCards: ['latest'] },
+  library: { id: 'library', title: '我的媒体库', kind: 'full', defaultCards: ['library'] },
   recentImports: { id: 'recentImports', title: '近期整理', kind: 'full', defaultCards: ['recentImports'] },
+  cloudKpi: { id: 'cloudKpi', title: '网盘与 302 KPI', kind: 'quad', defaultCards: ['kpiStrm', 'kpiDirect', 'kpiUrlCache', 'kpiCloudOps'] },
   auto: { id: 'auto', title: '下载与任务', kind: 'tri', defaultCards: ['speed', 'weeklyOverview', 'scheduler'] },
   telemetry: { id: 'telemetry', title: '宿主机监控', kind: 'ops', defaultCards: ['cpu', 'memory', 'systemInfo', 'network'] },
   utilities: { id: 'utilities', title: '扩展工具', kind: 'full', defaultCards: ['quickActions', 'processes'] },
@@ -98,10 +104,14 @@ export const DASHBOARD_WIDGETS: DashboardWidgetMeta[] = [
   { id: 'cloudStrm', rowId: 'assets', label: '网盘空间与 302', group: '核心资产', defaultEnabled: true },
   { id: 'mediaRecommend', rowId: 'stage', label: '推荐媒体', group: '推荐与追剧', defaultEnabled: true },
   { id: 'subscribeProgress', rowId: 'stage', label: '追剧订阅进度', group: '推荐与追剧', defaultEnabled: true },
-  { id: 'library', rowId: 'library', label: '我的媒体库', group: 'Emby', defaultEnabled: true },
   { id: 'latest', rowId: 'latest', label: '最近添加', group: 'Emby', defaultEnabled: true },
+  { id: 'library', rowId: 'library', label: '我的媒体库', group: 'Emby', defaultEnabled: false },
   { id: 'playing', rowId: 'playing', label: '正在播放', group: 'Emby', defaultEnabled: false },
   { id: 'recentImports', rowId: 'recentImports', label: '近期整理', group: 'Emby', defaultEnabled: false },
+  { id: 'kpiStrm', rowId: 'cloudKpi', label: 'STRM 资产记录', group: '网盘与 302 KPI', defaultEnabled: true },
+  { id: 'kpiDirect', rowId: 'cloudKpi', label: '播放与 302 活动', group: '网盘与 302 KPI', defaultEnabled: true },
+  { id: 'kpiUrlCache', rowId: 'cloudKpi', label: '302 URL 缓存', group: '网盘与 302 KPI', defaultEnabled: true },
+  { id: 'kpiCloudOps', rowId: 'cloudKpi', label: '通道与联动删除', group: '网盘与 302 KPI', defaultEnabled: true },
   { id: 'speed', rowId: 'auto', label: '实时速率', group: '下载与任务', defaultEnabled: true },
   { id: 'weeklyOverview', rowId: 'auto', label: '每周入库', group: '下载与任务', defaultEnabled: true },
   { id: 'scheduler', rowId: 'auto', label: '后台服务', group: '下载与任务', defaultEnabled: true },

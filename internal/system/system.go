@@ -46,9 +46,17 @@ type Service struct {
 	mu         sync.Mutex
 	cacheKey   string
 	customList []string
-	jobs       map[string]*jobState
-	jobOrder   []string
-	wg         sync.WaitGroup
+	jobs           map[string]*jobState
+	jobOrder       []string
+	onSettingSaved func(key string)
+	wg             sync.WaitGroup
+}
+
+// SetOnSettingSaved registers a callback invoked after a system setting key is persisted.
+func (s *Service) SetOnSettingSaved(fn func(key string)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onSettingSaved = fn
 }
 
 func New(ctx context.Context, st *store.Store, pool *mpcore.Pool, version string, logs *LogRing) *Service {
@@ -389,8 +397,22 @@ func (s *Service) handleSetSetting(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if key == "ToolQBAutoClean" {
+		var tagSync struct {
+			BaseTag string `json:"base_tag"`
+		}
+		if json.Unmarshal([]byte(stored), &tagSync) == nil && strings.TrimSpace(tagSync.BaseTag) != "" {
+			_ = s.store.SetSetting(r.Context(), "TORRENT_TAG", strings.TrimSpace(tagSync.BaseTag))
+		}
+	}
 	if key == "CustomIdentifiers" || key == "CustomReleaseGroups" || key == "Customization" {
 		s.ReloadIdentifiers(r.Context())
+	}
+	s.mu.Lock()
+	cb := s.onSettingSaved
+	s.mu.Unlock()
+	if cb != nil {
+		cb(key)
 	}
 	httpx.OK(w, map[string]any{"saved": true})
 }
@@ -402,17 +424,22 @@ func validateAutoCleanSetting(raw string) error {
 		MinSeedingHours      int     `json:"min_seeding_hours"`
 		MinRatio             float64 `json:"min_ratio"`
 		DefaultHRHours       int     `json:"default_hr_hours"`
+		HRBufferHours        float64 `json:"hr_buffer_hours"`
 		DefaultHRRatio       float64 `json:"default_hr_ratio"`
 		HRMode               string  `json:"hr_mode"`
+		HRUnknownSitePolicy  string  `json:"hr_unknown_site_policy"`
 	}
 	if err := json.Unmarshal([]byte(raw), &pol); err != nil {
 		return fmt.Errorf("保种清理策略格式无效（整数字段不允许小数）: %w", err)
 	}
-	if pol.MaxDeletePerRun < 0 || pol.AfterCompleteMinutes < 0 || pol.MinSeedingHours < 0 || pol.DefaultHRHours < 0 || pol.MinRatio < 0 || pol.DefaultHRRatio < 0 {
+	if pol.MaxDeletePerRun < 0 || pol.AfterCompleteMinutes < 0 || pol.MinSeedingHours < 0 || pol.DefaultHRHours < 0 || pol.HRBufferHours < 0 || pol.MinRatio < 0 || pol.DefaultHRRatio < 0 {
 		return fmt.Errorf("保种清理策略数值不能为负数")
 	}
-	if pol.HRMode != "" && pol.HRMode != "any" && pol.HRMode != "all" {
+	if pol.HRMode != "" && pol.HRMode != "any" && pol.HRMode != "all" && pol.HRMode != "or" && pol.HRMode != "and" {
 		return fmt.Errorf("不支持的 HR 判定模式: %s", pol.HRMode)
+	}
+	if pol.HRUnknownSitePolicy != "" && pol.HRUnknownSitePolicy != "default_rule" && pol.HRUnknownSitePolicy != "never_delete" {
+		return fmt.Errorf("不支持的未知站点 HR 策略: %s", pol.HRUnknownSitePolicy)
 	}
 	return nil
 }

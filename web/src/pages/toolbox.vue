@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
-import ToolboxCleanDialog from '@/views/toolbox/ToolboxCleanDialog.vue'
+import ToolboxButlerDialog from '@/views/toolbox/ToolboxButlerDialog.vue'
 import ToolboxDialogs from '@/views/toolbox/ToolboxDialogs.vue'
 import ToolboxResultDialog from '@/views/toolbox/ToolboxResultDialog.vue'
 import { useToolboxState } from '@/views/toolbox/useToolboxState'
@@ -15,16 +15,18 @@ const {
   activeResultRecord,
   cleanPolicy,
   cleanReport,
-  downloadTagConfig,
+  butlerStatus,
+  butlerBusyAction,
   subscribeGuardConfig,
   linkedDeleteConfig,
   resultMap,
   webhookUrl,
   formatJobState,
   loadAll,
+  loadButlerStatus,
   handleSaveCleanPolicy,
   handleRunClean,
-  handleSaveDownloadTag,
+  handleButlerRefreshSiteCache,
   handleRunTrackerReplace,
   handleSaveLinkedDelete,
   handleSaveSubscribeGuard,
@@ -35,6 +37,12 @@ const {
   copyWebhookUrl,
 } = useToolboxState()
 
+function openButlerDialog() {
+  cleanReport.value = null
+  activeDialog.value = 'qb_clean'
+  void loadButlerStatus()
+}
+
 onMounted(() => {
   void loadAll()
 })
@@ -44,7 +52,7 @@ onMounted(() => {
   <div class="ym-toolbox-page">
     <div class="ym-toolbox-strip">
       <div class="ym-toolbox-summary">
-        <span class="ym-toolbox-pill tabular-nums">7 项原生内置工具</span>
+        <span class="ym-toolbox-pill tabular-nums">6 项原生内置工具</span>
         <span class="ym-toolbox-note">零 Python 插件开销 · 统一 Go 引擎执行与安全熔断</span>
       </div>
       <VBtn size="small" color="default" variant="outlined" prepend-icon="mdi-refresh" :loading="loading" @click="loadAll">
@@ -53,59 +61,34 @@ onMounted(() => {
     </div>
 
     <div class="ym-toolbox-grid">
-      <!-- 1. QB AutoClean -->
+      <!-- 1. QB Task Butler (synced with QBAutoClean v1.4.3) -->
       <VCard class="ym-tool-card">
         <div class="ym-tool-head">
           <div class="ym-tool-icon ym-tool-icon--sky"><VIcon icon="mdi-broom" size="21" /></div>
           <div class="ym-tool-titles">
-            <div class="ym-tool-name">保种安全清理</div>
-            <div class="ym-tool-meta">qBittorrent · 替代 QBAutoClean</div>
+            <div class="ym-tool-name">QB 任务管家</div>
+            <div class="ym-tool-meta">qBittorrent · H&amp;R 核验与安全清理</div>
           </div>
           <VChip size="x-small" :color="cleanPolicy.enabled ? 'success' : 'primary'" variant="tonal">
-            {{ cleanPolicy.enabled ? '每 10 分钟定时' : '手动 / 试运行' }}
+            {{ cleanPolicy.enabled ? '每 10 分钟巡检' : '手动 / 演练' }}
           </VChip>
         </div>
         <p class="ym-tool-desc">
-          非 HR 种子下载完成满指定分钟自动删种（校验已入库防误删）；带 HR 标签或 HR 站点自动保种保护，达标后再释放清理。
+          三路 H&amp;R 精准保护、单种详情页与站方状态页双重核验、非 H&amp;R 自动快清、站点补标与孤儿空标签回收。
         </p>
         <div class="ym-tool-foot">
           <span class="ym-tool-state tabular-nums">
-            非 HR {{ cleanPolicy.after_complete_minutes }} 分钟 · HR {{ cleanPolicy.default_hr_hours }}h 保护
+            保护中 {{ butlerStatus.stats.protected_total }} · 非 H&amp;R {{ cleanPolicy.after_complete_minutes }} 分钟 · 缓冲 +{{ cleanPolicy.hr_buffer_hours }}h
           </span>
           <div class="ym-tool-actions">
-            <VBtn size="small" color="primary" variant="tonal" @click="cleanReport = null; activeDialog = 'qb_clean'">
-              配置与预览
+            <VBtn size="small" color="primary" variant="tonal" @click="openButlerDialog">
+              打开工作台
             </VBtn>
           </div>
         </div>
       </VCard>
 
-      <!-- 2. Download Site Tag -->
-      <VCard class="ym-tool-card">
-        <div class="ym-tool-head">
-          <div class="ym-tool-icon ym-tool-icon--emerald"><VIcon icon="mdi-tag-multiple-outline" size="21" /></div>
-          <div class="ym-tool-titles">
-            <div class="ym-tool-name">下载自动标签</div>
-            <div class="ym-tool-meta">推种策略 · 替代 DownloadSiteTag</div>
-          </div>
-          <VChip size="x-small" :color="downloadTagConfig.enabled ? 'success' : 'default'" variant="tonal">
-            {{ downloadTagConfig.enabled ? '已启用' : '已停用' }}
-          </VChip>
-        </div>
-        <p class="ym-tool-desc">
-          订阅或搜索推种至 qBittorrent 时，自动附加主标签、来源站点名、媒体类型，并自动识别 HR 种子打上 HR 标签。
-        </p>
-        <div class="ym-tool-foot">
-          <span class="ym-tool-state">
-            前缀：{{ downloadTagConfig.base_tag || 'YoMuse' }}{{ downloadTagConfig.add_hr_tag ? ` · 自动打 ${downloadTagConfig.hr_tag || 'HR'}` : '' }}
-          </span>
-          <div class="ym-tool-actions">
-            <VBtn size="small" color="primary" variant="tonal" @click="activeDialog = 'download_tag'">配置</VBtn>
-          </div>
-        </div>
-      </VCard>
-
-      <!-- 3. Tracker Editor -->
+      <!-- 2. Tracker Editor -->
       <VCard class="ym-tool-card">
         <div class="ym-tool-head">
           <div class="ym-tool-icon ym-tool-icon--amber"><VIcon icon="mdi-swap-horizontal-circle-outline" size="21" /></div>
@@ -251,25 +234,27 @@ onMounted(() => {
       </VCard>
     </div>
 
-    <ToolboxCleanDialog
+    <ToolboxButlerDialog
       :model-value="activeDialog === 'qb_clean'"
       :busy="busy"
-      :clean-policy="cleanPolicy"
-      :clean-report="cleanReport"
+      :busy-action="butlerBusyAction"
+      :policy="cleanPolicy"
+      :status="butlerStatus"
+      :preview-report="cleanReport"
       @update:model-value="!$event && (activeDialog = null)"
       @save-policy="handleSaveCleanPolicy"
-      @run-clean="handleRunClean"
+      @dry-run="handleRunClean($event, true)"
+      @run-now="handleRunClean($event, false)"
+      @refresh-site-cache="handleButlerRefreshSiteCache"
     />
 
     <ToolboxDialogs
       :active-dialog="activeDialog"
       :busy="busy"
-      :download-tag-config="downloadTagConfig"
       :subscribe-guard-config="subscribeGuardConfig"
       :linked-delete-config="linkedDeleteConfig"
       :webhook-url="webhookUrl"
       @close="activeDialog = null"
-      @save-download-tag="handleSaveDownloadTag"
       @run-tracker-replace="handleRunTrackerReplace"
       @save-linked-delete="handleSaveLinkedDelete"
       @save-subscribe-guard="handleSaveSubscribeGuard"

@@ -4,86 +4,93 @@ import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
 const { visibleShortcuts, openShortcutDialog } = useShortcutTools()
-const actionColors = ['primary', 'success', 'warning', 'info', 'secondary', 'error', 'teal', 'primary']
 </script>
 
 <template>
   <VCard class="dashboard-quick-card dashboard-grid-fill">
-    <VCardItem class="dashboard-quick-heading">
-      <VCardTitle>{{ t('dashboard.quickActions.title') }}</VCardTitle>
-    </VCardItem>
-    <VCardText class="dashboard-quick-actions">
-      <button
-        v-for="(action, index) in visibleShortcuts"
-        :key="action.dialog"
-        type="button"
-        class="dashboard-quick-action dashboard-grid-no-drag"
-        @click="openShortcutDialog(action)"
-      >
-        <VAvatar :color="actionColors[index]" variant="tonal" rounded="lg" size="38">
-          <VIcon :icon="action.icon" size="23" />
-        </VAvatar>
-        <span>{{ action.title }}</span>
-      </button>
-    </VCardText>
+    <div class="dashboard-quick-strip">
+      <span class="dashboard-quick-lead">
+        <VIcon icon="mdi-flash-outline" size="15" color="primary" />
+        <span>{{ t('dashboard.quickActions.title') }}</span>
+      </span>
+
+      <div class="dashboard-quick-pills">
+        <button
+          v-for="action in visibleShortcuts"
+          :key="action.dialog"
+          type="button"
+          class="dashboard-quick-pill dashboard-grid-no-drag"
+          @click="openShortcutDialog(action)"
+        >
+          <VIcon :icon="action.icon" size="15" />
+          <span>{{ action.title }}</span>
+        </button>
+      </div>
+    </div>
   </VCard>
 </template>
 
-<style scoped>
+<style lang="scss" scoped>
 .dashboard-quick-card {
   display: flex;
   flex-direction: column;
   block-size: 100%;
+  border: 1px solid var(--ym-border);
+  border-radius: var(--ym-radius-card, 14px);
+  background: var(--ym-surface);
 }
 
-.dashboard-quick-heading {
-  padding-block: 0.8rem 0.2rem;
-}
-
-.dashboard-quick-actions {
-  display: grid;
-  flex: 1 1 auto;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
-  gap: 0.25rem;
-  padding-block: 0.35rem 0.8rem;
-}
-
-.dashboard-quick-action {
+.dashboard-quick-strip {
   display: flex;
-  min-inline-size: 0;
+  flex-wrap: wrap;
   align-items: center;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  flex-direction: column;
-  gap: 0.35rem;
-  padding: 0.25rem 0.1rem;
-  transition: background-color 0.18s ease, transform 0.18s ease;
+  gap: 10px;
+  padding: 10px 14px;
 }
 
-.dashboard-quick-action:hover {
-  background: var(--ym-primary-soft);
-  transform: translateY(-1px);
-}
-
-.dashboard-quick-action:focus-visible {
-  background: var(--ym-primary-soft);
-  outline: 2px solid var(--ym-primary);
-  outline-offset: 2px;
-}
-
-.dashboard-quick-action span {
-  overflow: hidden;
-  inline-size: 100%;
-  font-size: 0.68rem;
-  text-align: center;
-  text-overflow: ellipsis;
+.dashboard-quick-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline-end: 10px;
+  border-inline-end: 1px solid var(--ym-border);
+  color: var(--ym-ink-muted);
+  font-size: var(--ym-text-xs, 12px);
+  font-weight: 650;
   white-space: nowrap;
 }
 
-@media (max-width: 740px) {
-  .dashboard-quick-actions { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.dashboard-quick-pills {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dashboard-quick-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5.5px 12px;
+  border: 1px solid var(--ym-border);
+  border-radius: 999px;
+  background: var(--ym-surface-2);
+  color: var(--ym-ink-secondary);
+  font-size: var(--ym-text-xs, 12px);
+  font-weight: 560;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+
+  &:hover {
+    border-color: var(--ym-primary);
+    background: var(--ym-primary-soft);
+    color: var(--ym-primary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--ym-primary);
+    outline-offset: 2px;
+  }
 }
 </style>

@@ -28,39 +28,128 @@ type TorrentFile struct {
 
 // Torrent represents a raw qBittorrent WebUI v2 transfer entry.
 type Torrent struct {
-	Hash         string        `json:"hash"`
-	Name         string        `json:"name"`
-	State        string        `json:"state"`
-	Progress     float64       `json:"progress"`
-	Size         int64         `json:"size"`
-	DlSpeed      int64         `json:"dlspeed"`
-	UpSpeed      int64         `json:"upspeed"`
-	Ratio        float64       `json:"ratio"`
-	SeedingTime  int64         `json:"seeding_time"`
-	CompletionOn int64         `json:"completion_on"`
-	Tags         string        `json:"tags"`
-	Category     string        `json:"category"`
-	SavePath     string        `json:"save_path"`
-	ContentPath  string        `json:"content_path"`
-	AddedOn      int64         `json:"added_on"`
-	Tracker      string        `json:"tracker"`
-	Files        []TorrentFile `json:"files,omitempty"`
+	Hash               string        `json:"hash"`
+	Name               string        `json:"name"`
+	State              string        `json:"state"`
+	Progress           float64       `json:"progress"`
+	Size               int64         `json:"size"`
+	DlSpeed            int64         `json:"dlspeed"`
+	UpSpeed            int64         `json:"upspeed"`
+	Ratio              float64       `json:"ratio"`
+	SeedingTime        int64         `json:"seeding_time"`
+	CompletionOn       int64         `json:"completion_on"`
+	Tags               string        `json:"tags"`
+	Category           string        `json:"category"`
+	SavePath           string        `json:"save_path"`
+	ContentPath        string        `json:"content_path"`
+	AddedOn            int64         `json:"added_on"`
+	Tracker            string        `json:"tracker"`
+	MagnetURI          string        `json:"magnet_uri,omitempty"`
+	Files              []TorrentFile `json:"files,omitempty"`
+	TagsMissing        bool          `json:"-"`
+	SeedingTimeMissing bool          `json:"-"`
+	RatioMissing       bool          `json:"-"`
 }
 
-// Service talks directly to qBittorrent WebUI v2 and embeds DownloadSiteTag, QBAutoClean, and TrackerEditor.
+func (t *Torrent) UnmarshalJSON(data []byte) error {
+	type torrentAlias Torrent
+	var alias torrentAlias
+	if err := json.Unmarshal(data, &alias); err != nil {
+		return err
+	}
+	*t = Torrent(alias)
+	var raw map[string]json.RawMessage
+	if json.Unmarshal(data, &raw) == nil {
+		if v, ok := raw["tags"]; !ok || strings.TrimSpace(string(v)) == "null" {
+			t.TagsMissing = true
+		}
+		if v, ok := raw["seeding_time"]; !ok || strings.TrimSpace(string(v)) == "null" {
+			t.SeedingTimeMissing = true
+		}
+		if v, ok := raw["ratio"]; !ok || strings.TrimSpace(string(v)) == "null" {
+			t.RatioMissing = true
+		}
+	}
+	return nil
+}
+
+// Service talks directly to qBittorrent WebUI v2 and embeds QB 任务管家 (QBAutoClean + tagging) and TrackerEditor.
 type Service struct {
-	store  *store.Store
-	mu     sync.Mutex
-	client *http.Client
-	authed bool
+	store        *store.Store
+	siteProvider SiteProvider
+	mu           sync.Mutex
+	client       *http.Client
+	authed       bool
+
+	runMu      sync.Mutex
+	recordsMu  sync.Mutex
+	tagOpsMu   sync.Mutex
+	recentTags map[string]time.Time
+
+	verifierMu sync.Mutex
+	verifier   *SiteHRVerifier
+
+	baseCtx context.Context
+	bgWG    sync.WaitGroup
 }
 
 func New(st *store.Store) *Service {
 	jar, _ := cookiejar.New(nil)
 	return &Service{
-		store:  st,
-		client: &http.Client{Timeout: 15 * time.Second, Jar: jar},
+		store:      st,
+		client:     &http.Client{Timeout: 15 * time.Second, Jar: jar},
+		recentTags: map[string]time.Time{},
+		baseCtx:    context.Background(),
 	}
+}
+
+// SetBaseContext binds background async verification tasks to the process lifecycle context.
+func (s *Service) SetBaseContext(ctx context.Context) {
+	if ctx != nil {
+		s.baseCtx = ctx
+	}
+}
+
+// Wait blocks until all bounded background detail-verification tasks exit.
+func (s *Service) Wait() {
+	s.bgWG.Wait()
+}
+
+// SetSiteProvider wires sanitized PT site directory and credential lookups from internal/site.
+func (s *Service) SetSiteProvider(p SiteProvider) {
+	s.siteProvider = p
+	s.ClearSiteVerifyCache()
+}
+
+// ClearSiteVerifyCache drops cached site myhr.php/hnr.php snapshots (e.g., on config reload).
+func (s *Service) ClearSiteVerifyCache() {
+	s.verifierMu.Lock()
+	defer s.verifierMu.Unlock()
+	if s.verifier != nil {
+		s.verifier.ClearCache()
+	}
+}
+
+func (s *Service) siteVerifier() *SiteHRVerifier {
+	s.verifierMu.Lock()
+	defer s.verifierMu.Unlock()
+	if s.verifier == nil {
+		loader := func(ctx context.Context, domain, name string) (*SiteCreds, bool) {
+			if s.siteProvider == nil {
+				return nil, false
+			}
+			return s.siteProvider.ResolveSiteCreds(ctx, domain, name)
+		}
+		proxyFn := func(ctx context.Context) string {
+			if s.store == nil {
+				return ""
+			}
+			v, _, _ := s.store.GetSetting(ctx, "PROXY_HOST")
+			return v
+		}
+		s.verifier = NewSiteHRVerifier(loader, proxyFn)
+	}
+	return s.verifier
 }
 
 func (s *Service) config(ctx context.Context) (host, user, pass string, err error) {
@@ -301,129 +390,62 @@ func decodeQBMaindataServerState(r io.Reader) (dashboard.DownloaderStats, bool) 
 	return dashboard.DownloaderStats{}, false
 }
 
-// DownloadSiteTagConfig configures built-in DownloadSiteTag behavior.
-type DownloadSiteTagConfig struct {
-	Enabled     bool   `json:"enabled"`
-	BaseTag     string `json:"base_tag"`
-	AddSiteTag  bool   `json:"add_site_tag"`
-	AddMediaTag bool   `json:"add_media_tag"`
-	AddHRTag    bool   `json:"add_hr_tag"`
-	HRTag       string `json:"hr_tag"`
-	SetCategory bool   `json:"set_category"`
+// TorrentAddInput carries torrent URL plus optional detail-page metadata for H&R tracking.
+type TorrentAddInput struct {
+	TorrentURL string
+	PageURL    string
+	Title      string
+	SavePath   string
+	Category   string
+	SiteTag    string
+	SiteDomain string
+	MediaTag   string
+	IsHR       bool
 }
 
-func (s *Service) loadDownloadSiteTagConfig(ctx context.Context) DownloadSiteTagConfig {
-	cfg := DownloadSiteTagConfig{
-		Enabled:     true,
-		BaseTag:     "YoMuse",
-		AddSiteTag:  true,
-		AddMediaTag: true,
-		AddHRTag:    true,
-		HRTag:       "HR",
-		SetCategory: true,
-	}
-	if s.store == nil {
-		return cfg
-	}
-	if raw, ok, err := s.store.GetSetting(ctx, "TORRENT_TAG"); err == nil && ok {
-		if trimmed := strings.TrimSpace(strings.Trim(raw, `"`)); trimmed != "" {
-			cfg.BaseTag = trimmed
-		}
-	}
-	if raw, ok, err := s.store.GetSetting(ctx, "ToolDownloadSiteTag"); err == nil && ok && strings.TrimSpace(raw) != "" {
-		// Unmarshal over defaults so legacy saved JSON without add_hr_tag/hr_tag retains HR tagging defaults.
-		saved := cfg
-		if json.Unmarshal([]byte(raw), &saved) == nil {
-			cfg = saved
-			if strings.TrimSpace(cfg.BaseTag) == "" {
-				cfg.BaseTag = "YoMuse"
-			}
-			if strings.TrimSpace(cfg.HRTag) == "" {
-				cfg.HRTag = "HR"
-			}
-		}
-	}
-	return cfg
-}
-
-// buildTorrentTags resolves final qBittorrent tags and category honoring DownloadSiteTagConfig.
-func buildTorrentTags(cfg DownloadSiteTagConfig, category, siteTag, mediaTag string, isHR bool) ([]string, string) {
-	if !cfg.Enabled {
-		return nil, ""
-	}
-	var tags []string
-	seen := map[string]bool{}
-	addTag := func(raw string) {
-		for _, part := range strings.Split(raw, ",") {
-			t := strings.TrimSpace(part)
-			if t == "" {
-				continue
-			}
-			key := strings.ToLower(t)
-			if !seen[key] {
-				seen[key] = true
-				tags = append(tags, t)
-			}
-		}
-	}
-	addTag(cfg.BaseTag)
-	if cfg.AddSiteTag {
-		addTag(siteTag)
-	}
-	if cfg.AddMediaTag {
-		addTag(mediaTag)
-	}
-	if isHR && cfg.AddHRTag {
-		hrTag := strings.TrimSpace(cfg.HRTag)
-		if hrTag == "" {
-			hrTag = "HR"
-		}
-		addTag(hrTag)
-	}
-	outCategory := ""
-	if cfg.SetCategory {
-		outCategory = strings.TrimSpace(category)
-	}
-	return tags, outCategory
-}
-
-func (s *Service) siteHasGlobalHR(ctx context.Context, siteName string) bool {
-	if s.store == nil || strings.TrimSpace(siteName) == "" {
-		return false
-	}
-	var hrHours int
-	var minRatio float64
-	err := s.store.DB().QueryRowContext(
-		ctx,
-		`SELECT hr_hours, min_ratio FROM sites WHERE LOWER(name) = LOWER(?) LIMIT 1`,
-		strings.TrimSpace(siteName),
-	).Scan(&hrHours, &minRatio)
-	return err == nil && (hrHours > 0 || minRatio > 0)
-}
-
-// AddWithTags adds a torrent URL/magnet with built-in DownloadSiteTag (site + media + HR tags + QB category).
+// AddWithTags adds a torrent URL/magnet using the unified QB 任务管家 tagging policy.
 func (s *Service) AddWithTags(ctx context.Context, torrentURL, savePath, category, siteTag, mediaTag string, isHR ...bool) error {
 	hr := len(isHR) > 0 && isHR[0]
-	if !hr && s.siteHasGlobalHR(ctx, siteTag) {
+	return s.AddTorrentWithMeta(ctx, TorrentAddInput{
+		TorrentURL: torrentURL,
+		SavePath:   savePath,
+		Category:   category,
+		SiteTag:    siteTag,
+		MediaTag:   mediaTag,
+		IsHR:       hr,
+	})
+}
+
+// AddTorrentWithMeta pushes a torrent to qBittorrent and hooks H&R record + optional detail-page verification.
+func (s *Service) AddTorrentWithMeta(ctx context.Context, in TorrentAddInput) error {
+	hr := in.IsHR
+	if !hr && s.siteHasGlobalHR(ctx, in.SiteTag) {
 		hr = true
 	}
-	cfg := s.loadDownloadSiteTagConfig(ctx)
-	tags, resolvedCategory := buildTorrentTags(cfg, category, siteTag, mediaTag, hr)
+	pol := s.LoadAutoCleanPolicy(ctx)
+	tags, resolvedCategory := buildPushTorrentTags(pol, in.Category, in.SiteTag, in.MediaTag, hr)
 	form := url.Values{
-		"urls": {torrentURL},
+		"urls": {in.TorrentURL},
 	}
 	if len(tags) > 0 {
 		form.Set("tags", strings.Join(tags, ","))
 	}
-	if savePath != "" {
-		form.Set("savepath", savePath)
+	if in.SavePath != "" {
+		form.Set("savepath", in.SavePath)
 	}
 	if resolvedCategory != "" {
 		form.Set("category", resolvedCategory)
 	}
 	_, _, err := s.postForm(ctx, "/api/v2/torrents/add", form)
 	if err == nil {
-		log.Printf("qb push torrent: site=%s hr=%v tags=%s category=%s", strings.TrimSpace(siteTag), hr, strings.Join(tags, ","), resolvedCategory)
+		if len(tags) > 0 {
+			s.tagOpsMu.Lock()
+			s.markRecentTagsUnlocked(tags, time.Now())
+			s.tagOpsMu.Unlock()
+		}
+		log.Printf("qb push torrent: site=%s hr=%v tags=%s category=%s", strings.TrimSpace(in.SiteTag), hr, strings.Join(tags, ","), resolvedCategory)
+		in.IsHR = hr
+		s.onTorrentAdded(ctx, in)
 	}
 	return err
 }

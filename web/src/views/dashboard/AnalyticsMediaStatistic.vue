@@ -155,16 +155,14 @@ onActivated(() => {
       />
       <div v-else class="dashboard-stat-grid">
         <div v-for="item in statistics" :key="item.title" class="dashboard-stat-item">
-          <VAvatar :color="item.color" size="40" class="dashboard-stat-icon">
-            <VIcon size="21" :icon="item.icon" />
-          </VAvatar>
-          <div class="dashboard-stat-copy">
+          <span class="dashboard-stat-head">
+            <VIcon size="14" :icon="item.icon" :class="`is-${item.color}`" />
             <span class="dashboard-stat-label">{{ item.title }}</span>
-            <span class="dashboard-number">{{ item.stats }}</span>
-            <span v-if="item.addition !== null" class="dashboard-stat-addition tabular-nums">
-              {{ t('dashboard.monthlyAddition', { count: item.addition }) }}
-            </span>
-          </div>
+          </span>
+          <span class="dashboard-number">{{ item.stats }}</span>
+          <span v-if="item.addition !== null" class="dashboard-stat-addition tabular-nums">
+            {{ t('dashboard.monthlyAddition', { count: item.addition }) }}
+          </span>
         </div>
       </div>
     </VCardText>
@@ -195,9 +193,9 @@ onActivated(() => {
 .dashboard-stat-item {
   display: flex;
   min-inline-size: 0;
-  align-items: center;
-  gap: 0.625rem;
-  padding-inline: 0.75rem;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding-inline: 0.875rem;
 }
 
 .dashboard-stat-item:first-child {
@@ -209,46 +207,41 @@ onActivated(() => {
 }
 
 .dashboard-stat-item + .dashboard-stat-item {
-  border-inline-start: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-inline-start: 1px solid var(--ym-border);
 }
 
-.dashboard-stat-copy {
-  display: flex;
-  min-inline-size: 0;
-  flex-direction: column;
-}
+.dashboard-stat-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
 
-.dashboard-stat-icon {
-  flex-shrink: 0;
-  inline-size: 2.5rem !important;
-  block-size: 2.5rem !important;
-
-  :deep(.v-icon) {
-    font-size: 1.3125rem !important;
-  }
+  .is-primary { color: var(--ym-primary); }
+  .is-success { color: var(--ym-success); }
+  .is-warning { color: var(--ym-warning); }
+  .is-info { color: var(--ym-primary); }
 }
 
 .dashboard-stat-label {
   font-size: var(--ym-text-xs, 0.75rem);
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+  font-weight: 560;
+  color: var(--ym-ink-muted);
   white-space: nowrap;
 }
 
 .dashboard-number {
-  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
-  font-size: clamp(1.1875rem, 1.35vw, 1.4375rem);
-  font-weight: 740;
+  color: var(--ym-ink);
+  font-size: clamp(1.3125rem, 1.55vw, 1.625rem);
+  font-weight: 760;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.025em;
-  line-height: 1.2;
+  line-height: 1.18;
   white-space: nowrap;
 }
 
 .dashboard-stat-addition {
-  overflow: hidden;
-  color: var(--mp-success-fg);
+  color: var(--ym-success);
   font-size: var(--ym-text-xs, 0.75rem);
-  text-overflow: ellipsis;
+  font-weight: 560;
   white-space: nowrap;
 }
 

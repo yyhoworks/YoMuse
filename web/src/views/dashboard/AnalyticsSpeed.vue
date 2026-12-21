@@ -100,6 +100,26 @@ const infoItems = computed(() => [
   },
 ])
 
+const MAX_SPEED_SAMPLES = 16
+const uploadSamples = ref<number[]>([0, 0, 0, 0, 0, 0])
+const downloadSamples = ref<number[]>([0, 0, 0, 0, 0, 0])
+
+function buildSparklinePoints(values: number[], width = 84, height = 24): string {
+  const max = Math.max(...values, 1)
+  const min = Math.min(...values, 0)
+  const span = Math.max(max - min, 1)
+  return values
+    .map((v, idx) => {
+      const x = (idx / Math.max(values.length - 1, 1)) * (width - 4) + 2
+      const y = height - 3 - ((v - min) / span) * (height - 6)
+      return `${x.toFixed(1)},${y.toFixed(1)}`
+    })
+    .join(' ')
+}
+
+const uploadSparkPoints = computed(() => buildSparklinePoints(uploadSamples.value))
+const downloadSparkPoints = computed(() => buildSparklinePoints(downloadSamples.value))
+
 // 调用API查询下载器数据
 async function loadDownloaderInfo() {
   if (!props.allowRefresh) {
@@ -109,13 +129,19 @@ async function loadDownloaderInfo() {
   try {
     const res: DownloaderInfo = await api.get('dashboard/downloader')
 
+    const nextDown = Number(res.download_speed) || 0
+    const nextUp = Number(res.upload_speed) || 0
+
     downloadInfo.value = {
-      download_speed: Number(res.download_speed) || 0,
-      upload_speed: Number(res.upload_speed) || 0,
+      download_speed: nextDown,
+      upload_speed: nextUp,
       download_size: Number(res.download_size) || 0,
       upload_size: Number(res.upload_size) || 0,
       free_space: Number(res.free_space) || 0,
     }
+
+    uploadSamples.value = [...uploadSamples.value.slice(-(MAX_SPEED_SAMPLES - 1)), nextUp]
+    downloadSamples.value = [...downloadSamples.value.slice(-(MAX_SPEED_SAMPLES - 1)), nextDown]
   } catch (e) {
     console.log(e)
   }
@@ -139,14 +165,28 @@ const { loading } = useDataRefresh(
     <VCardText class="dashboard-work-content">
       <div class="dashboard-speed-overview">
         <div class="dashboard-speed-rate">
-          <VIcon icon="mdi-arrow-up" color="primary" size="26" />
-          <strong class="dashboard-speed-number">{{ uploadSpeedText }}</strong>
-          <span>{{ t('dashboard.uploadSpeed') }}</span>
+          <div class="dashboard-speed-copy">
+            <VIcon icon="mdi-arrow-up" color="success" size="22" />
+            <div>
+              <strong class="dashboard-speed-number">{{ uploadSpeedText }}</strong>
+              <span class="dashboard-speed-label">{{ t('dashboard.uploadSpeed') }}</span>
+            </div>
+          </div>
+          <svg class="dashboard-speed-spark is-up" viewBox="0 0 84 24" aria-hidden="true">
+            <polyline fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" :points="uploadSparkPoints" />
+          </svg>
         </div>
         <div class="dashboard-speed-rate">
-          <VIcon icon="mdi-arrow-down" color="primary" size="26" />
-          <strong class="dashboard-speed-number">{{ downloadSpeedText }}</strong>
-          <span>{{ t('dashboard.downloadSpeed') }}</span>
+          <div class="dashboard-speed-copy">
+            <VIcon icon="mdi-arrow-down" color="primary" size="22" />
+            <div>
+              <strong class="dashboard-speed-number">{{ downloadSpeedText }}</strong>
+              <span class="dashboard-speed-label">{{ t('dashboard.downloadSpeed') }}</span>
+            </div>
+          </div>
+          <svg class="dashboard-speed-spark is-down" viewBox="0 0 84 24" aria-hidden="true">
+            <polyline fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" :points="downloadSparkPoints" />
+          </svg>
         </div>
       </div>
       <VDivider class="my-3" />
@@ -184,7 +224,7 @@ const { loading } = useDataRefresh(
 .card-list {
   --v-card-list-gap: 0.15rem;
 
-  border-radius: 0 !important;
+  border-radius: 0;
   flex: 1 1 auto;
   min-block-size: 0;
   overflow: auto;
@@ -199,29 +239,54 @@ const { loading } = useDataRefresh(
 }
 
 .dashboard-speed-number {
+  display: block;
   font-variant-numeric: tabular-nums;
 }
 
 .dashboard-speed-overview {
-  display: grid;
-  gap: 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
 }
 
 .dashboard-speed-rate {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  display: flex;
   align-items: center;
-  gap: 0.45rem;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.dashboard-speed-copy {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-inline-size: 0;
 }
 
 .dashboard-speed-rate strong {
-  font-size: 1.35rem;
-  line-height: 1.5;
+  font-size: 1.3rem;
+  font-weight: 740;
+  line-height: 1.25;
 }
 
-.dashboard-speed-rate span {
-  color: var(--mp-muted-fg);
-  font-size: 0.78rem;
+.dashboard-speed-label {
+  display: block;
+  color: var(--ym-ink-muted);
+  font-size: var(--ym-text-xs, 0.75rem);
   font-weight: 500;
+}
+
+.dashboard-speed-spark {
+  flex-shrink: 0;
+  inline-size: 84px;
+  block-size: 24px;
+
+  &.is-up polyline {
+    stroke: var(--ym-success);
+  }
+
+  &.is-down polyline {
+    stroke: var(--ym-primary);
+  }
 }
 </style>
