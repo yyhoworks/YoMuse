@@ -40,6 +40,22 @@ type Service struct {
 	strmEnabledCheck         func(context.Context) bool
 	linkedDeleteEnabledCheck func(context.Context) bool
 	onEmbyWebhook            func(ctx context.Context, eventName, itemPath, itemName string)
+	torrentCleaner           LinkedTorrentCleaner
+	notifyFn                 func(ctx context.Context, title, text string)
+}
+
+// SetTorrentCleaner wires the QB+TR downloader service for local LinkedMediaDel source/torrent cleanup and H&R checks.
+func (s *Service) SetTorrentCleaner(c LinkedTorrentCleaner) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.torrentCleaner = c
+}
+
+// SetNotifier wires optional system notification dispatch after linked-delete execution.
+func (s *Service) SetNotifier(fn func(ctx context.Context, title, text string)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.notifyFn = fn
 }
 
 // SetOnEmbyWebhook wires optional Emby webhook forwarding for JS script event hooks.
@@ -376,21 +392,7 @@ func (s *Service) executeLinkedDeleteClaimed(ctx context.Context, item store.Lin
 
 	var rootBoundary string
 	if item.AccountID == "local" && item.RemoteID == "" && item.MediaID == "" {
-		if item.DestPath != "" {
-			if err := os.Remove(item.DestPath); err != nil && !os.IsNotExist(err) {
-				_ = s.store.FinishLinkedDelete(ctx, item.ID, "failed", err.Error())
-				return true, err
-			}
-			// Mark transfer_history row as deleted instead of removing it so AutoTransferCompleted
-			// will not re-import the still-seeding qBittorrent source file.
-			_, _ = s.store.DB().ExecContext(ctx, `
-				UPDATE transfer_history
-				SET status = 0, mode = 'deleted', errmsg = 'Emby 联动删除'
-				WHERE dest_path = ? AND status = 1
-			`, item.DestPath)
-			cleanupLinkedSidecars(item.DestPath, filepath.Dir(filepath.Dir(item.DestPath)))
-		}
-		return true, s.store.FinishLinkedDelete(ctx, item.ID, "trashed", "")
+		return true, s.executeLocalLinkedDelete(ctx, item)
 	}
 
 	if err := s.clouds.Trash(ctx, cloud.Media{ID: item.MediaID, Account: item.AccountID, RemoteID: item.RemoteID, Name: item.Name}); err != nil {
@@ -414,7 +416,193 @@ func (s *Service) executeLinkedDeleteClaimed(ctx context.Context, item store.Lin
 	if item.MediaID != "" {
 		_ = s.store.DeleteCloudMedia(ctx, item.MediaID)
 	}
+	cfg := s.LoadLinkedDeleteConfig(ctx)
+	if cfg.Cloud.Notify {
+		s.dispatchLinkedNotify(ctx, "YOMUSE 网盘 STRM 联动删除完成", fmt.Sprintf("已将「%s」移入云端回收站并清理本地 STRM 副件。", item.Name))
+	}
 	return true, s.store.FinishLinkedDelete(ctx, item.ID, "trashed", "")
+}
+
+func (s *Service) dispatchLinkedNotify(ctx context.Context, title, text string) {
+	s.mu.Lock()
+	fn := s.notifyFn
+	s.mu.Unlock()
+	if fn != nil {
+		fn(ctx, title, text)
+	}
+}
+
+func (s *Service) executeLocalLinkedDelete(ctx context.Context, item store.LinkedDeleteItem) error {
+	cfg := s.LoadLinkedDeleteConfig(ctx)
+	if item.DestPath == "" {
+		return s.store.FinishLinkedDelete(ctx, item.ID, "trashed", "")
+	}
+
+	// Look up corresponding transfer_history source paths before marking deleted.
+	var srcPaths []string
+	var latestTransferUnix int64
+	if rows, err := s.store.DB().QueryContext(ctx, `
+		SELECT src_path, COALESCE(strftime('%s', created_at), 0)
+		FROM transfer_history
+		WHERE dest_path = ? AND status = 1
+	`, item.DestPath); err == nil {
+		for rows.Next() {
+			var sp string
+			var ts int64
+			if rows.Scan(&sp, &ts) == nil {
+				if strings.TrimSpace(sp) != "" {
+					srcPaths = append(srcPaths, strings.TrimSpace(sp))
+				}
+				if ts > latestTransferUnix {
+					latestTransferUnix = ts
+				}
+			}
+		}
+		_ = rows.Close()
+	}
+
+	// Anti-reorg timestamp check: if a newer transfer wrote this path after the delete event, skip!
+	if cfg.Local.AntiReorg && latestTransferUnix > 0 && item.CreatedAt > 0 && latestTransferUnix > item.CreatedAt+2 {
+		note := "检测到更新的整理记录，防重整理误删已跳过"
+		return s.store.FinishLinkedDelete(ctx, item.ID, "protected", note)
+	}
+
+	// Anti-reorg existence guard (applies regardless of DelaySeconds):
+	// When DelSource is enabled (Emby already deleted the media file before emitting library.deleted),
+	// if destPath still exists on disk it means the file was not actually removed or was freshly re-organized.
+	// Abort BEFORE removing dest or marking transfer_history deleted!
+	if cfg.Local.DelSource && cfg.Local.AntiReorg {
+		if _, statErr := os.Stat(item.DestPath); statErr == nil {
+			note := "防重整理误删：目标媒体文件仍存在于磁盘，已跳过清理与删源"
+			return s.store.FinishLinkedDelete(ctx, item.ID, "protected", note)
+		}
+	}
+
+	if err := os.Remove(item.DestPath); err != nil && !os.IsNotExist(err) {
+		_ = s.store.FinishLinkedDelete(ctx, item.ID, "failed", err.Error())
+		return err
+	}
+	cleanupLinkedSidecars(item.DestPath, filepath.Dir(filepath.Dir(item.DestPath)))
+
+	s.mu.Lock()
+	cleaner := s.torrentCleaner
+	s.mu.Unlock()
+
+	var notes []string
+	finalStatus := "trashed"
+	historyReason := "Emby 联动删除"
+
+	if cfg.Local.DelSource && len(srcPaths) > 0 {
+		for _, sp := range srcPaths {
+			if cleaner != nil && cfg.Local.LinkDownloader && cfg.Local.RespectHR {
+				if protected, reason := cleaner.InspectLinkedFileHRProtection(ctx, sp); protected {
+					notes = append(notes, "H&R 保护跳过删源与删种："+reason)
+					finalStatus = "protected"
+					historyReason = "Emby 联动删除（H&R 保留源文件）"
+					continue
+				}
+			}
+			if info, serr := os.Lstat(sp); serr == nil && !info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
+				if rerr := os.Remove(sp); rerr != nil && !os.IsNotExist(rerr) {
+					notes = append(notes, "源文件删除失败："+rerr.Error())
+					continue
+				}
+				notes = append(notes, "已删源文件")
+				s.pruneEmptySourceParentSafe(ctx, filepath.Dir(sp))
+			}
+			if cleaner != nil && cfg.Local.LinkDownloader {
+				act := cleaner.HandleLinkedFileDeleted(ctx, sp, cfg.Local.RespectHR)
+				if act.ProtectedHR {
+					notes = append(notes, "H&R 保护跳过删种："+act.HRReason)
+					finalStatus = "protected"
+					historyReason = "Emby 联动删除（H&R 保留做种）"
+				}
+				if len(act.StoppedHashes) > 0 {
+					notes = append(notes, fmt.Sprintf("%s 局部暂停 %d 个种子", act.Downloader, len(act.StoppedHashes)))
+				}
+				if len(act.DeletedHashes) > 0 {
+					notes = append(notes, fmt.Sprintf("%s 清理 %d 个种子", act.Downloader, len(act.DeletedHashes)))
+				}
+				if len(act.Errors) > 0 {
+					notes = append(notes, strings.Join(act.Errors, "; "))
+				}
+			}
+		}
+	}
+
+	// Mark transfer_history deleted after destructive decisions so AutoTransferCompleted won't re-import
+	// the still-seeding source file while preserving clear audit text when H&R kept the source.
+	_, _ = s.store.DB().ExecContext(ctx, `
+		UPDATE transfer_history
+		SET status = 0, mode = 'deleted', errmsg = ?
+		WHERE dest_path = ? AND status = 1
+	`, historyReason, item.DestPath)
+
+	summaryNote := strings.Join(notes, " · ")
+	if cfg.Local.Notify {
+		msg := fmt.Sprintf("本地媒体「%s」已联动清理。", item.Name)
+		if summaryNote != "" {
+			msg += "\n" + summaryNote
+		}
+		s.dispatchLinkedNotify(ctx, "YOMUSE 本地媒体联动删除完成", msg)
+	}
+	return s.store.FinishLinkedDelete(ctx, item.ID, finalStatus, summaryNote)
+}
+
+func (s *Service) pruneEmptySourceParentSafe(ctx context.Context, dir string) {
+	// Resolve configured directory src_path roots as strict boundaries when available.
+	var roots []string
+	if rows, err := s.store.DB().QueryContext(ctx, `SELECT src_path FROM directories WHERE src_path != ''`); err == nil {
+		for rows.Next() {
+			var r string
+			if rows.Scan(&r) == nil && strings.TrimSpace(r) != "" {
+				if absR, aerr := filepath.Abs(strings.TrimSpace(r)); aerr == nil {
+					if realR, eerr := filepath.EvalSymlinks(absR); eerr == nil {
+						roots = append(roots, realR)
+					}
+				}
+			}
+		}
+		_ = rows.Close()
+	}
+	cur := filepath.Clean(dir)
+	maxDepth := 1
+	if len(roots) > 0 {
+		maxDepth = 2
+	}
+	for i := 0; i < maxDepth; i++ {
+		if cur == "" || cur == "." || cur == string(filepath.Separator) || cur == filepath.Dir(cur) {
+			break
+		}
+		info, lerr := os.Lstat(cur)
+		if lerr != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			break
+		}
+		resolved, rerr := filepath.EvalSymlinks(cur)
+		if rerr != nil {
+			break
+		}
+		if len(roots) > 0 {
+			insideAny := false
+			for _, root := range roots {
+				if isPathInsideRoot(root, resolved) && !sameCleanPath(root, resolved) {
+					insideAny = true
+					break
+				}
+			}
+			if !insideAny {
+				break
+			}
+		}
+		entries, err := os.ReadDir(resolved)
+		if err != nil || len(entries) > 0 {
+			break
+		}
+		if os.Remove(resolved) != nil {
+			break
+		}
+		cur = filepath.Dir(resolved)
+	}
 }
 
 func newID() string {

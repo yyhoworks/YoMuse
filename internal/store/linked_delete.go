@@ -88,6 +88,16 @@ func (s *Store) FinishLinkedDelete(ctx context.Context, id, status, errMsg strin
 	return err
 }
 
+// DeleteLinkedDelete removes one non-processing record from linked_delete_queue history.
+func (s *Store) DeleteLinkedDelete(ctx context.Context, id string) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM linked_delete_queue WHERE id = ? AND status != 'processing'`, id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
 // CloudMediaRecord pairs indexed cloud_media metadata with its STRM rule and local output path.
 type CloudMediaRecord struct {
 	Media    cloud.Media

@@ -163,8 +163,15 @@ func (s *Service) handleDownloadClients(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
+	var fallback []map[string]any
 	if host, ok, _ := s.store.GetSetting(r.Context(), "QB_HOST"); ok && strings.TrimSpace(host) != "" {
-		httpx.OK(w, []map[string]any{{"name": "qBittorrent", "type": "qbittorrent"}})
+		fallback = append(fallback, map[string]any{"name": "qBittorrent", "type": "qbittorrent"})
+	}
+	if host, ok, _ := s.store.GetSetting(r.Context(), "TR_HOST"); ok && strings.TrimSpace(host) != "" {
+		fallback = append(fallback, map[string]any{"name": "Transmission", "type": "transmission"})
+	}
+	if len(fallback) > 0 {
+		httpx.OK(w, fallback)
 		return
 	}
 	httpx.OK(w, []any{})

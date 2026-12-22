@@ -14,14 +14,23 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/toolbox/preferences", s.handleUpdatePreferences)
 	mux.HandleFunc("POST /api/v1/toolbox/preset", s.handleApplyPreset)
 	mux.HandleFunc("GET /api/v1/toolbox/templates", s.handleGetTemplates)
+	mux.HandleFunc("POST /api/v1/toolbox/templates", s.handleSaveTemplate)
+	mux.HandleFunc("POST /api/v1/toolbox/templates/restore", s.handleRestoreTemplates)
+	mux.HandleFunc("DELETE /api/v1/toolbox/templates/{id}", s.handleDeleteTemplate)
 	mux.HandleFunc("POST /api/v1/toolbox/scripts/reload", s.handleReloadScripts)
 	mux.HandleFunc("POST /api/v1/toolbox/scripts/test", s.handleTestScript)
 	mux.HandleFunc("POST /api/v1/toolbox/scripts/simulate", s.handleSimulateScript)
+	mux.HandleFunc("POST /api/v1/toolbox/scripts/fetch-preview", s.handleFetchScriptPreview)
+	mux.HandleFunc("POST /api/v1/toolbox/scripts/check-updates", s.handleCheckScriptUpdates)
+	mux.HandleFunc("GET /api/v1/toolbox/scripts/sources", s.handleGetScriptSources)
+	mux.HandleFunc("POST /api/v1/toolbox/scripts/sources", s.handleSaveScriptSources)
 	mux.HandleFunc("POST /api/v1/toolbox/scripts", s.handleSaveScript)
 	mux.HandleFunc("GET /api/v1/toolbox/scripts/{id}", s.handleGetScript)
 	mux.HandleFunc("DELETE /api/v1/toolbox/scripts/{id}", s.handleDeleteScript)
 	mux.HandleFunc("POST /api/v1/toolbox/scripts/{id}/config", s.handleSaveScriptConfig)
 	mux.HandleFunc("POST /api/v1/toolbox/scripts/{id}/run", s.handleRunScript)
+	mux.HandleFunc("GET /api/v1/toolbox/scripts/{id}/view", s.handleGetScriptView)
+	mux.HandleFunc("POST /api/v1/toolbox/scripts/{id}/action", s.handleExecuteScriptAction)
 	mux.HandleFunc("POST /api/v1/toolbox/scripts/{id}/webhook/rotate", s.handleRotateWebhookToken)
 	mux.HandleFunc("POST /api/v1/toolbox/scripts/{id}/hook", s.handleScriptWebhook)
 	mux.HandleFunc("GET /api/v1/toolbox/scripts/{id}/hook", s.handleScriptWebhook)
@@ -74,10 +83,12 @@ func (s *Service) handleApplyPreset(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, snap)
 }
 
-func (s *Service) handleGetTemplates(w http.ResponseWriter, _ *http.Request) {
+func (s *Service) handleGetTemplates(w http.ResponseWriter, r *http.Request) {
+	list, hiddenCnt := s.ListTemplates(r.Context())
 	httpx.OK(w, map[string]any{
-		"tools_dir": "/data/tools",
-		"templates": StarterTemplates(),
+		"tools_dir":            "/data/tools",
+		"templates":            list,
+		"hidden_builtin_count": hiddenCnt,
 	})
 }
 

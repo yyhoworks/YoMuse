@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yyhoworks/YoMuse/internal/httpx"
@@ -112,6 +113,11 @@ type SiteStat struct {
 type Service struct {
 	store  *store.Store
 	client *http.Client
+
+	mu           sync.Mutex
+	signinMu     sync.Mutex
+	notifyFn     func(ctx context.Context, title, text string)
+	rescheduleFn func(jobID string)
 }
 
 func New(st *store.Store) *Service {
@@ -119,6 +125,20 @@ func New(st *store.Store) *Service {
 		store:  st,
 		client: &http.Client{Timeout: 15 * time.Second},
 	}
+}
+
+// SetNotifier registers an optional notification callback for scheduled signin summaries.
+func (s *Service) SetNotifier(fn func(ctx context.Context, title, text string)) {
+	s.mu.Lock()
+	s.notifyFn = fn
+	s.mu.Unlock()
+}
+
+// SetRescheduleCallback registers a callback invoked when AutoSignIn schedule config changes.
+func (s *Service) SetRescheduleCallback(fn func(jobID string)) {
+	s.mu.Lock()
+	s.rescheduleFn = fn
+	s.mu.Unlock()
 }
 
 type siteMetaPayload struct {
@@ -361,6 +381,10 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/site/domain/{domain}", s.handleGetByDomain)
 	mux.HandleFunc("POST /api/v1/site/priorities", s.handleSavePriorities)
 	mux.HandleFunc("POST /api/v1/site/signin", s.handleSignIn)
+	mux.HandleFunc("GET /api/v1/site/signin/status", s.handleSignInStatus)
+	mux.HandleFunc("POST /api/v1/site/signin/config", s.handleSaveSignInConfig)
+	mux.HandleFunc("POST /api/v1/site/signin/run", s.handleRunSignInCustom)
+	mux.HandleFunc("POST /api/v1/site/signin/clear-cache", s.handleClearSignInCache)
 	mux.HandleFunc("GET /api/v1/site/statistic", s.handleStatisticList)
 	mux.HandleFunc("GET /api/v1/site/statistic/{domain}", s.handleStatisticByDomain)
 	mux.HandleFunc("GET /api/v1/site/cookiecloud", s.handleCookieCloud)

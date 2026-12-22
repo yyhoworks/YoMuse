@@ -3,6 +3,7 @@ import { useToast } from 'vue-toastification'
 import { normalizePolicyFromServer } from './butlerHelpers'
 import { useToolboxGuard } from './useToolboxGuard'
 import { useToolboxRegistry } from './useToolboxRegistry'
+import { useToolboxUpgrades } from './useToolboxUpgrades'
 import {
   DEFAULT_AUTO_CLEAN_POLICY,
   type AutoCleanPolicy,
@@ -42,6 +43,7 @@ export function useToolboxState() {
   const registry = useToolboxRegistry({ busy, resultMap })
   const { applyRegistrySnapshot } = registry
   const guard = useToolboxGuard({ busy })
+  const upgrades = useToolboxUpgrades({ busy, onAfterMutate: loadAll })
 
   const cleanPolicy = ref<AutoCleanPolicy>({ ...DEFAULT_AUTO_CLEAN_POLICY })
   const cleanReport = ref<AutoCleanReport | null>(null)
@@ -92,7 +94,8 @@ export function useToolboxState() {
 
   const webhookUrl = computed(() => {
     const origin = typeof window !== 'undefined' ? window.location.origin : 'http://192.168.1.10:8798'
-    const tokenHint = linkedDeleteConfig.value.secret_configured ? '<你的Webhook密钥>' : '<你的Emby_API_Key>'
+    const configured = linkedDeleteConfig.value.secret_configured || upgrades.linkedWorkbench.value.webhook_secret_configured
+    const tokenHint = configured ? '<你的Webhook密钥>' : '<你的Emby_API_Key>'
     return `${origin}/api/v1/webhook/emby?secret=${tokenHint}`
   })
 
@@ -200,6 +203,13 @@ export function useToolboxState() {
       if (regRes.status === 'fulfilled') {
         applyRegistrySnapshot(unwrapData<ToolboxRegistryResponse>(regRes.value))
       }
+
+      await Promise.allSettled([
+        upgrades.loadLinkedWorkbench(),
+        upgrades.loadSignInStatus(),
+        upgrades.loadRemoteIdentifiers(),
+        upgrades.loadDownloaderClients(),
+      ])
     } finally {
       loading.value = false
     }
@@ -261,47 +271,6 @@ export function useToolboxState() {
     } finally {
       busy.value = false
       butlerBusyAction.value = ''
-    }
-  }
-
-  async function handleRunTrackerReplace(origUrl: string, newUrl: string) {
-    busy.value = true
-    try {
-      const res = await api.post<{ updated?: number }>('download/tracker-replace', {
-        orig_url: origUrl,
-        new_url: newUrl,
-      })
-      const data = unwrapData<{ updated?: number }>(res)
-      toast.success(`批量替换完成：共更新 ${data?.updated ?? 0} 个种子 Tracker`)
-      activeDialog.value = null
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Tracker 替换失败')
-    } finally {
-      busy.value = false
-    }
-  }
-
-  async function handleSaveLinkedDelete(cfg: LinkedDeleteConfig) {
-    busy.value = true
-    try {
-      const payload: Record<string, unknown> = {
-        LINKED_DELETE_DELAY_SECONDS: Math.max(0, Number(cfg.delay_seconds) || 0),
-      }
-      if (cfg.webhook_secret.trim()) {
-        payload.WEBHOOK_SECRET = cfg.webhook_secret.trim()
-      }
-      await api.post('system/env', payload)
-      linkedDeleteConfig.value = {
-        delay_seconds: Math.max(0, Number(cfg.delay_seconds) || 0),
-        webhook_secret: '',
-        secret_configured: linkedDeleteConfig.value.secret_configured || Boolean(cfg.webhook_secret.trim()),
-      }
-      activeDialog.value = null
-      toast.success('Emby 联动删除配置已保存')
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : '保存失败')
-    } finally {
-      busy.value = false
     }
   }
 
@@ -454,6 +423,7 @@ export function useToolboxState() {
     activeResultRecord,
     ...registry,
     ...guard,
+    ...upgrades,
     cleanPolicy,
     cleanReport,
     butlerStatus,
@@ -467,8 +437,6 @@ export function useToolboxState() {
     handleSaveCleanPolicy,
     handleRunClean,
     handleButlerRefreshSiteCache,
-    handleRunTrackerReplace,
-    handleSaveLinkedDelete,
     runSiteSignInNow,
     toggleSignInIgnore,
     triggerJob,

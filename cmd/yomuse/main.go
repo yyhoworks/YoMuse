@@ -33,7 +33,7 @@ import (
 	"github.com/yyhoworks/YoMuse/internal/transfer"
 )
 
-var Version = "v0.5.0"
+var Version = "v0.6.0"
 
 func envOr(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
@@ -186,6 +186,10 @@ func main() {
 	dlSvc := downloader.New(st)
 	dlSvc.SetBaseContext(ctx)
 	siteSvc := site.New(st)
+	siteSvc.SetNotifier(func(c context.Context, title, text string) {
+		notifySvc.Send(c, notify.Event{Type: "site.signin", Title: title, Text: text})
+	})
+	siteSvc.SetRescheduleCallback(sysSvc.RescheduleJob)
 	dlSvc.SetSiteProvider(siteSvc)
 	sysSvc.SetOnSettingSaved(func(key string) {
 		if key == "ToolQBAutoClean" {
@@ -219,6 +223,10 @@ func main() {
 	cloudSvc.SetLinkedDeleteEnabledCheck(func(c context.Context) bool {
 		return tbSvc.IsToolEnabled(c, "linked_delete")
 	})
+	cloudSvc.SetTorrentCleaner(dlSvc)
+	cloudSvc.SetNotifier(func(c context.Context, title, text string) {
+		notifySvc.Send(c, notify.Event{Type: "mediaserver.deleted", Title: title, Text: text})
+	})
 	fmSvc := filemgr.New(st, cloudSvc)
 	dashSvc := dashboard.New(st, sysSvc, dlSvc.Stats)
 
@@ -240,12 +248,14 @@ func main() {
 		Run: subSvc.RunGuardCycle,
 	})
 	sysSvc.RegisterJob(system.JobSpec{
-		ID: "site_signin", Name: "标准 NexusPHP 自动签到", Provider: "YOMUSE", Interval: 12 * time.Hour,
-		Run: func(c context.Context) error { _, err := siteSvc.AutoSignIn(c); return err },
+		ID: "site_signin", Name: "站点自动签到与保号", Provider: "YOMUSE",
+		NextRun: siteSvc.NextAutoSignInRun,
+		Run:     func(c context.Context) error { _, err := siteSvc.AutoSignIn(c); return err },
 	})
 	sysSvc.RegisterJob(system.JobSpec{
-		ID: "remote_identifiers", Name: "远程识别词同步", Provider: "YOMUSE", Interval: 24 * time.Hour,
-		Run: sysSvc.SyncRemoteIdentifiers,
+		ID: "remote_identifiers", Name: "远程识别词同步", Provider: "YOMUSE",
+		NextRun: sysSvc.NextRemoteIdentifiersRun,
+		Run:     sysSvc.SyncRemoteIdentifiers,
 	})
 	sysSvc.RegisterJob(system.JobSpec{
 		ID: "qb_auto_clean", Name: "QB 任务管家安全巡检", Provider: "YOMUSE", Interval: 10 * time.Minute,

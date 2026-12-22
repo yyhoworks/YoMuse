@@ -234,6 +234,8 @@ func attachJSContextV2Bindings(vm *goja.Runtime, obj, qbObj, subObj, embyObj *go
 		return list
 	})
 	_ = obj.Set("sites", sitesObj)
+	attachJSContextV3Bindings(vm, obj, qbObj, subObj, sitesObj, embyObj, env)
+	attachJSContextFSBindings(vm, obj, env)
 
 	transferObj := vm.NewObject()
 	_ = transferObj.Set("listHistory", func(call goja.FunctionCall) goja.Value {

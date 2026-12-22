@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -64,23 +63,45 @@ func (s *Service) handleEmbyWebhook(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	// If any queued item has delay=0 (execute_after <= now), execute it immediately so local LinkedMediaDel feels instant.
+	executed := 0
+	now := time.Now().Unix()
+	hasImmediate := false
+	for _, it := range queued {
+		if it.ExecuteAfter <= now {
+			hasImmediate = true
+			break
+		}
+	}
+	if hasImmediate {
+		executed, _ = s.ProcessDueLinkedDeletes(r.Context())
+	}
 	httpx.OK(w, map[string]any{
-		"queued": len(queued),
-		"items":  queued,
+		"queued":   len(queued),
+		"executed": executed,
+		"items":    queued,
 	})
 }
 
 // HandleEmbyDeletePath matches an Emby-deleted file path against cloud_media (STRM rules with linked_delete=true)
-// and local organized transfer_history, enqueueing delayed recycle-bin / LinkedMediaDel items.
+// and local organized transfer_history (respecting path mappings & exclude paths), enqueueing dual-track items.
 func (s *Service) HandleEmbyDeletePath(ctx context.Context, itemPath, fallbackName string) ([]store.LinkedDeleteItem, error) {
-	delaySec := s.linkedDeleteDelaySeconds(ctx)
+	cfg := s.LoadLinkedDeleteConfig(ctx)
+	mappedPath := applyLinkedPathMappings(itemPath, cfg.Local.PathMappings)
 	now := time.Now().Unix()
 	var queued []store.LinkedDeleteItem
 
-	if s.isStrmEnabled(ctx) {
+	// Track 1: Cloud STRM delayed recycle-bin
+	if s.isStrmEnabled(ctx) && cfg.Cloud.Enabled {
 		records, err := s.store.FindCloudMediaByPath(ctx, itemPath)
 		if err != nil {
 			return nil, err
+		}
+		if len(records) == 0 && mappedPath != "" && mappedPath != itemPath {
+			records, err = s.store.FindCloudMediaByPath(ctx, mappedPath)
+			if err != nil {
+				return nil, err
+			}
 		}
 		ruleCache := map[string]store.StrmRule{}
 		for _, rec := range records {
@@ -108,7 +129,7 @@ func (s *Service) HandleEmbyDeletePath(ctx context.Context, itemPath, fallbackNa
 				Source:       "emby",
 				Status:       "pending",
 				CreatedAt:    now,
-				ExecuteAfter: now + delaySec,
+				ExecuteAfter: now + cfg.Cloud.DelaySeconds,
 			}
 			if err := s.store.EnqueueLinkedDelete(ctx, it); err != nil {
 				return queued, err
@@ -117,9 +138,20 @@ func (s *Service) HandleEmbyDeletePath(ctx context.Context, itemPath, fallbackNa
 		}
 	}
 
-	// Local LinkedMediaDel fallback: if no cloud STRM matched, check organized transfer_history dest_path.
-	if len(queued) == 0 {
-		if matchedLocal, lok := s.findOrganizedLocalDest(ctx, itemPath); lok {
+	// Track 2: Local LinkedMediaDel (evaluated independently of cloud track; path-mapped & exclude-guarded)
+	if cfg.Local.Enabled {
+		if isLinkedPathExcluded(itemPath, cfg.Local.ExcludePaths) || isLinkedPathExcluded(mappedPath, cfg.Local.ExcludePaths) {
+			return queued, nil
+		}
+		lookupPath := mappedPath
+		if lookupPath == "" {
+			lookupPath = itemPath
+		}
+		matchedLocal, lok := s.findOrganizedLocalDest(ctx, lookupPath)
+		if !lok && lookupPath != itemPath {
+			matchedLocal, lok = s.findOrganizedLocalDest(ctx, itemPath)
+		}
+		if lok {
 			name := fallbackName
 			if name == "" {
 				name = filepath.Base(matchedLocal)
@@ -132,7 +164,7 @@ func (s *Service) HandleEmbyDeletePath(ctx context.Context, itemPath, fallbackNa
 				Source:       "emby-local",
 				Status:       "pending",
 				CreatedAt:    now,
-				ExecuteAfter: now + delaySec,
+				ExecuteAfter: now + cfg.Local.DelaySeconds,
 			}
 			if err := s.store.EnqueueLinkedDelete(ctx, it); err != nil {
 				return queued, err
@@ -184,15 +216,6 @@ func (s *Service) ProcessDueLinkedDeletes(ctx context.Context) (int, error) {
 	return executed, firstErr
 }
 
-func (s *Service) linkedDeleteDelaySeconds(ctx context.Context) int64 {
-	if raw, ok, _ := s.store.GetSetting(ctx, "LINKED_DELETE_DELAY_SECONDS"); ok && strings.TrimSpace(raw) != "" {
-		if v, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64); err == nil && v >= 0 {
-			return v
-		}
-	}
-	return 300
-}
-
 func (s *Service) findOrganizedLocalDest(ctx context.Context, itemPath string) (string, bool) {
 	rows, err := s.store.DB().QueryContext(ctx, `SELECT dest_path FROM transfer_history WHERE status = 1 AND dest_path != ''`)
 	if err != nil {
@@ -219,9 +242,9 @@ func (s *Service) findOrganizedLocalDest(ctx context.Context, itemPath string) (
 			exactCase = append(exactCase, p)
 		case lowDest == lowTarget:
 			exactFold = append(exactFold, p)
-		case cleanDest != "" && strings.HasSuffix(cleanTarget, "/"+strings.TrimLeft(cleanDest, "/")):
+		case strings.Count(cleanDest, "/") >= 2 && strings.HasSuffix(cleanTarget, "/"+strings.TrimLeft(cleanDest, "/")):
 			suffixCase = append(suffixCase, p)
-		case lowDest != "" && strings.HasSuffix(lowTarget, "/"+strings.TrimLeft(lowDest, "/")):
+		case strings.Count(lowDest, "/") >= 2 && strings.HasSuffix(lowTarget, "/"+strings.TrimLeft(lowDest, "/")):
 			suffixFold = append(suffixFold, p)
 		}
 	}

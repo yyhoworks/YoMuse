@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import LinkedDeleteDialog from '@/views/toolbox/LinkedDeleteDialog.vue'
+import RemoteIdentifiersDialog from '@/views/toolbox/RemoteIdentifiersDialog.vue'
+import ScriptInstallDialog from '@/views/toolbox/ScriptInstallDialog.vue'
+import ScriptViewDialog from '@/views/toolbox/ScriptViewDialog.vue'
+import SiteSignInDialog from '@/views/toolbox/SiteSignInDialog.vue'
 import SubscribeGuardDialog from '@/views/toolbox/SubscribeGuardDialog.vue'
 import ToolboxBuiltinCards from '@/views/toolbox/ToolboxBuiltinCards.vue'
 import ToolboxButlerDialog from '@/views/toolbox/ToolboxButlerDialog.vue'
@@ -11,9 +16,11 @@ import ToolboxScriptEditorDialog from '@/views/toolbox/ToolboxScriptEditorDialog
 import type { ToolboxRegistryItem } from '@/views/toolbox/toolboxTypes'
 import { scriptResultKey, useToolboxScripts } from '@/views/toolbox/useToolboxScripts'
 import { useToolboxState } from '@/views/toolbox/useToolboxState'
+import { useToolboxTampermonkey } from '@/views/toolbox/useToolboxTampermonkey'
 
 const originFilter = ref<'all' | 'builtin' | 'script'>('all')
 const guardDialogOpen = ref(false)
+const signInInitialTab = ref<'history' | 'policy'>('history')
 const {
   loading,
   busy,
@@ -44,31 +51,48 @@ const {
   guardBusyAction,
   guardDryReport,
   subscribeGuardConfig,
-  linkedDeleteConfig,
+  linkedWorkbench,
+  signInStatus,
+  remoteIdentData,
+  downloaderClients,
+  trackerReport,
+  upgradeBusyAction,
   resultMap,
   webhookUrl,
   formatJobState,
   loadAll,
   loadButlerStatus,
   loadGuardStatus,
+  loadLinkedWorkbench,
+  saveLinkedWorkbenchConfig,
+  undoLinkedDeleteItem,
+  deleteLinkedDeleteRecord,
+  loadSignInStatus,
+  saveSignInConfig,
+  runSignInBatch,
+  clearSignInTodayCache,
+  loadRemoteIdentifiers,
+  saveRemoteIdentifiersConfig,
+  syncRemoteIdentifiersNow,
+  loadDownloaderClients,
+  runTrackerReplaceDetailed,
   handleSaveCleanPolicy,
   handleRunClean,
   handleButlerRefreshSiteCache,
-  handleRunTrackerReplace,
-  handleSaveLinkedDelete,
   handleSaveSubscribeGuard,
   handleDryRunGuard,
   handleRunGuardNow,
   handleGuardItemAction,
-  runSiteSignInNow,
   toggleSignInIgnore,
-  triggerJob,
   handleResultRerun,
   copyWebhookUrl,
 } = useToolboxState()
 
 const {
   templates,
+  hiddenBuiltinTemplateCount,
+  templateBusy,
+  templateSaveSeq,
   scriptEditorOpen,
   scriptEditorMode,
   scriptEditorInitialTab,
@@ -99,6 +123,10 @@ const {
   copyScriptWebhookUrl,
   handleSaveScriptConfig,
   handleRunScript,
+  handleSaveCustomTemplate,
+  handleDeleteTemplate,
+  handleRestoreBuiltinTemplates,
+  copyAIPromptGuide,
 } = useToolboxScripts({
   resultMap,
   activeResultToolId,
@@ -106,6 +134,31 @@ const {
   applyRegistrySnapshot,
   reloadAll: loadAll,
 })
+
+const {
+  installDialogOpen,
+  installInitialTab,
+  installBusy,
+  installPreview,
+  sourceUrls,
+  sourceFeeds,
+  sourceItems,
+  updateItems,
+  viewDialogOpen,
+  viewTool,
+  viewPayload,
+  viewLoading,
+  viewActionBusy,
+  openInstallDialog,
+  fetchScriptPreview,
+  confirmInstallScript,
+  loadScriptSources,
+  saveScriptSources,
+  checkAllUpdates,
+  openScriptView,
+  refreshScriptView,
+  runScriptViewAction,
+} = useToolboxTampermonkey({ reloadAll: loadAll })
 
 const showBuiltinCards = computed(() => originFilter.value !== 'script')
 const showScriptCards = computed(() => originFilter.value !== 'builtin')
@@ -176,6 +229,20 @@ function openGuardDialog() {
   void loadGuardStatus()
 }
 
+function openUpgradeDialog(kind: 'tracker_replace' | 'linked_delete' | 'site_signin' | 'remote_identifiers' | 'qb_clean') {
+  activeDialog.value = kind
+  if (kind === 'linked_delete') void loadLinkedWorkbench()
+  else if (kind === 'site_signin') void loadSignInStatus()
+  else if (kind === 'remote_identifiers') void loadRemoteIdentifiers()
+  else if (kind === 'tracker_replace') void loadDownloaderClients()
+}
+
+function openSignInDialog(tab: 'history' | 'policy') {
+  signInInitialTab.value = tab
+  activeDialog.value = 'site_signin'
+  void loadSignInStatus()
+}
+
 onMounted(() => {
   void loadAll()
 })
@@ -232,6 +299,15 @@ onMounted(() => {
         <VBtn
           size="small"
           color="primary"
+          variant="outlined"
+          prepend-icon="mdi-cloud-download-outline"
+          @click="openInstallDialog('url')"
+        >
+          URL 安装 / 更新
+        </VBtn>
+        <VBtn
+          size="small"
+          color="primary"
           variant="tonal"
           prepend-icon="mdi-tune-variant"
           @click="managerDialogOpen = true"
@@ -273,18 +349,21 @@ onMounted(() => {
         :butler-status="butlerStatus"
         :guard-status="guardStatus"
         :subscribe-guard-config="subscribeGuardConfig"
-        :linked-delete-config="linkedDeleteConfig"
+        :linked-workbench="linkedWorkbench"
+        :sign-in-status="signInStatus"
+        :remote-ident-data="remoteIdentData"
+        :downloader-clients="downloaderClients"
         :result-map="resultMap"
         :is-tool-enabled="isToolEnabled"
         :is-tool-visible="isToolVisible"
         :format-job-state="formatJobState"
         @open-butler="openButlerDialog"
         @open-guard="openGuardDialog"
-        @open-dialog="activeDialog = $event"
+        @open-dialog="openUpgradeDialog"
+        @open-signin="openSignInDialog"
         @open-result="activeResultToolId = $event"
         @enable-tool="handleUpdateToolPref({ id: $event, enabled: true })"
-        @run-signin="runSiteSignInNow"
-        @trigger-job="(jobId, label) => triggerJob(jobId, label)"
+        @sync-remote="syncRemoteIdentifiersNow()"
       />
 
       <ToolboxScriptCards
@@ -297,8 +376,10 @@ onMounted(() => {
         :format-state="formatScriptState"
         @enable="handleUpdateToolPref({ id: $event, enabled: true })"
         @open-result="openScriptResult"
+        @open-view="openScriptView"
         @open-edit="(id, tab) => openEditScriptDialog(id, tab)"
         @open-config="openScriptConfigDialog"
+        @check-update="url => openInstallDialog('url', url)"
         @run="handleRunScript"
       />
     </div>
@@ -312,6 +393,9 @@ onMounted(() => {
       :load-error="scriptEditorLoadError"
       :webhook-token="scriptWebhookToken"
       :templates="templates"
+      :hidden-builtin-count="hiddenBuiltinTemplateCount"
+      :template-busy="templateBusy"
+      :template-save-seq="templateSaveSeq"
       :saving="scriptSaving"
       :testing="scriptTesting"
       :simulating="scriptSimulating"
@@ -325,6 +409,10 @@ onMounted(() => {
       @rotate-webhook="handleRotateWebhookToken"
       @copy-webhook="copyScriptWebhookUrl"
       @delete="handleDeleteScript"
+      @save-template="handleSaveCustomTemplate"
+      @delete-template="handleDeleteTemplate"
+      @restore-templates="handleRestoreBuiltinTemplates"
+      @copy-ai-prompt="copyAIPromptGuide"
     />
 
     <SubscribeGuardDialog
@@ -377,12 +465,47 @@ onMounted(() => {
     <ToolboxDialogs
       :active-dialog="activeDialog"
       :busy="busy"
-      :linked-delete-config="linkedDeleteConfig"
-      :webhook-url="webhookUrl"
+      :busy-action="upgradeBusyAction"
+      :clients="downloaderClients"
+      :report="trackerReport"
       @close="activeDialog = null"
-      @run-tracker-replace="handleRunTrackerReplace"
-      @save-linked-delete="handleSaveLinkedDelete"
+      @run-tracker-replace="runTrackerReplaceDetailed"
+      @clear-report="trackerReport = null"
+    />
+
+    <LinkedDeleteDialog
+      :model-value="activeDialog === 'linked_delete'"
+      :busy="busy"
+      :busy-action="upgradeBusyAction"
+      :workbench="linkedWorkbench"
+      :webhook-url="webhookUrl"
+      @update:model-value="!$event && (activeDialog = null)"
+      @save="saveLinkedWorkbenchConfig"
+      @undo="undoLinkedDeleteItem"
+      @delete-record="deleteLinkedDeleteRecord"
       @copy-webhook="copyWebhookUrl"
+    />
+
+    <SiteSignInDialog
+      :model-value="activeDialog === 'site_signin'"
+      :initial-tab="signInInitialTab"
+      :busy="busy"
+      :busy-action="upgradeBusyAction"
+      :status="signInStatus"
+      @update:model-value="!$event && (activeDialog = null)"
+      @save="saveSignInConfig"
+      @run="runSignInBatch"
+      @clear-cache="clearSignInTodayCache"
+    />
+
+    <RemoteIdentifiersDialog
+      :model-value="activeDialog === 'remote_identifiers'"
+      :busy="busy"
+      :busy-action="upgradeBusyAction"
+      :data="remoteIdentData"
+      @update:model-value="!$event && (activeDialog = null)"
+      @save="saveRemoteIdentifiersConfig"
+      @sync="syncRemoteIdentifiersNow"
     />
 
     <ToolboxResultDialog
@@ -391,6 +514,32 @@ onMounted(() => {
       @close="activeResultToolId = null"
       @rerun="handleAnyResultRerun"
       @toggle-ignore="toggleSignInIgnore"
+    />
+
+    <ScriptInstallDialog
+      v-model="installDialogOpen"
+      :initial-tab="installInitialTab"
+      :busy="installBusy"
+      :preview="installPreview"
+      :source-urls="sourceUrls"
+      :source-feeds="sourceFeeds"
+      :source-items="sourceItems"
+      :update-items="updateItems"
+      @fetch-preview="fetchScriptPreview"
+      @confirm-install="confirmInstallScript"
+      @load-sources="loadScriptSources(true)"
+      @save-sources="saveScriptSources"
+      @check-updates="checkAllUpdates"
+    />
+
+    <ScriptViewDialog
+      v-model="viewDialogOpen"
+      :tool="viewTool"
+      :payload="viewPayload"
+      :loading="viewLoading"
+      :busy-action="viewActionBusy"
+      @refresh="refreshScriptView"
+      @action="runScriptViewAction"
     />
   </div>
 </template>

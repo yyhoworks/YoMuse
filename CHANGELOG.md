@@ -2,6 +2,21 @@
 
 All notable changes to **YoMuse** are documented in this file.
 
+## [v0.6.0] - 2026-12-22
+
+### Added
+- **工具箱 4 项原生工具全面升级（全面兼容 qBittorrent + Transmission）**：
+  - **Emby 联动删除（方案 A 双轨工作台）**（`internal/cloudstrm/{linked_config,service,webhook,http,linked_dual_test}.go`、`internal/downloader/linked_ops.go`、`internal/store/linked_delete.go`、`LinkedDeleteDialog.vue`）：整合本地整理文件联动删种/停种（`LinkedMediaDel` 同源能力，多集部分删仅停种、全删才移种，内置 fail-closed H&R 保护与防误删根边界校验）与云端 STRM 延迟回收站队列（可倒计时内一键撤销）。
+  - **远程识别词同步**（`internal/system/{remote_identifiers,remote_identifiers_test,scheduler}.go`、`RemoteIdentifiersDialog.vue`）：支持 TXT / JSON 索引 / Etherpad 多格式远端订阅、动态 Cron 调度、代理与重试、分区无损替换自定义识别词并实时热加载至 Rust WASM 识别池。
+  - **站点自动签到**（`internal/site/{signin,signin_config,signin_adapters,signin_test}.go`、`SiteSignInDialog.vue`）：纯轻量 HTTP 签到 + 登录保活双任务矩阵，严格检测 Cookie 失效 / Cloudflare / 验证码拦截，支持随机/Cron/间隔调度、当日防重缓存与 14 天执行历史。
+  - **批量替换 Tracker**（`internal/downloader/{tr,tracker_replace,tr_and_tracker_test}.go`、`ToolboxDialogs.vue`）：支持 qBittorrent 与 Transmission（自动兼容 TR 4.x `trackerList` 与 3.x `trackerReplace`）全量 `/torrents/trackers` 扫描、多行批量替换规则与 Passkey 脱敏预览。
+- **单文件 `.js` 脚本扩展引擎 v3（三档权限 · 全套本地文件与双下载器桥接 · 声明式工作台 · URL / 社区源安装）**（`internal/downloader/{tr_sandbox_ops,sandbox_remove}.go`、`internal/system/emby.go`、`internal/toolbox/{sandbox,ctx_api,sandbox_bridge_v3,sandbox_fs,script_view,script_install,http_v3,templates_v3,tampermonkey_v3_test}.go`、`cmd/yomuse/{script_deps,routes_test}.go`、`ScriptInstallDialog.vue`、`ScriptViewDialog.vue`、`ScriptTriggersTab.vue`、`useToolboxTampermonkey.ts`、`docs/SCRIPT_TOOLS.md`）：
+  - **三档透明权限体系**：常规（`qb.write`、`tr.write`、`subscribes.write`、`sites.write`、`emby.write`、`fs.read`、`http.extended`）、扩展写（`downloader.add`、`fs.write`）与高危（`downloader.delete`、`fs.delete`，卡片与安装/权限升级弹窗标红并要求人工确认），采用知情授权后放手执行模式并保留 Dry-Run 模拟试跑。
+  - **核心能力扩展**：新增 Transmission 全套控制、双下载器推种与删种（支持可选 `deleteFiles` / `respectHR` 与 `isHRProtected(hash)`，开启 `respectHR` 时 H&R 规则与多 Tracker 检查均 fail-closed）、完整本地文件与硬链 `ctx.fs.*`（`list`/`stat`/`readText`/`writeText`/`mkdir`/`rename`/`link`/`copy`/`remove`）、`ctx.emby.post`（API Key 留在内核）、`ctx.subscribes.update/delete`、`ctx.sites.list/setEnabled`、`ctx.download.listClients()`。
+  - **声明式零 XSS 工作台与分发更新**：支持导出 `exports.view(ctx)` + `exports.onAction(actionId, payload, ctx)` 原生渲染 KPI / 提示 / 可搜索表格 / 确认按钮（单飞并发锁与停用取消）；支持 `// ==YoMuseScript==` 头部、GitHub `blob → raw` 自动转换、单链接预检安装与 Diff 权限升级告警、`scripts.json` 社区源订阅；新增 4 套实战脚本模板（Emby 播放限速、剧集打标、做种辅种面板、过期种清理）。
+- **独立「模板库」Tab 与自定义模板持久化管理**（`internal/toolbox/{templates,templates_store}.go`、`ScriptTemplatesTab.vue`、`ScriptCodeTab.vue`、`ToolboxScriptEditorDialog.vue`、`useToolboxScripts.ts`）：
+  - 将 10 套官方内置模板收口为 4 大业务分组（下载与做种 / 媒体与追剧 / 网盘与通知 / 声明式面板）并独立为编辑器首 Tab，彻底释放「代码与接口」全高编辑空间；支持新建/编辑/删除自定义模板、代码页一键「存为模板」、隐藏不需要的内置模板与一键恢复、一键复制 AI 写脚本规范提示词，以及全面更新的 `接口速查 (ctx.*)`。
+
 ## [v0.5.0] - 2026-12-22
 
 ### Added

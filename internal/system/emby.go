@@ -1,10 +1,12 @@
 package system
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -292,11 +294,11 @@ func (c MediaServerConfig) fetchServerID(ctx context.Context) string {
 }
 
 // QueryMediaServerJSON performs an authenticated read-only GET against the primary Emby/Jellyfin server.
-// Only relative API paths starting with a single "/" are accepted.
+// Only relative API paths starting with a single "/" without path traversal are accepted.
 func (s *Service) QueryMediaServerJSON(ctx context.Context, endpoint string) (any, error) {
-	ep := strings.TrimSpace(endpoint)
-	if !strings.HasPrefix(ep, "/") || strings.HasPrefix(ep, "//") || strings.ContainsAny(ep, "\r\n") {
-		return nil, fmt.Errorf("仅允许以单个 / 开头的相对路径")
+	ep, err := validateMediaServerEndpoint(endpoint)
+	if err != nil {
+		return nil, err
 	}
 	srv, ok := s.findMediaServer(ctx, "")
 	if !ok || srv.APIKey == "" {
@@ -307,6 +309,73 @@ func (s *Service) QueryMediaServerJSON(ctx context.Context, endpoint string) (an
 		return nil, err
 	}
 	return out, nil
+}
+
+// PostMediaServerJSON performs an authenticated JSON POST against the primary Emby/Jellyfin server
+// for permission-gated scripts (e.g. metadata/tags/collections localization) without exposing API keys.
+func (s *Service) PostMediaServerJSON(ctx context.Context, endpoint string, body any) (any, error) {
+	ep, err := validateMediaServerEndpoint(endpoint)
+	if err != nil {
+		return nil, err
+	}
+	srv, ok := s.findMediaServer(ctx, "")
+	if !ok || srv.APIKey == "" {
+		return nil, fmt.Errorf("未配置 Emby / Jellyfin 媒体服务器")
+	}
+	var payload []byte
+	if body != nil {
+		b, merr := json.Marshal(body)
+		if merr != nil {
+			return nil, fmt.Errorf("请求体 JSON 序列化失败: %w", merr)
+		}
+		payload = b
+	}
+	fullURL := srv.Host + srv.apiPrefix() + ep
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, fullURL, bytes.NewReader(payload))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("X-Emby-Token", srv.APIKey)
+	req.Header.Set("Accept", "application/json")
+	if len(payload) > 0 {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	origin := normalizedOrigin(req.URL)
+	client := &http.Client{
+		Timeout: 10 * time.Second,
+		CheckRedirect: func(next *http.Request, via []*http.Request) error {
+			if len(via) >= 3 || normalizedOrigin(next.URL) != origin {
+				return http.ErrUseLastResponse
+			}
+			return nil
+		},
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("emby post status %d", resp.StatusCode)
+	}
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return map[string]any{"ok": true, "status": resp.StatusCode}, nil
+	}
+	var out any
+	if err := json.Unmarshal(trimmed, &out); err != nil {
+		return map[string]any{"ok": true, "status": resp.StatusCode, "text": string(trimmed)}, nil
+	}
+	return out, nil
+}
+
+func validateMediaServerEndpoint(endpoint string) (string, error) {
+	ep := strings.TrimSpace(endpoint)
+	if !strings.HasPrefix(ep, "/") || strings.HasPrefix(ep, "//") || strings.ContainsAny(ep, "\r\n") || strings.Contains(ep, "..") {
+		return "", fmt.Errorf("仅允许以单个 / 开头的合法相对路径")
+	}
+	return ep, nil
 }
 
 // FetchMediaServerStatistic returns live movie/tv/episode/user counts from the first enabled Emby/Jellyfin server.

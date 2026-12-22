@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"strconv"
@@ -25,6 +24,7 @@ type JobSpec struct {
 	Name     string
 	Provider string
 	Interval time.Duration
+	NextRun  func(ctx context.Context, now time.Time) time.Time
 	Run      func(context.Context) error
 }
 
@@ -195,60 +195,6 @@ func (s *Service) ReloadIdentifiers(ctx context.Context) int {
 	return len(words)
 }
 
-// SyncRemoteIdentifiers fetches remote custom-identifier word lists (replacing RemoteIdentifiers plugin).
-func (s *Service) SyncRemoteIdentifiers(ctx context.Context) error {
-	raw, ok, err := s.store.GetSetting(ctx, "RemoteIdentifiersURLs")
-	if err != nil || !ok || strings.TrimSpace(raw) == "" {
-		return nil
-	}
-	var urls []string
-	if json.Unmarshal([]byte(raw), &urls) != nil {
-		for _, line := range strings.Split(raw, "\n") {
-			if u := strings.TrimSpace(line); strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://") {
-				urls = append(urls, u)
-			}
-		}
-	}
-	client := &http.Client{Timeout: 20 * time.Second}
-	seen := map[string]bool{}
-	merged := []string{}
-	s.mu.Lock()
-	for _, w := range s.customList {
-		if !seen[w] {
-			seen[w] = true
-			merged = append(merged, w)
-		}
-	}
-	s.mu.Unlock()
-
-	for _, u := range urls {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-		if err != nil {
-			continue
-		}
-		resp, err := client.Do(req)
-		if err != nil {
-			continue
-		}
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
-		_ = resp.Body.Close()
-		for _, line := range strings.Split(string(body), "\n") {
-			t := strings.TrimSpace(line)
-			if t == "" || strings.HasPrefix(t, "#") || seen[t] {
-				continue
-			}
-			seen[t] = true
-			merged = append(merged, t)
-		}
-	}
-	b, _ := json.Marshal(merged)
-	if err := s.store.SetSetting(ctx, "CustomIdentifiers", string(b)); err != nil {
-		return err
-	}
-	s.ReloadIdentifiers(ctx)
-	return nil
-}
-
 // RegisterRoutes mounts /api/v1/system/* endpoints.
 func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/system/global", s.handleGlobal)
@@ -264,6 +210,9 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/system/runscheduler", s.handleRunScheduler)
 	mux.HandleFunc("GET /api/v1/system/logging", s.handleLogging)
 	mux.HandleFunc("GET /api/v1/system/logging/download/{filename}", s.handleLoggingDownload)
+	mux.HandleFunc("GET /api/v1/system/remote-identifiers", s.handleGetRemoteIdentifiers)
+	mux.HandleFunc("POST /api/v1/system/remote-identifiers/config", s.handleSaveRemoteIdentifiersConfig)
+	mux.HandleFunc("POST /api/v1/system/remote-identifiers/sync", s.handleSyncRemoteIdentifiers)
 	s.registerCompatRoutes(mux)
 }
 

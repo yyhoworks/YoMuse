@@ -22,9 +22,17 @@ const eventCatalog = [
 ]
 
 const permissionCatalog = [
-  { id: 'qb.write', desc: '允许修改 qB 分类、增删标签、暂停/恢复与限速（永久不含删种）' },
-  { id: 'subscribes.write', desc: '允许新建追剧订阅或切换订阅状态（R / S / P）' },
-  { id: 'http.extended', desc: '单次 HTTP 请求配额由 30 次放宽至 200 次（批处理媒体库专用）' },
+  { id: 'qb.write', tier: '常规', risk: 'normal', desc: '修改 qBittorrent 分类、增删标签、暂停/恢复与限速' },
+  { id: 'tr.write', tier: '常规', risk: 'normal', desc: '修改 Transmission 标签、暂停/恢复与限速' },
+  { id: 'subscribes.write', tier: '常规', risk: 'normal', desc: '新建追剧订阅、更新过滤/洗版/集数规则、切换状态或删除订阅' },
+  { id: 'sites.write', tier: '常规', risk: 'normal', desc: '切换站点启用/停用状态（站点 Cookie 与凭据不暴露给脚本）' },
+  { id: 'emby.write', tier: '常规', risk: 'normal', desc: '通过相对路径向 Emby / Jellyfin 提交 JSON 写回请求（API Key 由内核代管）' },
+  { id: 'fs.read', tier: '常规', risk: 'normal', desc: '读取本地目录列表、文件状态与文本内容（ctx.fs.list / stat / readText）' },
+  { id: 'http.extended', tier: '常规', risk: 'normal', desc: '单次 HTTP 请求配额由 30 次放宽至 200 次（批处理媒体库专用）' },
+  { id: 'downloader.add', tier: '扩展写', risk: 'extended', desc: '向 QB / TR 推送种子任务（http/https/magnet）' },
+  { id: 'fs.write', tier: '扩展写', risk: 'extended', desc: '写入文本、建目录、重命名、硬链接与复制文件（ctx.fs.writeText / mkdir / rename / link / copy）' },
+  { id: 'downloader.delete', tier: '高危', risk: 'high', desc: '删除 QB / TR 种子任务（可选 deleteFiles 删文件与 respectHR 跳过 H&R，安装/更新需明确确认）' },
+  { id: 'fs.delete', tier: '高危', risk: 'high', desc: '删除本地文件或目录（ctx.fs.remove，支持可选 recursive，安装/更新需明确确认）' },
 ]
 
 const webhookEndpoint = computed(() => {
@@ -98,30 +106,40 @@ const webhookEndpoint = computed(() => {
 
     <section class="ym-form-group">
       <div class="ym-group-head">
-        <span class="ym-group-title">安全权限审计清单（最小权限原则 · 未声明的写接口将被沙箱拦截）</span>
-        <span class="ym-group-tip">磁盘读写、Shell 命令与核心库直连永久隔离</span>
+        <span class="ym-group-title">三档安全权限清单（常规 · 扩展写 · 高危 · 未声明接口将被沙箱拦截）</span>
+        <span class="ym-group-tip">知情授权模式：声明权限并人工确认后放手执行</span>
       </div>
       <div class="ym-perm-grid">
         <div v-for="perm in permissionCatalog" :key="perm.id" class="ym-perm-card">
           <div class="ym-perm-copy">
-            <div class="ym-perm-name ym-mono">{{ perm.id }}</div>
+            <div class="ym-perm-name ym-mono">
+              {{ perm.id }}
+              <VChip
+                size="x-small"
+                :color="perm.risk === 'high' ? 'error' : (perm.risk === 'extended' ? 'warning' : 'default')"
+                variant="tonal"
+                class="ml-1"
+              >
+                {{ perm.tier }}
+              </VChip>
+            </div>
             <div class="ym-perm-desc">{{ perm.desc }}</div>
           </div>
           <VChip
             size="x-small"
-            :color="parsedPermissions.includes(perm.id) ? 'warning' : 'default'"
+            :color="parsedPermissions.includes(perm.id) ? (perm.risk === 'high' ? 'error' : (perm.risk === 'extended' ? 'warning' : 'primary')) : 'default'"
             variant="tonal"
           >
-            {{ parsedPermissions.includes(perm.id) ? '已申请' : '未申请' }}
+            {{ parsedPermissions.includes(perm.id) ? (perm.risk === 'high' ? '高危 · 已申请' : '已申请') : '未申请' }}
           </VChip>
         </div>
 
         <div class="ym-perm-card">
           <div class="ym-perm-copy">
-            <div class="ym-perm-name ym-mono">fs / exec / db / qb.delete</div>
-            <div class="ym-perm-desc">宿主机磁盘、系统命令、数据库直连与删种能力永久隔离不可申请</div>
+            <div class="ym-perm-name ym-mono">exec / raw-db / secrets</div>
+            <div class="ym-perm-desc">系统 Shell 命令、SQLite 直连与站方 Cookie/API Key 凭据始终由内核隔离</div>
           </div>
-          <VChip size="x-small" color="error" variant="tonal">永久禁止</VChip>
+          <VChip size="x-small" color="error" variant="tonal">内核隔离</VChip>
         </div>
       </div>
     </section>

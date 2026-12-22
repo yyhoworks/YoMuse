@@ -1,21 +1,26 @@
 package toolbox
 
-// ScriptTemplate describes an official ready-to-use JS tool starter template.
+// ScriptTemplate describes a built-in or user-saved JS tool template.
 type ScriptTemplate struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Category    string `json:"category"`
 	Description string `json:"description"`
 	Code        string `json:"code"`
+	Builtin     bool   `json:"builtin"`
+	Trigger     string `json:"trigger,omitempty"`
+	HighRisk    bool   `json:"high_risk,omitempty"`
 }
 
 // StarterTemplates returns built-in sanitized JS tool templates users can install or adapt.
 func StarterTemplates() []ScriptTemplate {
-	return []ScriptTemplate{
+	return append([]ScriptTemplate{
 		{
 			ID:          "openlist_refresh",
 			Name:        "OpenList 目录定时刷新",
-			Category:    "网盘联动",
+			Category:    "网盘与通知",
+			Trigger:     "定时",
+			Builtin:     true,
 			Description: "调用本地 OpenList / AList 接口强制刷新指定目录缓存，支持手动与定时触发。",
 			Code: `exports.meta = {
   id: 'openlist_refresh',
@@ -89,7 +94,9 @@ exports.run = function (ctx) {
 		{
 			ID:          "webhook_notifier",
 			Name:        "自定义 Webhook 推送",
-			Category:    "外部通知",
+			Category:    "网盘与通知",
+			Trigger:     "按需",
+			Builtin:     true,
 			Description: "向飞书、钉钉、Bark、Home Assistant 或任意自定义 HTTP 接口发送格式化消息。",
 			Code: `exports.meta = {
   id: 'webhook_notifier',
@@ -142,7 +149,9 @@ exports.run = function (ctx) {
 		{
 			ID:          "emby_digest",
 			Name:        "媒体库与追剧巡检简报",
-			Category:    "巡检统计",
+			Category:    "媒体与追剧",
+			Trigger:     "定时",
+			Builtin:     true,
 			Description: "汇总 Emby 影片数、追剧订阅缺集状态与 qB 做种队列概况，支持定时推送日报。",
 			Code: `exports.meta = {
   id: 'emby_digest',
@@ -211,7 +220,9 @@ exports.run = function (ctx) {
 		{
 			ID:          "torrent_classifier",
 			Name:        "种子关键字自动分类打标",
-			Category:    "事件驱动",
+			Category:    "下载与做种",
+			Trigger:     "事件",
+			Builtin:     true,
 			Description: "监听 download.added 事件，按 4K/REMUX/国漫/合集正则自动设置 qB 分类与标签。",
 			Code: `exports.meta = {
   id: 'torrent_classifier',
@@ -255,7 +266,9 @@ exports.onEvent = function (ev, ctx) {
 		{
 			ID:          "plex_localization",
 			Name:        "Plex / Emby 中文拼音排序",
-			Category:    "入库 + 定时",
+			Category:    "媒体与追剧",
+			Trigger:     "定时 + 事件",
+			Builtin:     true,
 			Description: "监听 transfer.done，使用内置 ctx.text.pinyin 零依赖生成首字母排序键并写回媒体库。",
 			Code: `exports.meta = {
   id: 'plex_localization',
@@ -301,7 +314,9 @@ exports.run = function (ctx) {
 		{
 			ID:          "webhook_sub",
 			Name:        "快捷指令 & Webhook 自动订阅",
-			Category:    "Webhook 入口",
+			Category:    "媒体与追剧",
+			Trigger:     "Webhook",
+			Builtin:     true,
 			Description: "暴露独立 /hook 接口，接收外部 JSON 或语音片名，自动查 TMDB 创建订阅并推送通知。",
 			Code: `exports.meta = {
   id: 'webhook_sub',
@@ -345,5 +360,5 @@ exports.onWebhook = function (req, ctx) {
 }
 `,
 		},
-	}
+	}, v3ScriptTemplates()...)
 }

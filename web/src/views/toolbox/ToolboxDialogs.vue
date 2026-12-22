@@ -1,144 +1,189 @@
 <script setup lang="ts">
 import type {
-  LinkedDeleteConfig,
+  DownloaderClientInfo,
   ToolboxDialogKind,
+  TrackerReplaceReport,
+  TrackerReplaceRequestPayload,
 } from './toolboxTypes'
 
 const props = defineProps<{
   activeDialog: ToolboxDialogKind
   busy: boolean
-  linkedDeleteConfig: LinkedDeleteConfig
-  webhookUrl: string
+  busyAction: string
+  clients: DownloaderClientInfo[]
+  report: TrackerReplaceReport | null
 }>()
 
 const emit = defineEmits<{
   'close': []
-  'run-tracker-replace': [origUrl: string, newUrl: string]
-  'save-linked-delete': [cfg: LinkedDeleteConfig]
-  'copy-webhook': []
+  'run-tracker-replace': [payload: TrackerReplaceRequestPayload]
+  'clear-report': []
 }>()
 
-const linkedForm = reactive<LinkedDeleteConfig>({ ...props.linkedDeleteConfig })
+const targetDownloader = ref('all')
+const inputMode = ref<'single' | 'multi'>('single')
 const trackerOrig = ref('')
 const trackerNew = ref('')
+const rulesText = ref('')
 
-const isOpen = computed(
-  () =>
-    props.activeDialog === 'tracker_replace' ||
-    props.activeDialog === 'linked_delete',
-)
+const isOpen = computed(() => props.activeDialog === 'tracker_replace')
+
+const downloaderOptions = computed(() => {
+  const opts = [{ title: '全部已启用下载器（QB + TR）', value: 'all' }]
+  for (const c of props.clients) {
+    const label = c.type === 'transmission' ? 'TR' : 'QB'
+    opts.push({ title: `${c.name} (${label})`, value: c.name })
+  }
+  return opts
+})
+
+const canSubmit = computed(() => {
+  if (inputMode.value === 'multi') {
+    return rulesText.value.trim().length > 0
+  }
+  return trackerOrig.value.trim().length > 0 && trackerNew.value.trim().length > 0
+})
 
 watch(
   () => props.activeDialog,
   dialog => {
-    if (dialog === 'linked_delete') {
-      Object.assign(linkedForm, props.linkedDeleteConfig, { webhook_secret: '' })
-    } else if (dialog === 'tracker_replace') {
+    if (dialog === 'tracker_replace') {
+      targetDownloader.value = 'all'
+      inputMode.value = 'single'
       trackerOrig.value = ''
       trackerNew.value = ''
+      rulesText.value = ''
+      emit('clear-report')
     }
   },
 )
 
-const dialogMeta = computed(() => {
-  switch (props.activeDialog) {
-    case 'tracker_replace':
-      return { title: '批量替换 Tracker', sub: '在 qBittorrent 全部种子中查找并替换匹配的 Tracker 片段' }
-    case 'linked_delete':
-      return { title: 'Emby 联动删除', sub: '接收 Emby 删片 Webhook，延迟清理本地文件或移入云端回收站' }
-    default:
-      return { title: '', sub: '' }
-  }
-})
+function trigger(dryRun: boolean) {
+  if (!canSubmit.value) return
+  emit('run-tracker-replace', {
+    downloader: targetDownloader.value,
+    orig_url: inputMode.value === 'single' ? trackerOrig.value.trim() : '',
+    new_url: inputMode.value === 'single' ? trackerNew.value.trim() : '',
+    rules_text: inputMode.value === 'multi' ? rulesText.value.trim() : '',
+    dry_run: dryRun,
+  })
+}
 </script>
 
 <template>
-  <VDialog :model-value="isOpen" max-width="640" scrollable @update:model-value="!$event && emit('close')">
+  <VDialog :model-value="isOpen" max-width="760" scrollable @update:model-value="!$event && emit('close')">
     <VCard class="ym-tool-modal">
       <div class="ym-tool-modal-head">
         <div class="ym-tool-modal-heading">
-          <h2 class="ym-tool-modal-title">{{ dialogMeta.title }}</h2>
-          <p class="ym-tool-modal-sub">{{ dialogMeta.sub }}</p>
+          <h2 class="ym-tool-modal-title">批量替换 Tracker（QB + TR）</h2>
+          <p class="ym-tool-modal-sub">全量扫描 qBittorrent 与 Transmission 种子 Tracker（含暂停、离线及多 Tracker 辅链），支持先模拟预览再执行</p>
         </div>
         <VBtn icon="mdi-close" size="small" color="default" variant="text" aria-label="关闭" @click="emit('close')" />
       </div>
 
       <div class="ym-tool-modal-body">
-        <!-- Tracker Replace -->
-        <template v-if="activeDialog === 'tracker_replace'">
-          <section class="ym-form-group">
-            <div class="ym-group-head">
-              <span class="ym-group-title">Tracker 查找与替换</span>
-              <span class="ym-group-tip">执行前请仔细核对原片段与目标片段拼写</span>
-            </div>
-            <div class="ym-field-stack">
-              <VTextField v-model="trackerOrig" label="原 Tracker 域名或关键词" placeholder="例如 old-tracker.example.test" density="compact" variant="outlined" hide-details />
-              <VTextField v-model="trackerNew" label="目标 Tracker 域名或关键词" placeholder="例如 new-tracker.example.test" density="compact" variant="outlined" hide-details />
-            </div>
-          </section>
-        </template>
-
-        <!-- Emby Linked Delete -->
-        <template v-else-if="activeDialog === 'linked_delete'">
-          <section class="ym-form-group">
-            <div class="ym-group-head">
-              <span class="ym-group-title">Emby Webhook 回调地址</span>
-              <span class="ym-group-tip">在 Emby 勾选 library.deleted 事件</span>
-            </div>
-            <div class="ym-webhook-row">
-              <code class="ym-webhook-url">{{ webhookUrl }}</code>
-              <VBtn size="small" color="primary" variant="tonal" prepend-icon="mdi-content-copy" @click="emit('copy-webhook')">
-                复制
+        <section class="ym-form-group">
+          <div class="ym-group-head">
+            <span class="ym-group-title">目标下载器与替换规则</span>
+            <div class="ym-mode-pills">
+              <VBtn size="x-small" :variant="inputMode === 'single' ? 'tonal' : 'text'" :color="inputMode === 'single' ? 'primary' : 'default'" @click="inputMode = 'single'">
+                单条替换
+              </VBtn>
+              <VBtn size="x-small" :variant="inputMode === 'multi' ? 'tonal' : 'text'" :color="inputMode === 'multi' ? 'primary' : 'default'" @click="inputMode = 'multi'">
+                多行批量（原|新）
               </VBtn>
             </div>
-            <div class="ym-webhook-hint">
-              支持独立 Webhook 密钥，或直接复用已配置的 Emby API Key 鉴权（也支持请求头 X-Webhook-Secret）。
-            </div>
-          </section>
+          </div>
 
-          <section class="ym-form-group">
-            <div class="ym-group-head">
-              <span class="ym-group-title">延迟与鉴权参数</span>
-              <span class="ym-group-tip">倒计时结束前可在 STRM 维护页随时撤销</span>
+          <VSelect
+            v-model="targetDownloader"
+            :items="downloaderOptions"
+            item-title="title"
+            item-value="value"
+            label="目标下载器"
+            density="compact"
+            variant="outlined"
+            hide-details
+          />
+
+          <div v-if="inputMode === 'single'" class="ym-field-grid ym-field-grid--2">
+            <VTextField v-model="trackerOrig" label="原 Tracker 域名或关键词" placeholder="例如 old-tracker.example.test" density="compact" variant="outlined" hide-details />
+            <VTextField v-model="trackerNew" label="目标 Tracker 域名或关键词" placeholder="例如 new-tracker.example.test" density="compact" variant="outlined" hide-details />
+          </div>
+          <VTextarea
+            v-else
+            v-model="rulesText"
+            label="批量替换规则（一行一条，格式：原片段|新片段）"
+            placeholder="old-a.example.test|new-a.example.test&#10;old-b.example.test|new-b.example.test"
+            rows="4"
+            density="compact"
+            variant="outlined"
+            hide-details
+          />
+        </section>
+
+        <section v-if="report" class="ym-form-group">
+          <div class="ym-group-head">
+            <span class="ym-group-title">{{ report.dry_run ? '模拟预览结果（未修改任何种子）' : '执行结果摘要' }}</span>
+            <span class="ym-group-tip tabular-nums">
+              扫描 {{ report.scanned }} · 命中 {{ report.matched }} · 已更新 {{ report.updated }} · 失败 {{ report.failed }}
+            </span>
+          </div>
+
+          <div v-if="report.errors && report.errors.length > 0" class="ym-err-list">
+            <div v-for="(err, i) in report.errors" :key="i" class="ym-err-line">{{ err }}</div>
+          </div>
+
+          <div v-if="report.items.length === 0" class="ym-empty-hint">
+            未在已选下载器中找到匹配的 Tracker。
+          </div>
+          <div v-else class="ym-item-list">
+            <div v-for="(it, idx) in report.items" :key="`${it.hash}-${idx}`" class="ym-item-row">
+              <div class="ym-item-main">
+                <div class="ym-item-name">
+                  <VChip size="x-small" :color="it.downloader_type === 'transmission' ? 'success' : 'primary'" variant="tonal" class="mr-1">
+                    {{ it.downloader }}
+                  </VChip>
+                  {{ it.name }}
+                </div>
+                <div class="ym-item-url">{{ it.orig_url }} → {{ it.new_url }}</div>
+                <div v-if="it.error" class="ym-err-line">{{ it.error }}</div>
+              </div>
+              <VChip
+                size="x-small"
+                :color="it.status === 'updated' ? 'success' : it.status === 'failed' ? 'error' : 'info'"
+                variant="tonal"
+              >
+                {{ it.status === 'updated' ? '已更新' : it.status === 'failed' ? '失败' : '待替换' }}
+              </VChip>
             </div>
-            <div class="ym-field-grid ym-field-grid--2">
-              <VTextField v-model.number="linkedForm.delay_seconds" label="延迟回收站等待时长（秒）" type="number" min="0" density="compact" variant="outlined" hide-details />
-              <VTextField
-                v-model="linkedForm.webhook_secret"
-                :label="linkedForm.secret_configured ? '更新独立密钥（留空保留）' : '独立 Webhook 密钥（可选）'"
-                type="password"
-                density="compact"
-                variant="outlined"
-                hide-details
-              />
-            </div>
-          </section>
-        </template>
+          </div>
+        </section>
       </div>
 
       <div class="ym-tool-modal-foot">
+        <span class="ym-foot-tip">预览中自动对 passkey/token 脱敏显示</span>
         <VSpacer />
-        <VBtn size="small" color="default" variant="text" :disabled="busy" @click="emit('close')">取消</VBtn>
+        <VBtn size="small" color="default" variant="text" :disabled="busy" @click="emit('close')">关闭</VBtn>
         <VBtn
-          v-if="activeDialog === 'tracker_replace'"
           size="small"
           color="primary"
-          variant="flat"
-          :loading="busy"
-          :disabled="!trackerOrig.trim() || !trackerNew.trim()"
-          @click="emit('run-tracker-replace', trackerOrig.trim(), trackerNew.trim())"
+          variant="outlined"
+          :loading="busyAction === 'tracker_dry'"
+          :disabled="busy || !canSubmit"
+          @click="trigger(true)"
         >
-          执行批量替换
+          模拟预览
         </VBtn>
         <VBtn
-          v-else-if="activeDialog === 'linked_delete'"
           size="small"
           color="primary"
           variant="flat"
-          :loading="busy"
-          @click="emit('save-linked-delete', { ...linkedForm })"
+          :loading="busyAction === 'tracker_run'"
+          :disabled="busy || !canSubmit"
+          @click="trigger(false)"
         >
-          保存配置
+          执行批量替换
         </VBtn>
       </div>
     </VCard>
@@ -148,29 +193,69 @@ const dialogMeta = computed(() => {
 <style scoped lang="scss">
 @use './toolbox-modal';
 
-.ym-webhook-row {
+.ym-mode-pills {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  gap: 4px;
 }
 
-.ym-webhook-url {
-  flex: 1;
-  min-inline-size: 0;
-  padding: 8px 11px;
+.ym-item-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-block-size: 260px;
+  overflow-y: auto;
+}
+
+.ym-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
   border: 1px solid var(--ym-border);
-  border-radius: 9px;
-  background: var(--ym-bg);
-  color: var(--ym-primary);
-  font-size: 0.75rem;
+  border-radius: 10px;
+  background: var(--ym-surface);
+}
+
+.ym-item-main {
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ym-item-name {
+  color: var(--ym-ink);
+  font-size: 0.8rem;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.ym-webhook-hint {
+.ym-item-url {
+  color: var(--ym-ink-muted);
+  font-family: var(--ym-font-mono, ui-monospace, monospace);
+  font-size: 0.7rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ym-err-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ym-err-line {
+  color: var(--ym-danger);
+  font-size: 0.74rem;
+}
+
+.ym-empty-hint,
+.ym-foot-tip {
   color: var(--ym-ink-muted);
   font-size: 0.75rem;
-  line-height: 1.45;
 }
 </style>

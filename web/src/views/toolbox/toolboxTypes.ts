@@ -1,10 +1,13 @@
 export * from './guardTypes'
+export * from './toolboxUpgradeTypes'
 
 export type ToolboxDialogKind =
   | null
   | 'qb_clean'
   | 'tracker_replace'
   | 'linked_delete'
+  | 'site_signin'
+  | 'remote_identifiers'
 
 export type ToolboxPresetId = 'full' | 'local' | 'lite'
 
@@ -43,11 +46,19 @@ export interface ToolboxRegistryItem {
   description: string
   icon: string
   tone: string
+  version?: string
+  author?: string
+  category?: string
+  homepage?: string
+  update_url?: string
+  min_yomuse_version?: string
   job_id?: string
   schedule_cron?: string
   schedule_text: string
   has_schedule: boolean
   has_run?: boolean
+  has_view?: boolean
+  has_action?: boolean
   events?: string[]
   webhook?: boolean
   permissions?: string[]
@@ -78,6 +89,9 @@ export interface ScriptTemplateItem {
   category: string
   description: string
   code: string
+  builtin?: boolean
+  trigger?: string
+  high_risk?: boolean
 }
 
 export interface ScriptDetailResponse {
@@ -122,8 +136,8 @@ export const DEFAULT_TOOLBOX_REGISTRY: ToolboxRegistryItem[] = [
     id: 'tracker_replace',
     origin: 'builtin',
     name: '批量替换 Tracker',
-    meta: '种子维护 · 替代 TrackerEditor',
-    description: '一键批量查找并替换 qBittorrent 队列中匹配种子的 Tracker 域名或 Passkey，站点换域名免逐条手改。',
+    meta: 'QB + TR 种子维护 · 替代 TrackerEditor',
+    description: '支持 qBittorrent 与 Transmission 双下载器全量 Tracker 扫描（含暂停/离线/多 Tracker 种子），支持多行规则与模拟预览。',
     icon: 'mdi-swap-horizontal-circle-outline',
     tone: 'amber',
     schedule_text: '按需执行',
@@ -136,8 +150,8 @@ export const DEFAULT_TOOLBOX_REGISTRY: ToolboxRegistryItem[] = [
     id: 'linked_delete',
     origin: 'builtin',
     name: 'Emby 联动删除',
-    meta: '延迟回收站 · 替代 LinkedMediaDel',
-    description: '接收 Emby 删片 Webhook，同步清理本地整理文件或延迟移入云端回收站，倒计时结束前支持一键撤销。',
+    meta: '本地 + 网盘双轨 · 对齐 LinkedMediaDel',
+    description: '共用 Emby Webhook 自动分流：本地轨支持路径映射、删源文件与 QB/TR 局部停种/全删（避让 H&R）；网盘轨支持延迟回收站与一键撤销。',
     icon: 'mdi-delete-restore',
     tone: 'rose',
     job_id: 'linked_delete_queue',
@@ -166,14 +180,14 @@ export const DEFAULT_TOOLBOX_REGISTRY: ToolboxRegistryItem[] = [
     id: 'site_signin',
     origin: 'builtin',
     name: '站点自动签到',
-    meta: 'NexusPHP · 替代 AutoSignIn',
-    description: '纯轻量 HTTP 自动为已启用的标准 NexusPHP 站点执行每日签到，自动识别无签到页站点并支持一键忽略。',
+    meta: '签到 + 模拟登录保号 · 对齐 AutoSignIn',
+    description: '纯轻量 HTTP 多协议签到与模拟登录保号，支持站点分选、Cookie 失效精判、随机/Cron/时段调度、当日缓存与 14 天历史明细。',
     icon: 'mdi-calendar-check-outline',
     tone: 'sky',
     job_id: 'site_signin',
-    schedule_text: '每 12 小时',
+    schedule_text: '随机 / Cron',
     has_schedule: true,
-    config_mode: 'none',
+    config_mode: 'custom',
     enabled: true,
     visible: true,
   },
@@ -181,14 +195,14 @@ export const DEFAULT_TOOLBOX_REGISTRY: ToolboxRegistryItem[] = [
     id: 'remote_identifiers',
     origin: 'builtin',
     name: '远程识别词同步',
-    meta: 'WASM 识别核 · 替代 RemoteIdentifiers',
-    description: '定时同步远端共享自定义识别词并实时热加载到内置 Rust WASM 识别引擎，提升冷门番剧命中率。',
+    meta: '分区覆盖 + WASM 热加载 · 对齐 RemoteIdentifiers',
+    description: '支持 TXT、JSON 索引与 Etherpad 远端词表，按分隔线保留本地手写词并整段刷新远端词，同步后秒级热加载到 Rust WASM 识别核。',
     icon: 'mdi-cloud-sync-outline',
     tone: 'slate',
     job_id: 'remote_identifiers',
-    schedule_text: '每 24 小时',
+    schedule_text: '按 Cron 同步',
     has_schedule: true,
-    config_mode: 'none',
+    config_mode: 'custom',
     enabled: true,
     visible: true,
   },

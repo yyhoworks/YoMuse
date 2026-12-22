@@ -52,9 +52,12 @@ export function useToolboxScripts(deps: {
   const toast = useToast()
 
   const templates = ref<ScriptTemplateItem[]>([])
+  const hiddenBuiltinTemplateCount = ref(0)
+  const templateBusy = ref(false)
+  const templateSaveSeq = ref(0)
   const scriptEditorOpen = ref(false)
   const scriptEditorMode = ref<'create' | 'edit'>('create')
-  const scriptEditorInitialTab = ref<'code' | 'triggers' | 'sim'>('code')
+  const scriptEditorInitialTab = ref<'templates' | 'code' | 'triggers' | 'sim'>('templates')
   const scriptEditorId = ref('')
   const scriptEditorCode = ref('')
   const scriptEditorLoadError = ref('')
@@ -73,23 +76,119 @@ export function useToolboxScripts(deps: {
   const schemaSecretKeys = ref<string[]>([])
   const schemaSaving = ref(false)
 
-  async function ensureTemplatesLoaded() {
-    if (templates.value.length > 0) return
+  async function ensureTemplatesLoaded(force = false) {
+    if (!force && templates.value.length > 0) return
     try {
-      const res = await api.get<{ templates?: ScriptTemplateItem[] }>('toolbox/templates', { feedback: 'silent' })
-      const data = unwrapData<{ templates?: ScriptTemplateItem[] }>(res)
+      const res = await api.get<{ templates?: ScriptTemplateItem[]; hidden_builtin_count?: number }>('toolbox/templates', { feedback: 'silent' })
+      const data = unwrapData<{ templates?: ScriptTemplateItem[]; hidden_builtin_count?: number }>(res)
       if (Array.isArray(data?.templates)) {
         templates.value = data.templates
+      }
+      if (typeof data?.hidden_builtin_count === 'number') {
+        hiddenBuiltinTemplateCount.value = data.hidden_builtin_count
       }
     } catch {
       // Non-fatal: users can still author or upload custom scripts.
     }
   }
 
+  async function handleSaveCustomTemplate(payload: {
+    id?: string
+    name: string
+    category: string
+    description: string
+    code: string
+  }) {
+    templateBusy.value = true
+    try {
+      const res = await api.post<{ templates?: ScriptTemplateItem[]; hidden_builtin_count?: number }>(
+        'toolbox/templates',
+        payload,
+        { feedback: 'silent' },
+      )
+      const data = unwrapData<{ templates?: ScriptTemplateItem[]; hidden_builtin_count?: number }>(res)
+      if (Array.isArray(data?.templates)) templates.value = data.templates
+      if (typeof data?.hidden_builtin_count === 'number') hiddenBuiltinTemplateCount.value = data.hidden_builtin_count
+      templateSaveSeq.value++
+      toast.success(`模板「${payload.name}」已保存到模板库`)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '保存模板失败')
+    } finally {
+      templateBusy.value = false
+    }
+  }
+
+  async function handleDeleteTemplate(id: string) {
+    templateBusy.value = true
+    try {
+      const res = await api.delete<{ templates?: ScriptTemplateItem[]; hidden_builtin_count?: number }>(
+        `toolbox/templates/${encodeURIComponent(id)}`,
+        { feedback: 'silent' },
+      )
+      const data = unwrapData<{ templates?: ScriptTemplateItem[]; hidden_builtin_count?: number }>(res)
+      if (Array.isArray(data?.templates)) templates.value = data.templates
+      if (typeof data?.hidden_builtin_count === 'number') hiddenBuiltinTemplateCount.value = data.hidden_builtin_count
+      toast.success('模板已移除')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '删除模板失败')
+    } finally {
+      templateBusy.value = false
+    }
+  }
+
+  async function handleRestoreBuiltinTemplates() {
+    templateBusy.value = true
+    try {
+      const res = await api.post<{ templates?: ScriptTemplateItem[]; hidden_builtin_count?: number }>(
+        'toolbox/templates/restore',
+        {},
+        { feedback: 'silent' },
+      )
+      const data = unwrapData<{ templates?: ScriptTemplateItem[]; hidden_builtin_count?: number }>(res)
+      if (Array.isArray(data?.templates)) templates.value = data.templates
+      if (typeof data?.hidden_builtin_count === 'number') hiddenBuiltinTemplateCount.value = data.hidden_builtin_count
+      toast.success('已恢复全部内置模板')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '恢复内置模板失败')
+    } finally {
+      templateBusy.value = false
+    }
+  }
+
+  async function copyAIPromptGuide() {
+    const prompt = [
+      '请帮我写一个可直接放进 YOMUSE 工具箱运行的单文件 .js 脚本（严禁使用 Node.js require 或浏览器 DOM API）。',
+      '',
+      '【我的需求】',
+      '（请在这里描述你的自动化需求，例如：每晚 2 点把分享率 > 3 的种子打标签并通知）',
+      '',
+      '【YOMUSE 单文件脚本规范】',
+      '1. 导出 exports.meta = { id, name, meta, description, icon, tone, version: "1.0.0", schedule: "", events: [], webhook: false, permissions: [], timeout_sec: 30 }',
+      '2. 导出 exports.schema = [{ key, label, type, default }]（type: text/password/number/switch/select/textarea）。',
+      '3. 入口函数（至少导出其一）：exports.run(ctx) / exports.onEvent(ev, ctx) / exports.onWebhook(req, ctx) / exports.view(ctx) + exports.onAction(actionId, payload, ctx)。',
+      '4. 三档权限：',
+      '   - 常规：qb.write / tr.write / subscribes.write / sites.write / emby.write / fs.read / http.extended',
+      '   - 扩展写：downloader.add / fs.write',
+      '   - 高危：downloader.delete / fs.delete',
+      '5. 可用同步接口（无需 async/await）：',
+      '   - ctx.config / ctx.kv.get/set/del / ctx.notify.send / ctx.http.get/post/request / ctx.log/warn/error',
+      '   - ctx.download.listClients() / ctx.qb.listTorrents / setCategory / addTags / removeTags / pause / resume / setLimit / addTorrent / remove(hashes, { deleteFiles, respectHR }) / isHRProtected(hash)',
+      '   - ctx.tr.listTorrents / setLabels / pause / resume / setLimit / addTorrent / remove / isHRProtected',
+      '   - ctx.fs.list / stat / readText / writeText / mkdir / rename / link / copy / remove(path, { recursive })',
+      '   - ctx.emby.stats / get / post / refresh / ctx.subscribes.list / create / update / updateState / delete / ctx.sites.list / getTraffic / setEnabled / ctx.tmdb.search / get / ctx.text.pinyin / t2s / s2t',
+    ].join('\n')
+    try {
+      await navigator.clipboard.writeText(prompt)
+      toast.success('已复制 YOMUSE 标准 AI 写脚本提示词，直接发给任意 AI 即可')
+    } catch {
+      toast.error('剪贴板写入失败，请检查浏览器权限')
+    }
+  }
+
   async function openCreateScriptDialog() {
-    await ensureTemplatesLoaded()
+    await ensureTemplatesLoaded(true)
     scriptEditorMode.value = 'create'
-    scriptEditorInitialTab.value = 'code'
+    scriptEditorInitialTab.value = 'templates'
     scriptEditorId.value = ''
     scriptEditorCode.value = ''
     scriptEditorLoadError.value = ''
@@ -99,8 +198,9 @@ export function useToolboxScripts(deps: {
     scriptEditorOpen.value = true
   }
 
-  async function openEditScriptDialog(id: string, tab: 'code' | 'triggers' | 'sim' = 'code') {
+  async function openEditScriptDialog(id: string, tab: 'templates' | 'code' | 'triggers' | 'sim' = 'code') {
     try {
+      void ensureTemplatesLoaded()
       const res = await api.get<ScriptDetailResponse>(`toolbox/scripts/${encodeURIComponent(id)}`, { feedback: 'silent' })
       const detail = unwrapData<ScriptDetailResponse>(res)
       if (!detail) {
@@ -314,6 +414,9 @@ export function useToolboxScripts(deps: {
 
   return {
     templates,
+    hiddenBuiltinTemplateCount,
+    templateBusy,
+    templateSaveSeq,
     scriptEditorOpen,
     scriptEditorMode,
     scriptEditorInitialTab,
@@ -344,5 +447,9 @@ export function useToolboxScripts(deps: {
     copyScriptWebhookUrl,
     handleSaveScriptConfig,
     handleRunScript,
+    handleSaveCustomTemplate,
+    handleDeleteTemplate,
+    handleRestoreBuiltinTemplates,
+    copyAIPromptGuide,
   }
 }

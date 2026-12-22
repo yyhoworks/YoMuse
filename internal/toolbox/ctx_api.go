@@ -110,11 +110,86 @@ type CreateSubscribeInput struct {
 	SavePath    string `json:"save_path"`
 }
 
+// TRTorrentBrief is the sanitized Transmission task view exposed to sandboxed JS tools.
+type TRTorrentBrief struct {
+	Hash          string   `json:"hash"`
+	Name          string   `json:"name"`
+	Status        int      `json:"status"`
+	Labels        []string `json:"labels"`
+	DownloadDir   string   `json:"download_dir"`
+	Ratio         float64  `json:"ratio"`
+	Size          int64    `json:"size"`
+	Progress      float64  `json:"progress"`
+	DownloadSpeed int64    `json:"dl_speed"`
+	UploadSpeed   int64    `json:"up_speed"`
+	Tracker       string   `json:"tracker"`
+}
+
+// AddTorrentInput describes a controlled torrent push request from a sandboxed JS tool.
+type AddTorrentInput struct {
+	Downloader string   `json:"downloader"`
+	URL        string   `json:"url"`
+	SavePath   string   `json:"save_path"`
+	Category   string   `json:"category"`
+	Tags       []string `json:"tags"`
+	Paused     bool     `json:"paused"`
+}
+
+// UpdateSubscribeInput holds the whitelisted mutable fields for ctx.subscribes.update().
+type UpdateSubscribeInput struct {
+	FilterRule   *string `json:"filter_rule,omitempty"`
+	SavePath     *string `json:"save_path,omitempty"`
+	BestVersion  *bool   `json:"best_version,omitempty"`
+	TotalEpisode *int    `json:"total_episode,omitempty"`
+}
+
+// SiteBrief is the non-secret site view exposed to sandboxed JS tools (never includes cookies/tokens).
+type SiteBrief struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Domain   string `json:"domain"`
+	Kind     string `json:"kind"`
+	Pri      int    `json:"pri"`
+	IsActive bool   `json:"is_active"`
+}
+
+// DownloaderClientBrief is the non-secret downloader summary exposed to sandboxed JS tools.
+type DownloaderClientBrief struct {
+	Name    string `json:"name"`
+	Type    string `json:"type"`
+	Enabled bool   `json:"enabled"`
+	Default bool   `json:"default"`
+}
+
+// RemoveTorrentOptions configures optional flags for ctx.qb.remove / ctx.tr.remove.
+type RemoveTorrentOptions struct {
+	DeleteFiles bool `json:"delete_files"`
+	RespectHR   bool `json:"respect_hr"`
+}
+
+// RemoveTorrentResult summarizes one sandbox removal call.
+type RemoveTorrentResult struct {
+	Deleted       []string `json:"deleted"`
+	SkippedHR     []string `json:"skipped_hr"`
+	SkippedExempt []string `json:"skipped_exempt"`
+	NotFound      []string `json:"not_found"`
+	DeleteFiles   bool     `json:"delete_files"`
+	RespectHR     bool     `json:"respect_hr"`
+	DryRun        bool     `json:"dry_run"`
+}
+
+// HRCheckResult is returned by ctx.qb.isHRProtected / ctx.tr.isHRProtected.
+type HRCheckResult struct {
+	Protected bool   `json:"protected"`
+	Reason    string `json:"reason"`
+}
+
 // ScriptDeps defines the whitelisted internal capabilities exposed to sandboxed scripts.
 type ScriptDeps struct {
 	Version              func() string
 	StrmEnabled          func(ctx context.Context) bool
 	SendNotify           func(ctx context.Context, title, text string) error
+	ListDownloadClients  func(ctx context.Context) []DownloaderClientBrief
 	ListTorrents         func(ctx context.Context) ([]TorrentBrief, error)
 	QBSetCategory        func(ctx context.Context, hashes []string, category string) error
 	QBAddTags            func(ctx context.Context, hashes, tags []string) error
@@ -122,15 +197,28 @@ type ScriptDeps struct {
 	QBPause              func(ctx context.Context, hashes []string) error
 	QBResume             func(ctx context.Context, hashes []string) error
 	QBSetLimit           func(ctx context.Context, hashes []string, dlLimit, upLimit int64) error
+	TRListTorrents       func(ctx context.Context) ([]TRTorrentBrief, error)
+	TRSetLabels          func(ctx context.Context, hashes, labels []string) error
+	TRPause              func(ctx context.Context, hashes []string) error
+	TRResume             func(ctx context.Context, hashes []string) error
+	TRSetLimit           func(ctx context.Context, hashes []string, dlLimit, upLimit int64) error
+	AddTorrent           func(ctx context.Context, in AddTorrentInput) error
+	RemoveTorrents       func(ctx context.Context, downloaderTarget string, hashes []string, opts RemoveTorrentOptions, scriptID string) (RemoveTorrentResult, error)
+	CheckHRProtected     func(ctx context.Context, downloaderTarget, hash string) (HRCheckResult, error)
 	ListSubscribes       func(ctx context.Context) ([]SubscribeBrief, error)
 	CreateSubscribe      func(ctx context.Context, in CreateSubscribeInput) (SubscribeBrief, error)
 	UpdateSubscribeState func(ctx context.Context, id, state string) error
+	UpdateSubscribe      func(ctx context.Context, id string, patch UpdateSubscribeInput) error
+	DeleteSubscribe      func(ctx context.Context, id string) error
+	ListSites            func(ctx context.Context) ([]SiteBrief, error)
+	SetSiteEnabled       func(ctx context.Context, id string, enabled bool) error
 	ListSiteTraffic      func(ctx context.Context) ([]SiteTrafficBrief, error)
 	ListTransferHistory  func(ctx context.Context, limit int) ([]TransferBrief, error)
 	TMDBSearch           func(ctx context.Context, query, mediaType string) ([]TMDBSearchItem, error)
 	TMDBGet              func(ctx context.Context, path string, query map[string]string) (map[string]any, error)
 	EmbyStats            func(ctx context.Context) MediaStatsBrief
 	EmbyGet              func(ctx context.Context, endpoint string) (any, error)
+	EmbyPost             func(ctx context.Context, endpoint string, body any) (any, error)
 	EmbyRefresh          func(ctx context.Context, path string) error
 	HTTPClient           *http.Client // optional override for unit tests
 }

@@ -11,18 +11,52 @@ import (
 	"github.com/yyhoworks/YoMuse/internal/httpx"
 )
 
+func computeJobNextRun(ctx context.Context, spec JobSpec, now time.Time) time.Time {
+	if spec.NextRun != nil {
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		return spec.NextRun(ctx, now)
+	}
+	if spec.Interval > 0 {
+		return now.Add(spec.Interval)
+	}
+	return time.Time{}
+}
+
 // RegisterJob adds a scheduled background job to the registry.
 func (s *Service) RegisterJob(spec JobSpec) {
+	s.mu.Lock()
+	baseCtx := s.svcCtx
+	s.mu.Unlock()
+	next := computeJobNextRun(baseCtx, spec, time.Now())
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, exists := s.jobs[spec.ID]; !exists {
 		s.jobOrder = append(s.jobOrder, spec.ID)
 	}
-	next := time.Now().Add(spec.Interval)
-	if spec.Interval <= 0 {
-		next = time.Time{}
-	}
 	s.jobs[spec.ID] = &jobState{spec: spec, nextRun: next}
+}
+
+// RescheduleJob recomputes nextRun for a dynamic-schedule job after its configuration changes.
+func (s *Service) RescheduleJob(id string) {
+	s.mu.Lock()
+	st, ok := s.jobs[id]
+	if !ok {
+		s.mu.Unlock()
+		return
+	}
+	spec := st.spec
+	baseCtx := s.svcCtx
+	s.mu.Unlock()
+
+	next := computeJobNextRun(baseCtx, spec, time.Now())
+	s.mu.Lock()
+	if cur, exists := s.jobs[id]; exists && !cur.running {
+		cur.nextRun = next
+	}
+	s.mu.Unlock()
 }
 
 // StartScheduler runs registered interval jobs until ctx is cancelled.
@@ -63,7 +97,8 @@ func (s *Service) runDueJobs(now time.Time) {
 	var candidates []string
 	for _, id := range s.jobOrder {
 		st := s.jobs[id]
-		if st.spec.Interval > 0 && !st.running && !st.nextRun.IsZero() && !now.Before(st.nextRun) {
+		schedulable := st.spec.Interval > 0 || st.spec.NextRun != nil
+		if schedulable && !st.running && !st.nextRun.IsZero() && !now.Before(st.nextRun) {
 			candidates = append(candidates, id)
 		}
 	}
@@ -71,10 +106,20 @@ func (s *Service) runDueJobs(now time.Time) {
 	for _, id := range candidates {
 		if !s.isJobEnabled(baseCtx, id) {
 			s.mu.Lock()
-			if st, ok := s.jobs[id]; ok && st.spec.Interval > 0 {
-				st.nextRun = now.Add(st.spec.Interval)
+			st, ok := s.jobs[id]
+			var spec JobSpec
+			if ok {
+				spec = st.spec
 			}
 			s.mu.Unlock()
+			if ok {
+				next := computeJobNextRun(baseCtx, spec, now)
+				s.mu.Lock()
+				if cur, exists := s.jobs[id]; exists {
+					cur.nextRun = next
+				}
+				s.mu.Unlock()
+			}
 			continue
 		}
 		_, _ = s.TriggerJob(id)
@@ -119,13 +164,13 @@ func (s *Service) TriggerJob(id string) (bool, error) {
 		defer cancel()
 		s.logs.Add("INFO", "scheduler", fmt.Sprintf("开始执行 %s", spec.Name))
 		err := spec.Run(runCtx)
+		finishedAt := time.Now()
+		next := computeJobNextRun(baseCtx, spec, finishedAt)
 		s.mu.Lock()
 		st.running = false
 		st.cancel = nil
-		st.lastRun = time.Now()
-		if spec.Interval > 0 {
-			st.nextRun = st.lastRun.Add(spec.Interval)
-		}
+		st.lastRun = finishedAt
+		st.nextRun = next
 		if err != nil {
 			st.lastErr = err.Error()
 			s.logs.Add("ERROR", "scheduler", fmt.Sprintf("%s 执行失败: %v", spec.Name, err))
@@ -165,13 +210,13 @@ func (s *Service) RunJobSync(ctx context.Context, id string) (time.Duration, err
 	err := spec.Run(runCtx)
 	elapsed := time.Since(start)
 
+	finishedAt := time.Now()
+	next := computeJobNextRun(ctx, spec, finishedAt)
 	s.mu.Lock()
 	st.running = false
 	st.cancel = nil
-	st.lastRun = time.Now()
-	if spec.Interval > 0 {
-		st.nextRun = st.lastRun.Add(spec.Interval)
-	}
+	st.lastRun = finishedAt
+	st.nextRun = next
 	if err != nil {
 		st.lastErr = err.Error()
 		s.logs.Add("ERROR", "scheduler", fmt.Sprintf("%s 执行失败 (%s): %v", spec.Name, elapsed.Round(time.Millisecond), err))

@@ -32,6 +32,19 @@ func buildToolboxScriptDeps(
 		SendNotify: func(c context.Context, title, text string) error {
 			return notifySvc.Send(c, notify.Event{Type: "Manual", Title: title, Text: text})
 		},
+		ListDownloadClients: func(c context.Context) []toolbox.DownloaderClientBrief {
+			eps := dlSvc.ListDownloaderClientSummaries(c)
+			out := make([]toolbox.DownloaderClientBrief, 0, len(eps))
+			for _, ep := range eps {
+				out = append(out, toolbox.DownloaderClientBrief{
+					Name:    ep.Name,
+					Type:    ep.Type,
+					Enabled: ep.Enabled,
+					Default: ep.Default,
+				})
+			}
+			return out
+		},
 		ListTorrents: func(c context.Context) ([]toolbox.TorrentBrief, error) {
 			list, err := dlSvc.ListTorrents(c)
 			if err != nil {
@@ -62,6 +75,62 @@ func buildToolboxScriptDeps(
 		QBPause:       dlSvc.PauseTorrents,
 		QBResume:      dlSvc.ResumeTorrents,
 		QBSetLimit:    dlSvc.SetTorrentLimits,
+		TRListTorrents: func(c context.Context) ([]toolbox.TRTorrentBrief, error) {
+			list, err := dlSvc.TRListTorrents(c)
+			if err != nil {
+				return nil, err
+			}
+			out := make([]toolbox.TRTorrentBrief, 0, len(list))
+			for _, t := range list {
+				out = append(out, toolbox.TRTorrentBrief{
+					Hash:          t.Hash,
+					Name:          t.Name,
+					Status:        t.Status,
+					Labels:        t.Labels,
+					DownloadDir:   t.DownloadDir,
+					Ratio:         t.Ratio,
+					Size:          t.Size,
+					Progress:      t.Progress,
+					DownloadSpeed: t.DownloadSpeed,
+					UploadSpeed:   t.UploadSpeed,
+					Tracker:       t.Tracker,
+				})
+			}
+			return out, nil
+		},
+		TRSetLabels: dlSvc.TRSetLabels,
+		TRPause:     dlSvc.TRPauseTorrents,
+		TRResume:    dlSvc.TRResumeTorrents,
+		TRSetLimit:  dlSvc.TRSetLimits,
+		AddTorrent: func(c context.Context, in toolbox.AddTorrentInput) error {
+			return dlSvc.AddTorrentSandbox(c, downloader.SandboxAddTorrentInput{
+				Downloader: in.Downloader,
+				URL:        in.URL,
+				SavePath:   in.SavePath,
+				Category:   in.Category,
+				Tags:       in.Tags,
+				Paused:     in.Paused,
+			})
+		},
+		RemoveTorrents: func(c context.Context, target string, hashes []string, opts toolbox.RemoveTorrentOptions, scriptID string) (toolbox.RemoveTorrentResult, error) {
+			res, err := dlSvc.SandboxRemoveTorrents(c, target, hashes, downloader.SandboxRemoveOptions{
+				DeleteFiles: opts.DeleteFiles,
+				RespectHR:   opts.RespectHR,
+			}, scriptID)
+			return toolbox.RemoveTorrentResult{
+				Deleted:       res.Deleted,
+				SkippedHR:     res.SkippedHR,
+				SkippedExempt: res.SkippedExempt,
+				NotFound:      res.NotFound,
+				DeleteFiles:   res.DeleteFiles,
+				RespectHR:     res.RespectHR,
+				DryRun:        res.DryRun,
+			}, err
+		},
+		CheckHRProtected: func(c context.Context, target, hash string) (toolbox.HRCheckResult, error) {
+			prot, reason, err := dlSvc.SandboxCheckHRProtected(c, target, hash)
+			return toolbox.HRCheckResult{Protected: prot, Reason: reason}, err
+		},
 		ListSubscribes: func(c context.Context) ([]toolbox.SubscribeBrief, error) {
 			list, err := subSvc.List(c)
 			if err != nil {
@@ -125,6 +194,70 @@ func buildToolboxScriptDeps(
 		},
 		UpdateSubscribeState: func(c context.Context, id, state string) error {
 			_, err := st.DB().ExecContext(c, `UPDATE subscriptions SET state = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, state, id)
+			return err
+		},
+		UpdateSubscribe: func(c context.Context, id string, patch toolbox.UpdateSubscribeInput) error {
+			var sets []string
+			var args []any
+			if patch.FilterRule != nil {
+				sets = append(sets, "filter_rule = ?")
+				args = append(args, *patch.FilterRule)
+			}
+			if patch.SavePath != nil {
+				sets = append(sets, "save_path = ?")
+				args = append(args, *patch.SavePath)
+			}
+			if patch.BestVersion != nil {
+				bv := 0
+				if *patch.BestVersion {
+					bv = 1
+				}
+				sets = append(sets, "best_version = ?")
+				args = append(args, bv)
+			}
+			if patch.TotalEpisode != nil && *patch.TotalEpisode >= 0 {
+				sets = append(sets, "total_episode = ?")
+				args = append(args, *patch.TotalEpisode)
+			}
+			if len(sets) == 0 {
+				return nil
+			}
+			sets = append(sets, "updated_at = CURRENT_TIMESTAMP")
+			args = append(args, id)
+			_, err := st.DB().ExecContext(c, `UPDATE subscriptions SET `+strings.Join(sets, ", ")+` WHERE id = ?`, args...)
+			return err
+		},
+		DeleteSubscribe: func(c context.Context, id string) error {
+			if _, err := st.DB().ExecContext(c, `DELETE FROM subscriptions WHERE id = ?`, id); err != nil {
+				return err
+			}
+			_, _ = st.DB().ExecContext(c, `DELETE FROM sub_torrents WHERE sub_id = ?`, id)
+			return nil
+		},
+		ListSites: func(c context.Context) ([]toolbox.SiteBrief, error) {
+			list, err := siteSvc.List(c)
+			if err != nil {
+				return nil, err
+			}
+			out := make([]toolbox.SiteBrief, 0, len(list))
+			for _, s := range list {
+				out = append(out, toolbox.SiteBrief{
+					ID:       string(s.ID),
+					Name:     s.Name,
+					Domain:   s.Domain,
+					Kind:     s.Kind,
+					Pri:      s.Pri,
+					IsActive: s.IsActive,
+				})
+			}
+			return out, nil
+		},
+		SetSiteEnabled: func(c context.Context, id string, enabled bool) error {
+			en := 0
+			if enabled {
+				en = 1
+			}
+			_, err := st.DB().ExecContext(c, `UPDATE sites SET enabled = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, en, id)
 			return err
 		},
 		ListSiteTraffic: func(c context.Context) ([]toolbox.SiteTrafficBrief, error) {
@@ -197,7 +330,8 @@ func buildToolboxScriptDeps(
 				UserCount:    ms.UserCount,
 			}
 		},
-		EmbyGet: sysSvc.QueryMediaServerJSON,
+		EmbyGet:  sysSvc.QueryMediaServerJSON,
+		EmbyPost: sysSvc.PostMediaServerJSON,
 		EmbyRefresh: func(c context.Context, path string) error {
 			if strings.TrimSpace(path) != "" {
 				trSvc.RefreshEmbyPath(c, path)

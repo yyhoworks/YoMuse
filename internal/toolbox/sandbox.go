@@ -29,9 +29,17 @@ const (
 	EventSubscribeCompleted = "subscribe.completed"
 	EventEmbyWebhook        = "emby.webhook"
 
-	PermQBWrite         = "qb.write"
-	PermSubscribesWrite = "subscribes.write"
-	PermHTTPExtended    = "http.extended"
+	PermQBWrite          = "qb.write"
+	PermTRWrite          = "tr.write"
+	PermDownloaderAdd    = "downloader.add"
+	PermDownloaderDelete = "downloader.delete"
+	PermSubscribesWrite  = "subscribes.write"
+	PermSitesWrite       = "sites.write"
+	PermEmbyWrite        = "emby.write"
+	PermFSRead           = "fs.read"
+	PermFSWrite          = "fs.write"
+	PermFSDelete         = "fs.delete"
+	PermHTTPExtended     = "http.extended"
 )
 
 var (
@@ -46,9 +54,17 @@ var (
 		EventEmbyWebhook:        true,
 	}
 	validScriptPermissions = map[string]bool{
-		PermQBWrite:         true,
-		PermSubscribesWrite: true,
-		PermHTTPExtended:    true,
+		PermQBWrite:          true,
+		PermTRWrite:          true,
+		PermDownloaderAdd:    true,
+		PermDownloaderDelete: true,
+		PermSubscribesWrite:  true,
+		PermSitesWrite:       true,
+		PermEmbyWrite:        true,
+		PermFSRead:           true,
+		PermFSWrite:          true,
+		PermFSDelete:         true,
+		PermHTTPExtended:     true,
 	}
 	cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
 )
@@ -172,28 +188,56 @@ func parseScriptMetadata(fallbackID, code string) (parsedScriptMeta, error) {
 		_, hasRun := goja.AssertFunction(exp.Get("run"))
 		_, hasOnEvent := goja.AssertFunction(exp.Get("onEvent"))
 		_, hasOnWebhook := goja.AssertFunction(exp.Get("onWebhook"))
-		if !hasRun && !hasOnEvent && !hasOnWebhook {
-			return parsedScriptMeta{}, fmt.Errorf("脚本必须至少导出 exports.run、exports.onEvent 或 exports.onWebhook 之一")
+		_, hasView := goja.AssertFunction(exp.Get("view"))
+		_, hasAction := goja.AssertFunction(exp.Get("onAction"))
+		if !hasRun && !hasOnEvent && !hasOnWebhook && !hasView {
+			return parsedScriptMeta{}, fmt.Errorf("脚本必须至少导出 exports.run、exports.onEvent、exports.onWebhook 或 exports.view 之一")
 		}
 
 		var meta struct {
-			ID           string   `json:"id"`
-			Name         string   `json:"name"`
-			Meta         string   `json:"meta"`
-			Description  string   `json:"description"`
-			Icon         string   `json:"icon"`
-			Tone         string   `json:"tone"`
-			Schedule     string   `json:"schedule"`
-			ScheduleText string   `json:"schedule_text"`
-			TimeoutSec   int      `json:"timeout_sec"`
-			Events       []string `json:"events"`
-			Webhook      bool     `json:"webhook"`
-			Permissions  []string `json:"permissions"`
+			ID               string   `json:"id"`
+			Name             string   `json:"name"`
+			Meta             string   `json:"meta"`
+			Description      string   `json:"description"`
+			Icon             string   `json:"icon"`
+			Tone             string   `json:"tone"`
+			Version          string   `json:"version"`
+			Author           string   `json:"author"`
+			Category         string   `json:"category"`
+			Homepage         string   `json:"homepage"`
+			UpdateURL        string   `json:"update_url"`
+			MinYomuseVersion string   `json:"min_yomuse_version"`
+			Schedule         string   `json:"schedule"`
+			ScheduleText     string   `json:"schedule_text"`
+			TimeoutSec       int      `json:"timeout_sec"`
+			Events           []string `json:"events"`
+			Webhook          bool     `json:"webhook"`
+			Permissions      []string `json:"permissions"`
 		}
 		if mv := exp.Get("meta"); mv != nil && !goja.IsUndefined(mv) && !goja.IsNull(mv) {
 			if b, err := json.Marshal(mv.Export()); err == nil {
 				_ = json.Unmarshal(b, &meta)
 			}
+		}
+		// Optional Tampermonkey-style // ==YoMuseScript== header fallback for distribution fields.
+		hdr := parseUserScriptHeader(code)
+		if strings.TrimSpace(meta.Version) == "" {
+			meta.Version = hdr["version"]
+		}
+		if strings.TrimSpace(meta.Author) == "" {
+			meta.Author = hdr["author"]
+		}
+		if strings.TrimSpace(meta.Category) == "" {
+			meta.Category = hdr["category"]
+		}
+		if strings.TrimSpace(meta.Homepage) == "" {
+			meta.Homepage = hdr["homepage"]
+		}
+		if strings.TrimSpace(meta.UpdateURL) == "" {
+			meta.UpdateURL = hdr["updateurl"]
+		}
+		if strings.TrimSpace(meta.MinYomuseVersion) == "" {
+			meta.MinYomuseVersion = hdr["minyomuse"]
 		}
 
 		events := make([]string, 0, len(meta.Events))
@@ -224,7 +268,7 @@ func parseScriptMetadata(fallbackID, code string) (parsedScriptMeta, error) {
 				continue
 			}
 			if !validScriptPermissions[p] {
-				return parsedScriptMeta{}, fmt.Errorf("不支持的权限声明 %q（可选：qb.write / subscribes.write / http.extended）", rawPerm)
+				return parsedScriptMeta{}, fmt.Errorf("不支持的权限声明 %q（可选：qb.write / tr.write / downloader.add / downloader.delete / subscribes.write / sites.write / emby.write / fs.read / fs.write / fs.delete / http.extended）", rawPerm)
 			}
 			seenPerm[p] = true
 			perms = append(perms, p)
@@ -320,22 +364,30 @@ func parseScriptMetadata(fallbackID, code string) (parsedScriptMeta, error) {
 
 		return parsedScriptMeta{
 			Descriptor: ToolDescriptor{
-				ID:           id,
-				Origin:       OriginScript,
-				Name:         name,
-				Meta:         subtitle,
-				Description:  desc,
-				Icon:         icon,
-				Tone:         tone,
-				ScheduleCron: cronExpr,
-				ScheduleText: schedText,
-				HasSchedule:  cronExpr != "",
-				HasRun:       hasRun,
-				Events:       events,
-				Webhook:      webhookEnabled,
-				Permissions:  perms,
-				ConfigMode:   cfgMode,
-				Schema:       schema,
+				ID:               id,
+				Origin:           OriginScript,
+				Name:             name,
+				Meta:             subtitle,
+				Description:      desc,
+				Icon:             icon,
+				Tone:             tone,
+				Version:          strings.TrimSpace(meta.Version),
+				Author:           strings.TrimSpace(meta.Author),
+				Category:         strings.TrimSpace(meta.Category),
+				Homepage:         strings.TrimSpace(meta.Homepage),
+				UpdateURL:        strings.TrimSpace(meta.UpdateURL),
+				MinYomuseVersion: strings.TrimSpace(meta.MinYomuseVersion),
+				ScheduleCron:     cronExpr,
+				ScheduleText:     schedText,
+				HasSchedule:      cronExpr != "",
+				HasRun:           hasRun,
+				HasView:          hasView,
+				HasAction:        hasAction,
+				Events:           events,
+				Webhook:          webhookEnabled,
+				Permissions:      perms,
+				ConfigMode:       cfgMode,
+				Schema:           schema,
 			},
 			TimeoutSec: timeoutSec,
 			Schedule:   sched,

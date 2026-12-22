@@ -164,20 +164,17 @@ func (s *Service) handleDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleTrackerReplace(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Orig string `json:"orig_url"`
-		New  string `json:"new_url"`
-	}
+	var body TrackerReplaceRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, "无效请求")
 		return
 	}
-	n, err := s.ReplaceTracker(r.Context(), body.Orig, body.New)
+	rep, err := s.ReplaceTrackersDetailed(r.Context(), body)
 	if err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	httpx.OK(w, map[string]any{"updated": n})
+	httpx.OK(w, rep)
 }
 
 func (s *Service) handleCleanSeeding(w http.ResponseWriter, r *http.Request) {

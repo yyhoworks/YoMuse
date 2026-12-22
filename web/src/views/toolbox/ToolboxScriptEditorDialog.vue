@@ -1,18 +1,22 @@
 <script setup lang="ts">
 import ScriptCodeTab from './ScriptCodeTab.vue'
 import ScriptSimulatorTab from './ScriptSimulatorTab.vue'
+import ScriptTemplatesTab from './ScriptTemplatesTab.vue'
 import ScriptTriggersTab from './ScriptTriggersTab.vue'
 import type { ScriptTemplateItem, SimulateScriptResponse } from './toolboxTypes'
 
 const props = defineProps<{
   modelValue: boolean
   mode: 'create' | 'edit'
-  initialTab?: 'code' | 'triggers' | 'sim'
+  initialTab?: 'templates' | 'code' | 'triggers' | 'sim'
   scriptId: string
   code: string
   loadError?: string
   webhookToken?: string
   templates: ScriptTemplateItem[]
+  hiddenBuiltinCount?: number
+  templateBusy?: boolean
+  templateSaveSeq?: number
   saving: boolean
   testing: boolean
   simulating: boolean
@@ -30,6 +34,10 @@ const emit = defineEmits<{
   'rotate-webhook': [id: string]
   'copy-webhook': [url: string]
   'delete': [id: string]
+  'save-template': [payload: { id?: string; name: string; category: string; description: string; code: string }]
+  'delete-template': [id: string]
+  'restore-templates': []
+  'copy-ai-prompt': []
 }>()
 
 const dialogOpen = computed({
@@ -37,7 +45,7 @@ const dialogOpen = computed({
   set: (v: boolean) => emit('update:modelValue', v),
 })
 
-const activeTab = ref<'code' | 'triggers' | 'sim'>('code')
+const activeTab = ref<'templates' | 'code' | 'triggers' | 'sim'>('templates')
 const draftId = ref('')
 const draftCode = ref('')
 const confirmingDelete = ref(false)
@@ -55,7 +63,7 @@ watch(
     draftCode.value = props.code
     confirmingDelete.value = false
     uploadError.value = ''
-    activeTab.value = props.initialTab || 'code'
+    activeTab.value = props.initialTab || (props.mode === 'create' ? 'templates' : 'code')
   },
   { immediate: true },
 )
@@ -75,11 +83,43 @@ const parsedWebhook = computed(
 const parsedHasRun = computed(() => /\bexports\.run\s*=/.test(draftCode.value))
 
 const triggerBadgeText = computed(() => {
+  if (/\bexports\.view\s*=/.test(draftCode.value)) return '声明式面板'
   if (parsedEvents.value.length > 0) return `事件: ${parsedEvents.value.join(', ')}`
   if (parsedWebhook.value) return 'Webhook 入口'
   if (/\bschedule\s*:\s*['"][^'"]+['"]/.test(draftCode.value)) return 'Cron 定时'
   return '按需执行'
 })
+
+function isHighRiskPerm(perm: string): boolean {
+  return perm === 'downloader.delete' || perm === 'fs.delete'
+}
+
+function handleApplyTemplate(tpl: ScriptTemplateItem) {
+  if (props.mode === 'create') {
+    draftId.value = tpl.id
+  }
+  draftCode.value = tpl.code
+  uploadError.value = ''
+  activeTab.value = 'code'
+}
+
+function handleStartBlank() {
+  if (props.mode === 'create') {
+    draftId.value = ''
+  }
+  if (!draftCode.value.trim()) {
+    draftCode.value = "exports.meta = {\n  id: 'my_script',\n  name: '我的脚本工具',\n  description: '',\n  permissions: [],\n}\n\nexports.schema = []\n\nexports.run = function (ctx) {\n  return { summary: '执行完成' }\n}\n"
+  }
+  activeTab.value = 'code'
+}
+
+function handleImportFromTemplates(payload: { id: string; code: string }) {
+  if (props.mode === 'create' && payload.id) {
+    draftId.value = payload.id
+  }
+  draftCode.value = payload.code
+  activeTab.value = 'code'
+}
 
 function handleDeleteClick() {
   if (!confirmingDelete.value) {
@@ -105,7 +145,7 @@ function onSimulateRun(req: { mode: 'run' | 'event' | 'webhook'; event_name: str
         <div class="ym-tool-modal-heading">
           <div class="ym-ed-title-row">
             <h3 class="ym-tool-modal-title">
-              {{ mode === 'create' ? '新增脚本工具（JS 沙箱 v2）' : `编辑脚本工具 · ${scriptId}` }}
+              {{ mode === 'create' ? '新增脚本工具' : `编辑脚本工具 · ${scriptId}` }}
             </h3>
             <VChip size="x-small" color="success" variant="tonal" class="ym-mono">
               {{ triggerBadgeText }}
@@ -114,15 +154,15 @@ function onSimulateRun(req: { mode: 'run' | 'event' | 'webhook'; event_name: str
               v-for="perm in parsedPermissions"
               :key="perm"
               size="x-small"
-              color="warning"
+              :color="isHighRiskPerm(perm) ? 'error' : 'warning'"
               variant="tonal"
               class="ym-mono"
             >
-              权限: {{ perm }}
+              {{ isHighRiskPerm(perm) ? `高危: ${perm}` : `权限: ${perm}` }}
             </VChip>
           </div>
           <p class="ym-tool-modal-sub">
-            纯 Go 沙箱隔离运行（零 Python/Node 依赖），保存落盘至 <span class="ym-mono">/data/tools/&lt;id&gt;.js</span>，支持事件钩子、Webhook 与显式权限校验。
+            单文件 <span class="ym-mono">.js</span> 热加载运行（零 Python/Node 依赖），保存落盘至 <span class="ym-mono">/data/tools/&lt;id&gt;.js</span>，支持定时、事件、Webhook 与声明式面板。
           </p>
         </div>
         <VBtn icon="mdi-close" size="small" variant="text" aria-label="关闭弹窗" @click="dialogOpen = false" />
@@ -131,6 +171,9 @@ function onSimulateRun(req: { mode: 'run' | 'event' | 'webhook'; event_name: str
       <VCardText class="ym-tool-modal-body">
         <div class="ym-ed-tabs-bar">
           <nav class="ym-segmented" role="tablist" aria-label="脚本编辑器视图">
+            <button type="button" class="ym-seg-btn" :class="{ 'is-active': activeTab === 'templates' }" @click="activeTab = 'templates'">
+              模板库 <span class="ym-seg-count tabular-nums">{{ templates.length }}</span>
+            </button>
             <button type="button" class="ym-seg-btn" :class="{ 'is-active': activeTab === 'code' }" @click="activeTab = 'code'">
               代码与接口
             </button>
@@ -154,15 +197,35 @@ function onSimulateRun(req: { mode: 'run' | 'event' | 'webhook'; event_name: str
           {{ uploadError }}
         </VAlert>
 
+        <ScriptTemplatesTab
+          v-show="activeTab === 'templates'"
+          :templates="templates"
+          :selected-id="draftId"
+          :hidden-builtin-count="hiddenBuiltinCount ?? 0"
+          :busy="Boolean(templateBusy)"
+          :save-seq="templateSaveSeq"
+          @apply="handleApplyTemplate"
+          @blank="handleStartBlank"
+          @import-code="handleImportFromTemplates"
+          @upload-error="uploadError = $event"
+          @copy-ai-prompt="emit('copy-ai-prompt')"
+          @save-template="emit('save-template', $event)"
+          @delete-template="emit('delete-template', $event)"
+          @restore-templates="emit('restore-templates')"
+        />
+
         <ScriptCodeTab
           v-show="activeTab === 'code'"
           :mode="mode"
           :draft-id="draftId"
           :draft-code="draftCode"
-          :templates="templates"
+          :template-busy="Boolean(templateBusy)"
+          :save-seq="templateSaveSeq"
           @update:draft-id="draftId = $event"
           @update:draft-code="draftCode = $event"
           @upload-error="uploadError = $event"
+          @copy-ai-prompt="emit('copy-ai-prompt')"
+          @save-template="emit('save-template', $event)"
         />
 
         <ScriptTriggersTab
@@ -279,6 +342,17 @@ function onSimulateRun(req: { mode: 'run' | 'event' | 'webhook'; event_name: str
     background: var(--ym-surface-2);
     color: var(--ym-ink);
   }
+}
+
+.ym-seg-count {
+  display: inline-block;
+  margin-inline-start: 4px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--ym-primary-soft);
+  color: var(--ym-primary);
+  font-family: var(--ym-mono, ui-monospace, monospace);
+  font-size: 0.7rem;
 }
 
 .ym-quota-pill {

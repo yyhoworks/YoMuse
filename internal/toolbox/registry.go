@@ -38,24 +38,32 @@ type FieldSchema struct {
 
 // ToolDescriptor declares static metadata and extension contract for one registered tool.
 type ToolDescriptor struct {
-	ID           string        `json:"id"`
-	Origin       string        `json:"origin"`
-	Name         string        `json:"name"`
-	Meta         string        `json:"meta"`
-	Description  string        `json:"description"`
-	Icon         string        `json:"icon"`
-	Tone         string        `json:"tone"`
-	JobID        string        `json:"job_id,omitempty"`
-	ScheduleCron string        `json:"schedule_cron,omitempty"`
-	ScheduleText string        `json:"schedule_text"`
-	HasSchedule  bool          `json:"has_schedule"`
-	HasRun       bool          `json:"has_run"`
-	Events       []string      `json:"events,omitempty"`
-	Webhook      bool          `json:"webhook,omitempty"`
-	Permissions  []string      `json:"permissions,omitempty"`
-	ConfigMode   string        `json:"config_mode"`
-	RequiresStrm bool          `json:"requires_strm,omitempty"`
-	Schema       []FieldSchema `json:"schema,omitempty"`
+	ID               string        `json:"id"`
+	Origin           string        `json:"origin"`
+	Name             string        `json:"name"`
+	Meta             string        `json:"meta"`
+	Description      string        `json:"description"`
+	Icon             string        `json:"icon"`
+	Tone             string        `json:"tone"`
+	Version          string        `json:"version,omitempty"`
+	Author           string        `json:"author,omitempty"`
+	Category         string        `json:"category,omitempty"`
+	Homepage         string        `json:"homepage,omitempty"`
+	UpdateURL        string        `json:"update_url,omitempty"`
+	MinYomuseVersion string        `json:"min_yomuse_version,omitempty"`
+	JobID            string        `json:"job_id,omitempty"`
+	ScheduleCron     string        `json:"schedule_cron,omitempty"`
+	ScheduleText     string        `json:"schedule_text"`
+	HasSchedule      bool          `json:"has_schedule"`
+	HasRun           bool          `json:"has_run"`
+	HasView          bool          `json:"has_view,omitempty"`
+	HasAction        bool          `json:"has_action,omitempty"`
+	Events           []string      `json:"events,omitempty"`
+	Webhook          bool          `json:"webhook,omitempty"`
+	Permissions      []string      `json:"permissions,omitempty"`
+	ConfigMode       string        `json:"config_mode"`
+	RequiresStrm     bool          `json:"requires_strm,omitempty"`
+	Schema           []FieldSchema `json:"schema,omitempty"`
 }
 
 // ToolPreference stores per-tool runtime enablement and card visibility.

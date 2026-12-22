@@ -465,31 +465,6 @@ func (s *Service) AddTorrentWithMeta(ctx context.Context, in TorrentAddInput) er
 }
 
 // ReplaceTracker implements built-in TrackerEditor across all matching torrents.
-func (s *Service) ReplaceTracker(ctx context.Context, origSubstring, newSubstring string) (int, error) {
-	if origSubstring == "" || newSubstring == "" {
-		return 0, errors.New("原 Tracker 与目标 Tracker 均不能为空")
-	}
-	torrents, err := s.ListTorrents(ctx)
-	if err != nil {
-		return 0, err
-	}
-	updated := 0
-	for _, tr := range torrents {
-		if !strings.Contains(tr.Tracker, origSubstring) {
-			continue
-		}
-		next := strings.ReplaceAll(tr.Tracker, origSubstring, newSubstring)
-		if _, _, err := s.postForm(ctx, "/api/v2/torrents/editTracker", url.Values{
-			"hash":    {tr.Hash},
-			"origUrl": {tr.Tracker},
-			"newUrl":  {next},
-		}); err == nil {
-			updated++
-		}
-	}
-	return updated, nil
-}
-
 func formatSpeed(bps int64) string {
 	switch {
 	case bps >= 1<<20:

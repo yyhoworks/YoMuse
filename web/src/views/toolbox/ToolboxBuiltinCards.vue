@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { useRouter } from 'vue-router'
 import ToolboxToolCard from './ToolboxToolCard.vue'
 import type {
   AutoCleanPolicy,
   ButlerStatusResponse,
+  DownloaderClientInfo,
   GuardStatusResponse,
-  LinkedDeleteConfig,
+  LinkedDeleteWorkbenchResponse,
+  RemoteIdentifiersResponse,
+  SiteSignInStatusResponse,
   SubscribeGuardConfig,
   ToolboxDialogKind,
   ToolResultRecord,
@@ -20,7 +22,10 @@ const props = defineProps<{
   butlerStatus: ButlerStatusResponse
   guardStatus: GuardStatusResponse
   subscribeGuardConfig: SubscribeGuardConfig
-  linkedDeleteConfig: LinkedDeleteConfig
+  linkedWorkbench: LinkedDeleteWorkbenchResponse
+  signInStatus: SiteSignInStatusResponse
+  remoteIdentData: RemoteIdentifiersResponse
+  downloaderClients: DownloaderClientInfo[]
   resultMap: Record<string, ToolResultRecord>
   isToolEnabled: (id: string) => boolean
   isToolVisible: (id: string) => boolean
@@ -31,13 +36,52 @@ const emit = defineEmits<{
   'open-butler': []
   'open-guard': []
   'open-dialog': [kind: Exclude<ToolboxDialogKind, null>]
+  'open-signin': [tab: 'history' | 'policy']
   'open-result': [toolId: string]
   'enable-tool': [id: string]
-  'run-signin': []
-  'trigger-job': [jobId: string, label: string]
+  'sync-remote': []
 }>()
 
-const router = useRouter()
+const trackerClientSummary = computed(() => {
+  if (props.downloaderClients.length === 0) return '支持 QB + TR 全量 Tracker 扫描'
+  const tags = props.downloaderClients.map(c => `${c.name}(${c.type === 'transmission' ? 'TR' : 'QB'})`)
+  return `已接入：${tags.join(' / ')}`
+})
+
+const linkedStateSummary = computed(() => {
+  const cfg = props.linkedWorkbench.config
+  const localLabel = cfg.local.enabled ? (cfg.local.del_source ? '本地删源+联动下载器' : '本地仅删库') : '本地暂停'
+  if (!props.strmEnabled) return `${localLabel} · H&R 保护${cfg.local.respect_hr ? '开' : '关'}`
+  return `${localLabel} · 网盘待删 ${props.linkedWorkbench.stats.cloud_pending} (${cfg.cloud.delay_seconds}s)`
+})
+
+const signInBadgeText = computed(() => {
+  const cfg = props.signInStatus.config
+  if (!cfg.enabled) return '手动执行'
+  if (cfg.schedule_mode === 'cron') return `Cron: ${cfg.cron}`
+  if (cfg.schedule_mode === 'interval') return `间隔 ${cfg.interval_expr}`
+  return '9–23 点随机 2 次'
+})
+
+const signInStateText = computed(() => {
+  const st = props.signInStatus.today_stats
+  const ok = st.signed + st.login_ok
+  const err = st.failed + st.cookie_expired
+  return `今日成功 ${ok}${err > 0 ? ` · 异常 ${err}` : ''} · 下次 ${props.signInStatus.next_run || '待定'}`
+})
+
+const remoteUrlCount = computed(() =>
+  props.remoteIdentData.config.file_urls
+    .split('\n')
+    .map(s => s.trim())
+    .filter(s => s.startsWith('http://') || s.startsWith('https://')).length,
+)
+
+const remoteStateText = computed(() => {
+  const p = props.remoteIdentData.preview
+  const last = props.remoteIdentData.status.last_sync_at
+  return `${remoteUrlCount.value} 个源 · 远端 ${p.remote_words.length} 条${last ? ` · ${last.slice(5, 16)}` : ''}`
+})
 </script>
 
 <template>
@@ -71,11 +115,11 @@ const router = useRouter()
     icon="mdi-swap-horizontal-circle-outline"
     tone="amber"
     name="批量替换 Tracker"
-    meta="种子维护 · 替代 TrackerEditor"
-    description="一键批量查找并替换 qBittorrent 队列中匹配种子的 Tracker 域名或 Passkey，站点换域名免逐条手改。"
+    meta="QB + TR 种子维护 · 替代 TrackerEditor"
+    description="支持 qBittorrent 与 Transmission 双下载器全量 Tracker 扫描（含暂停、离线及多 Tracker 辅链），支持多行规则与模拟预览。"
     badge-text="按需执行"
     badge-color="warning"
-    :state-text="props.isToolEnabled('tracker_replace') ? '支持全量做种队列匹配' : '已在管理工具箱停用'"
+    :state-text="props.isToolEnabled('tracker_replace') ? trackerClientSummary : '已在管理工具箱停用'"
     :enabled="props.isToolEnabled('tracker_replace')"
     :saving="savingToolId === 'tracker_replace'"
     @enable="emit('enable-tool', 'tracker_replace')"
@@ -98,31 +142,22 @@ const router = useRouter()
     icon="mdi-delete-restore"
     tone="rose"
     name="Emby 联动删除"
-    :meta="strmEnabled ? '延迟回收站 · 替代 LinkedMediaDel' : '纯本地模式 · 替代 LinkedMediaDel'"
+    :meta="strmEnabled ? '本地 + 网盘双轨 · 对齐 LinkedMediaDel' : '纯本地模式 · 对齐 LinkedMediaDel'"
     :description="
       strmEnabled
-        ? '接收 Emby 删片 Webhook，同步清理本地整理文件或延迟移入云端回收站，倒计时结束前支持一键撤销。'
-        : '接收 Emby 删片 Webhook，延迟清理本地已整理媒体文件与字幕，倒计时结束前支持防误删（STRM 模块已关闭）。'
+        ? '共用 1 条 Emby Webhook 按路径分流：本地轨支持路径映射、删源文件与 QB/TR 局部停种/全删（避让 H&R）；网盘轨支持延迟回收站与一键撤销。'
+        : '接收 Emby 删片 Webhook，支持路径映射、排除路径、同步删源文件与 QB/TR 局部停种/全删（避让 H&R，STRM 模块已关闭）。'
     "
-    badge-text="每 1 分钟巡检"
+    :badge-text="strmEnabled ? '双轨运行中' : '本地轨运行'"
     badge-color="success"
-    :state-text="props.isToolEnabled('linked_delete') ? `延迟 ${linkedDeleteConfig.delay_seconds} 秒` : 'Webhook 与队列巡检已暂停'"
+    :state-text="props.isToolEnabled('linked_delete') ? linkedStateSummary : 'Webhook 与队列巡检已暂停'"
     :enabled="props.isToolEnabled('linked_delete')"
     :saving="savingToolId === 'linked_delete'"
     @enable="emit('enable-tool', 'linked_delete')"
   >
     <template #actions>
-      <VBtn
-        v-if="props.isToolEnabled('linked_delete') && strmEnabled"
-        size="small"
-        color="default"
-        variant="outlined"
-        @click="router.push('/strm')"
-      >
-        看队列
-      </VBtn>
       <VBtn size="small" color="primary" variant="tonal" @click="emit('open-dialog', 'linked_delete')">
-        配置
+        打开工作台
       </VBtn>
     </template>
   </ToolboxToolCard>
@@ -157,35 +192,22 @@ const router = useRouter()
     icon="mdi-calendar-check-outline"
     tone="sky"
     name="站点自动签到"
-    meta="NexusPHP · 替代 AutoSignIn"
-    description="纯轻量 HTTP 自动为已启用的标准 NexusPHP 站点执行每日签到，自动识别无签到页站点并支持一键忽略。"
-    badge-text="每 12 小时"
-    badge-color="success"
-    :state-text="props.isToolEnabled('site_signin') ? props.formatJobState('site_signin') : '已在管理工具箱停用 · 自动签到暂停'"
+    meta="签到 + 模拟登录保号 · 对齐 AutoSignIn"
+    description="纯轻量 HTTP 多协议签到与模拟登录保号，支持站点分选、Cookie 失效精判、随机/Cron/时段调度、当日缓存与 14 天历史明细。"
+    :badge-text="signInBadgeText"
+    :badge-color="signInStatus.config.enabled ? 'success' : 'default'"
+    :state-text="props.isToolEnabled('site_signin') ? signInStateText : '已在管理工具箱停用 · 自动签到暂停'"
     :enabled="props.isToolEnabled('site_signin')"
     :saving="savingToolId === 'site_signin'"
     @enable="emit('enable-tool', 'site_signin')"
   >
     <template #actions>
       <template v-if="props.isToolEnabled('site_signin')">
-        <VBtn
-          v-if="resultMap.site_signin"
-          size="small"
-          color="default"
-          variant="outlined"
-          @click="emit('open-result', 'site_signin')"
-        >
-          看结果
+        <VBtn size="small" color="default" variant="outlined" @click="emit('open-signin', 'history')">
+          14 天历史
         </VBtn>
-        <VBtn
-          size="small"
-          color="primary"
-          variant="tonal"
-          :loading="runningToolId === 'site_signin'"
-          :disabled="busy || (runningToolId !== null && runningToolId !== 'site_signin')"
-          @click="emit('run-signin')"
-        >
-          立即签到
+        <VBtn size="small" color="primary" variant="tonal" @click="emit('open-signin', 'policy')">
+          打开工作台
         </VBtn>
       </template>
     </template>
@@ -196,34 +218,31 @@ const router = useRouter()
     icon="mdi-cloud-sync-outline"
     tone="slate"
     name="远程识别词同步"
-    meta="WASM 识别核 · 替代 RemoteIdentifiers"
-    description="定时同步远端共享自定义识别词并实时热加载到内置 Rust WASM 识别引擎，提升冷门番剧命中率。"
-    badge-text="每 24 小时"
-    badge-color="success"
-    :state-text="
-      props.isToolEnabled('remote_identifiers')
-        ? props.formatJobState('remote_identifiers')
-        : '已在管理工具箱停用 · 定时同步暂停'
-    "
+    meta="分区覆盖 + WASM 热加载 · 对齐 RemoteIdentifiers"
+    description="支持 TXT、JSON 词表索引与 Etherpad 自动导出，按分隔线保留本地手写词并整段刷新远端词，同步后秒级热加载到 Rust WASM 识别核。"
+    :badge-text="remoteIdentData.config.enabled ? remoteIdentData.config.cron : '手动同步'"
+    :badge-color="remoteIdentData.config.enabled ? 'success' : 'default'"
+    :state-text="props.isToolEnabled('remote_identifiers') ? remoteStateText : '已在管理工具箱停用 · 定时同步暂停'"
     :enabled="props.isToolEnabled('remote_identifiers')"
     :saving="savingToolId === 'remote_identifiers'"
     @enable="emit('enable-tool', 'remote_identifiers')"
   >
     <template #actions>
-      <VBtn size="small" color="default" variant="outlined" @click="router.push('/setting?tab=rule')">
-        看规则
-      </VBtn>
-      <VBtn
-        v-if="props.isToolEnabled('remote_identifiers')"
-        size="small"
-        color="primary"
-        variant="tonal"
-        :loading="runningToolId === 'remote_identifiers'"
-        :disabled="busy || (runningToolId !== null && runningToolId !== 'remote_identifiers')"
-        @click="emit('trigger-job', 'remote_identifiers', '远程识别词同步')"
-      >
-        立即同步
-      </VBtn>
+      <template v-if="props.isToolEnabled('remote_identifiers')">
+        <VBtn
+          size="small"
+          color="default"
+          variant="outlined"
+          :loading="runningToolId === 'remote_identifiers'"
+          :disabled="busy"
+          @click="emit('sync-remote')"
+        >
+          立即同步
+        </VBtn>
+        <VBtn size="small" color="primary" variant="tonal" @click="emit('open-dialog', 'remote_identifiers')">
+          配置
+        </VBtn>
+      </template>
     </template>
   </ToolboxToolCard>
 </template>

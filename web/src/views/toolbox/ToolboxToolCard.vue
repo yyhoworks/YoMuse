@@ -210,6 +210,12 @@ const emit = defineEmits<{
     background: var(--ym-warning-soft);
     color: var(--ym-warning);
   }
+
+  :deep(.ym-cap-pill--danger) {
+    border-color: var(--mp-destructive-border);
+    background: var(--ym-danger-soft);
+    color: var(--mp-destructive-fg);
+  }
 }
 
 .ym-tool-foot {
