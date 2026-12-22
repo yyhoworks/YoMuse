@@ -2,6 +2,31 @@
 
 All notable changes to **YoMuse** are documented in this file.
 
+## [v0.7.0] - 2026-12-22
+
+### Added
+- **统一打分消歧的 TMDB + LLM 识别引擎与 MP3 v3 1:1 媒体接口**（`internal/discover/{recognize,recognize_test,mp3_media,mp3_media_test,discover,public_feeds}.go`）：
+  - 废除盲取 TMDB 第 1 条结果的写法，新增综合打分消歧（中/原名精确匹配、前缀/包含、年份误差容忍、媒体类型与评分），拉取完整 TMDB 详情（`genre_ids`/`genres`/`origin_country`/`original_language`/`studios`/`runtime`/`credits`/`external_ids`），内置 30 分钟 TTL 缓存，并在 TMDB 未命中时自动触发 LLM 兜底回查；手动识别与自动整理共用同一引擎。
+  - 严格对照 `MoviePilot v3` 源码 1:1 翻译 `GET /api/v1/media/groups/{id}`（TMDB 剧集组）、`GET /api/v1/media/group/seasons/{id}`（按 `order` 归并重编号）、`GET /api/v1/media/seasons`（支持 ID 或标题+年份查季）、`GET/POST /api/v1/media/mapping*`（跨源豆瓣/Bangumi→TMDB 持久化映射，并发加锁并对齐 `tmdb_type`/`tmdb_season`）与 `GET /api/v1/bangumi/credits/{id}`。
+  - 哔哩哔哩探索发现接入真实公开 PGC 索引接口（15 分钟缓存，失败回退）。
+- **自动整理、真实 `category.yaml`、MP3 `TmdbScraper` 全套刮削与 `fsnotify` 实时目录监控**（`internal/transfer/{transfer,autotransfer,category,category_and_policy_test,nfo,watcher,http}.go`）：
+  - `matchCategoryYAML` 彻底重构为严格元数据语义：`genre_ids` 仅按 TMDB 整数集合比对、`origin_country`/`original_language` 仅按 ISO 码精确匹配、支持 `release_year` 区间与未知键 fail-closed，彻底解决 `2160p` 文件名被误判进动漫（`genre_ids: '16'`）的问题。
+  - 新增覆盖策略 `TRANSFER_OVERWRITE_MODE`（默认 `size` 仅更大文件才覆盖，另支持 `never`/`always`/`latest`），扩展命名模板至 13 个占位符，整理历史同步落库真实 `tmdb_id`/`image`/`file_size`/`category`。
+  - 1:1 翻译 MP3 `TmdbScraper`：写入电影/整剧/季（`season.nfo`）/单集（使用单集自身 TMDB ID 防 Emby 覆盖）完整 NFO 与全套艺术图（`poster.jpg`、`backdrop.jpg`、`seasonXX-poster.jpg`、`<video>-thumb.jpg`）。
+  - 接入 `github.com/fsnotify/fsnotify` 实时目录监控（5 秒防抖 + 2 秒文件大小与修改时间稳定性校验，修改 `Directories` 自动热重载），并为 `GET /api/v1/transfer/queue/page` 接入真实在途队列分组契约。
+- **追剧订阅闭环与 Transmission 核心主链路全面接管**（`internal/subscribe/{lack_sync,rss_match,subscribe,guards,closed_loop_test}.go`、`internal/downloader/{tr_core,tr_core_test,qb,http}.go`）：
+  - 新增整理入库后单调扣减 `lack_episode` 及巡检前全量对账，打通追剧保护 v2 的 `lack_episode == 0` 完结观察与自动升全季洗版闭环。
+  - 修复 `filterAndSortCandidates` 过滤规则与 `TorrentsPriority` 互斥的缺陷，支持剧集一轮推送多集非重叠分集（拦截部分重叠分集包）、主动搜索追加英文原名与 IMDb ID 联合检索去重，并收紧 RSS 匹配避免短剧名误命中。
+  - Transmission 正式接入默认推种、多下载器全量合并列表（含多 qBittorrent 实例）、自动整理扫描与按 Hash 归属精确启停删控制。
+- **STRM NFO 同步、实时 SSE 消息流与真实数据接口替换空壳**（`pkg/strm/{path,scanner,strm_test}.go`、`internal/cloudstrm/generate.go`、`internal/system/{sse_hub,sse_hub_test,compat,system}.go`、`internal/filemgr/filemgr.go`、`internal/indexer/{indexer,http}.go`、`internal/notify/notify.go`）：
+  - 打通 `strm_rules.sync_nfo`，支持全量/增量同步同名 `.nfo` 及目录级 `tvshow.nfo`/`movie.nfo`/`season.nfo`（试运行模式严格禁写）。
+  - `GET /api/v1/system/message` 升级为管理员范围实时 SSE 推送中心；将 `history/download`、`transfer/tasks/manual-reviews`（对齐前端 `{items, total}` 分页）、`system/database/backups`、`system/usage/statistic`、`storage/catalog`、`search/last/context`、`media/classification/history`（完整策略快照）全部接入真实数据。
+  - 彻底删除后端已退役的防 404 空壳路由（`plugin/agent_pets`、`github/community`、`mfa/passkey/list`、`message/webpush/public-key`、`anilist/*`）及前端 `App.vue` 的死 WebPush 调用。
+
+### Fixed
+- **WASM 并发池热更新缺陷**（`internal/mpcore/{pool,pool_test}.go`）：修复 worker 超时替换后未更新 `p.workers` 切片的问题，串行化 `WarmupOptions` 并在全部实例预热成功后再发布 `activeOptKey`，遇并发关闭自动重试新实例。
+- **JS 沙箱核心密钥与数据库物理保护**（`internal/toolbox/{sandbox_fs,sandbox_fs_test}.go`）：基于 `EvalSymlinks` 递归祖先解析，物理禁止 `ctx.fs.*` 读写、复制、硬链接、重命名或递归删除 `secret.key`/`auth.key`/`play.key`/`yomuse.db*` 及核心数据目录本身，同时保留所有业务媒体/下载目录的放手自由。
+
 ## [v0.6.0] - 2026-12-22
 
 ### Added

@@ -159,6 +159,9 @@ func (s *Service) RunGuardAnalysis(ctx context.Context, dryRun bool, override *G
 		return summary, nil
 	}
 
+	if !dryRun {
+		s.ReconcileAllLackEpisodes(ctx)
+	}
 	subs, err := s.List(ctx)
 	if err != nil {
 		return summary, err
@@ -171,7 +174,7 @@ func (s *Service) RunGuardAnalysis(ctx context.Context, dryRun bool, override *G
 	var torrents []downloader.Torrent
 	qbReachable := false
 	if s.dl != nil {
-		if list, qerr := s.dl.ListTorrents(ctx); qerr == nil {
+		if list, qerr := s.dl.ListAllTorrents(ctx); qerr == nil {
 			torrents = list
 			qbReachable = true
 		}

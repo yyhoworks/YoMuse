@@ -18,6 +18,7 @@ const defaultCallTimeout = 3 * time.Second
 
 type worker struct {
 	mu      sync.Mutex
+	idx     int
 	mod     api.Module
 	alloc   api.Function
 	dealloc api.Function
@@ -26,11 +27,13 @@ type worker struct {
 
 // Pool manages a fixed set of wazero instances executing MoviePilot-Rust WASM.
 type Pool struct {
-	rt       wazero.Runtime
-	compiled wazero.CompiledModule
-	workers  []*worker
-	ch       chan *worker
+	rt        wazero.Runtime
+	compiled  wazero.CompiledModule
+	workersMu sync.RWMutex
+	workers   []*worker
+	ch        chan *worker
 
+	warmupMu     sync.Mutex
 	optMu        sync.RWMutex
 	activeOptKey string
 	activeOpts   MetaOptions
@@ -62,37 +65,11 @@ func NewPool(ctx context.Context, wasmBytes []byte, workerCount int) (*Pool, err
 		workers:  make([]*worker, 0, workerCount),
 		ch:       make(chan *worker, workerCount),
 	}
-	fnNames := []string{
-		"set_options",
-		"parse_meta_batch",
-		"parse_meta_path",
-		"filter_torrents_json",
-		"parse_rss_json",
-	}
 	for i := 0; i < workerCount; i++ {
-		mcfg := wazero.NewModuleConfig().WithName(fmt.Sprintf("mp-core-%d", i))
-		mod, err := rt.InstantiateModule(ctx, compiled, mcfg)
+		w, err := p.instantiateWorker(ctx, i)
 		if err != nil {
 			_ = p.Close(ctx)
-			return nil, fmt.Errorf("mpcore: instantiate worker %d: %w", i, err)
-		}
-		w := &worker{
-			mod:     mod,
-			alloc:   mod.ExportedFunction("alloc"),
-			dealloc: mod.ExportedFunction("dealloc"),
-			fns:     make(map[string]api.Function, len(fnNames)),
-		}
-		if w.alloc == nil || w.dealloc == nil {
-			_ = p.Close(ctx)
-			return nil, errors.New("mpcore: missing alloc/dealloc exports")
-		}
-		for _, name := range fnNames {
-			fn := mod.ExportedFunction(name)
-			if fn == nil {
-				_ = p.Close(ctx)
-				return nil, fmt.Errorf("mpcore: missing export %q", name)
-			}
-			w.fns[name] = fn
+			return nil, err
 		}
 		p.workers = append(p.workers, w)
 		p.ch <- w
@@ -136,29 +113,55 @@ func (p *Pool) WarmupOptions(ctx context.Context, cacheKey string, opts MetaOpti
 		return err
 	}
 
+	// Serialize warmups and publish activeOptKey only AFTER every live worker has loaded the options,
+	// preventing concurrent parse calls from referencing an uninstalled cacheKey.
+	p.warmupMu.Lock()
+	defer p.warmupMu.Unlock()
+
+	warmSlot := func(slot int, wk *worker) error {
+		out, err := wk.call(ctx, "set_options", payload)
+		if err != nil && wk.mod.IsClosed() {
+			p.workersMu.RLock()
+			var latest *worker
+			if slot >= 0 && slot < len(p.workers) {
+				latest = p.workers[slot]
+			}
+			p.workersMu.RUnlock()
+			if latest != nil && latest != wk {
+				out, err = latest.call(ctx, "set_options", payload)
+			}
+		}
+		if err != nil {
+			return err
+		}
+		var resp struct {
+			OK    bool   `json:"ok"`
+			Error string `json:"error"`
+		}
+		if err := json.Unmarshal(out, &resp); err != nil {
+			return err
+		}
+		if !resp.OK || resp.Error != "" {
+			return fmt.Errorf("set_options failed: %s", resp.Error)
+		}
+		return nil
+	}
+
+	p.workersMu.RLock()
+	snapshot := make([]*worker, len(p.workers))
+	copy(snapshot, p.workers)
+	p.workersMu.RUnlock()
+
 	var wg sync.WaitGroup
-	errCh := make(chan error, len(p.workers))
-	for _, w := range p.workers {
+	errCh := make(chan error, len(snapshot))
+	for idx, w := range snapshot {
 		wg.Add(1)
-		go func(wk *worker) {
+		go func(slot int, wk *worker) {
 			defer wg.Done()
-			out, err := wk.call(ctx, "set_options", payload)
-			if err != nil {
+			if err := warmSlot(slot, wk); err != nil {
 				errCh <- err
-				return
 			}
-			var resp struct {
-				OK    bool   `json:"ok"`
-				Error string `json:"error"`
-			}
-			if err := json.Unmarshal(out, &resp); err != nil {
-				errCh <- err
-				return
-			}
-			if !resp.OK || resp.Error != "" {
-				errCh <- fmt.Errorf("set_options failed: %s", resp.Error)
-			}
-		}(w)
+		}(idx, w)
 	}
 	wg.Wait()
 	close(errCh)
@@ -167,6 +170,21 @@ func (p *Pool) WarmupOptions(ctx context.Context, cacheKey string, opts MetaOpti
 			return err
 		}
 	}
+
+	// Catch any worker replaced while the parallel warmup was in flight before publishing activeOptKey.
+	p.workersMu.RLock()
+	for idx := range snapshot {
+		if idx < len(p.workers) && p.workers[idx] != snapshot[idx] {
+			latest := p.workers[idx]
+			p.workersMu.RUnlock()
+			if err := warmSlot(idx, latest); err != nil {
+				return err
+			}
+			p.workersMu.RLock()
+		}
+	}
+	p.workersMu.RUnlock()
+
 	p.optMu.Lock()
 	p.activeOptKey = cacheKey
 	p.activeOpts = opts
@@ -188,6 +206,7 @@ func (p *Pool) instantiateWorker(ctx context.Context, idx int) (*worker, error) 
 		return nil, fmt.Errorf("mpcore: instantiate worker %d: %w", idx, err)
 	}
 	w := &worker{
+		idx:     idx,
 		mod:     mod,
 		alloc:   mod.ExportedFunction("alloc"),
 		dealloc: mod.ExportedFunction("dealloc"),
@@ -209,8 +228,11 @@ func (p *Pool) instantiateWorker(ctx context.Context, idx int) (*worker, error) 
 }
 
 func (p *Pool) replacePoisonedWorker(w *worker) *worker {
+	w.mu.Lock()
 	_ = w.mod.Close(context.Background())
-	fresh, err := p.instantiateWorker(context.Background(), 0)
+	w.mu.Unlock()
+
+	fresh, err := p.instantiateWorker(context.Background(), w.idx)
 	if err != nil {
 		return w
 	}
@@ -226,6 +248,11 @@ func (p *Pool) replacePoisonedWorker(w *worker) *worker {
 			_, _ = fresh.call(context.Background(), "set_options", payload)
 		}
 	}
+	p.workersMu.Lock()
+	if w.idx >= 0 && w.idx < len(p.workers) && p.workers[w.idx] == w {
+		p.workers[w.idx] = fresh
+	}
+	p.workersMu.Unlock()
 	return fresh
 }
 

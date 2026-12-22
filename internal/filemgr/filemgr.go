@@ -38,9 +38,7 @@ func New(st *store.Store, cloud *cloudstrm.Service) *Service {
 
 func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/storage/options", s.handleOptions)
-	mux.HandleFunc("GET /api/v1/storage/catalog", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, []any{})
-	})
+	mux.HandleFunc("GET /api/v1/storage/catalog", s.handleStorageCatalog)
 	mux.HandleFunc("GET /api/v1/storage/directories", s.handleListDirectories)
 	mux.HandleFunc("GET /api/v1/download/paths", s.handleDownloadPaths)
 	mux.HandleFunc("POST /api/v1/storage/list", s.handleList)
@@ -59,6 +57,17 @@ type storageReq struct {
 
 func isLocalStorage(st string) bool {
 	return st == "" || st == "local"
+}
+
+func (s *Service) handleStorageCatalog(w http.ResponseWriter, _ *http.Request) {
+	// Translated 1:1 from MP3 v3 app/api/endpoints/storage.py::storage_catalog.
+	httpx.OK(w, []map[string]any{
+		{"type": "local", "name": "本地存储", "name_i18n": "本地存储", "icon": "mdi-folder-outline", "remote": false},
+		{"type": "115", "name": "115 网盘", "name_i18n": "115 网盘", "icon": "mdi-cloud-outline", "remote": true},
+		{"type": "123", "name": "123 云盘", "name_i18n": "123 云盘", "icon": "mdi-cloud-outline", "remote": true},
+		{"type": "quark", "name": "夸克网盘", "name_i18n": "夸克网盘", "icon": "mdi-cloud-outline", "remote": true},
+		{"type": "openlist", "name": "OpenList / AList", "name_i18n": "OpenList / AList", "icon": "mdi-server-network", "remote": true},
+	})
 }
 
 func (s *Service) handleOptions(w http.ResponseWriter, r *http.Request) {

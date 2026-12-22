@@ -18,7 +18,66 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/history/transfer", s.handleDeleteHistory)
 	mux.HandleFunc("POST /api/v1/transfer/manual", s.handleManual)
 	mux.HandleFunc("GET /api/v1/transfer/queue/page", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, map[string]any{"items": []any{}, "list": []any{}, "total": 0})
+		active := s.ListActiveQueue()
+		// Project into TransferQueueDialog.vue's { media, season, tasks } group contract.
+		type queueGroup struct {
+			Media  map[string]any   `json:"media"`
+			Season string           `json:"season,omitempty"`
+			Tasks  []map[string]any `json:"tasks"`
+		}
+		groups := make([]queueGroup, 0, len(active))
+		byKey := map[string]int{}
+		for _, t := range active {
+			seasonStr := ""
+			if t.Season > 0 {
+				seasonStr = fmt.Sprintf("S%02d", t.Season)
+			}
+			titleYear := t.Title
+			if t.Year != "" {
+				titleYear = fmt.Sprintf("%s (%s)", t.Title, t.Year)
+			}
+			mediaID := ""
+			mediaSource := ""
+			if t.TmdbID > 0 {
+				mediaID = strconv.Itoa(t.TmdbID)
+				mediaSource = "themoviedb"
+			}
+			key := fmt.Sprintf("%s:%s:%s:%s", mediaSource, mediaID, titleYear, seasonStr)
+			taskObj := map[string]any{
+				"task_id": t.TaskID,
+				"state":   t.State,
+				"fileitem": map[string]any{
+					"storage": "local",
+					"type":    "file",
+					"path":    t.SrcPath,
+					"name":    filepath.Base(t.SrcPath),
+					"size":    t.FileSize,
+				},
+				"dest":       t.DestPath,
+				"mode":       t.Mode,
+				"started_at": t.StartedAt,
+			}
+			if idx, ok := byKey[key]; ok {
+				groups[idx].Tasks = append(groups[idx].Tasks, taskObj)
+				continue
+			}
+			byKey[key] = len(groups)
+			groups = append(groups, queueGroup{
+				Media: map[string]any{
+					"media_source": mediaSource,
+					"media_id":     mediaID,
+					"tmdb_id":      t.TmdbID,
+					"title":        t.Title,
+					"title_year":   titleYear,
+					"year":         t.Year,
+					"type":         t.MediaType,
+					"poster_path":  t.PosterPath,
+				},
+				Season: seasonStr,
+				Tasks:  []map[string]any{taskObj},
+			})
+		}
+		httpx.OK(w, map[string]any{"items": groups, "list": groups, "total": len(groups)})
 	})
 }
 

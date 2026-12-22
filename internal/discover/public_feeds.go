@@ -253,3 +253,67 @@ func (s *Service) fetchBangumiCalendar(ctx context.Context, page int) []MediaCar
 	setCachedFeed(cacheKey, cards, 15*time.Minute)
 	return paginateCards(cards, page, 20)
 }
+
+// fetchBilibiliPGC queries Bilibili's real public PGC anime index API (no login required), cached 15m.
+func (s *Service) fetchBilibiliPGC(ctx context.Context, page int) []MediaCard {
+	if page <= 0 {
+		page = 1
+	}
+	cacheKey := fmt.Sprintf("bilibili:pgc:%d", page)
+	if cached, ok := getCachedFeed(cacheKey); ok {
+		return cached
+	}
+	apiURL := fmt.Sprintf("https://api.bilibili.com/pgc/season/index/result?season_type=1&type=1&st=1&order=2&sort=0&page=%d&pagesize=20", page)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
+	if err != nil {
+		return nil
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+	req.Header.Set("Referer", "https://www.bilibili.com/anime/index/")
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	var payload struct {
+		Code int `json:"code"`
+		Data struct {
+			List []struct {
+				SeasonID  int    `json:"season_id"`
+				Title     string `json:"title"`
+				Cover     string `json:"cover"`
+				Score     string `json:"score"`
+				IndexShow string `json:"index_show"`
+			} `json:"list"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&payload); err != nil || payload.Code != 0 {
+		return nil
+	}
+	cards := make([]MediaCard, 0, len(payload.Data.List))
+	for _, it := range payload.Data.List {
+		if strings.TrimSpace(it.Title) == "" {
+			continue
+		}
+		var score float64
+		_, _ = fmt.Sscanf(strings.TrimSpace(it.Score), "%f", &score)
+		cover := strings.Replace(strings.TrimSpace(it.Cover), "http://", "https://", 1)
+		cards = append(cards, MediaCard{
+			Source:       "bilibili",
+			MediaSource:  "bilibili",
+			MediaID:      fmt.Sprintf("%d", it.SeasonID),
+			Type:         "电视剧",
+			Title:        strings.TrimSpace(it.Title),
+			Overview:     strings.TrimSpace(it.IndexShow),
+			PosterPath:   cover,
+			BackdropPath: cover,
+			VoteAverage:  score,
+			MediaIDKey:   "bilibili",
+		})
+	}
+	setCachedFeed(cacheKey, cards, 15*time.Minute)
+	return cards
+}

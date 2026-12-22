@@ -12,6 +12,7 @@ ignore (
 require (
 	github.com/dlclark/regexp2/v2 v2.11.0
 	github.com/dop251/goja v0.0.0-20261220122146-9812e7653544
+	github.com/fsnotify/fsnotify v1.10.1
 	github.com/mozillazg/go-pinyin v0.21.0
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/siongui/gojianfan v0.0.0-20210926212422-2f175ac615de

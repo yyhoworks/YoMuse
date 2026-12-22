@@ -2,6 +2,8 @@ package strm
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -131,5 +133,82 @@ func TestGeneratorFullIncrementalDryRunRepairAndMigrate(t *testing.T) {
 	updated, _ := os.ReadFile(filepath.Join(outDir, "Movie.2025.strm"))
 	if !strings.HasPrefix(string(updated), "https://media.example.test/play/") {
 		t.Fatalf("migrated URL mismatch: %q", string(updated))
+	}
+}
+
+type nfoFakeClouds struct {
+	tree    map[string][]cloud.Entry
+	baseURL string
+}
+
+func (f *nfoFakeClouds) List(_ context.Context, _ string, parent string) ([]cloud.Entry, error) {
+	return f.tree[parent], nil
+}
+
+func (f *nfoFakeClouds) Resolve(_ context.Context, m cloud.Media) (cloud.PlaybackTarget, error) {
+	return cloud.PlaybackTarget{URL: f.baseURL + "/" + m.Name, Mode: "302"}, nil
+}
+
+func (f *nfoFakeClouds) Trash(_ context.Context, _ cloud.Media) error { return nil }
+
+func TestGeneratorCopyNFOSidecars(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/Show.S01E01.nfo":
+			_, _ = w.Write([]byte("<episodedetails><title>Ep1</title></episodedetails>"))
+		case "/tvshow.nfo":
+			_, _ = w.Write([]byte("<tvshow><title>Show</title></tvshow>"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	key := make([]byte, 32)
+	acc := cloud.Account{ID: "acc1", Provider: "115", Root: "0"}
+	clouds := &nfoFakeClouds{
+		baseURL: srv.URL,
+		tree: map[string][]cloud.Entry{
+			"0": {
+				{ID: "1", Name: "Show.S01E01.mkv", Size: 2048},
+				{ID: "2", Name: "Show.S01E01.nfo", Size: 64},
+				{ID: "3", Name: "tvshow.nfo", Size: 64},
+			},
+		},
+	}
+
+	// CopyNFO = false must not download NFO files.
+	outOff := t.TempDir()
+	gen := &Generator{Clouds: clouds, MediaClient: srv.Client()}
+	resOff, err := gen.Run(context.Background(), RunRequest{
+		Account:     acc,
+		OutputDir:   outOff,
+		BasePlayURL: "http://192.168.1.10:8798",
+		PlayKey:     key,
+		Mode:        "full",
+		CopyNFO:     false,
+	})
+	if err != nil || resOff.NFOs != 0 {
+		t.Fatalf("expected 0 NFOs when CopyNFO=false, got err=%v res=%+v", err, resOff)
+	}
+
+	// CopyNFO = true downloads both matching episode NFO and directory-level tvshow.nfo.
+	outOn := t.TempDir()
+	resOn, err := gen.Run(context.Background(), RunRequest{
+		Account:     acc,
+		OutputDir:   outOn,
+		BasePlayURL: "http://192.168.1.10:8798",
+		PlayKey:     key,
+		Mode:        "full",
+		CopyNFO:     true,
+	})
+	if err != nil || resOn.NFOs != 2 {
+		t.Fatalf("expected 2 NFOs when CopyNFO=true, got err=%v res=%+v", err, resOn)
+	}
+	if raw, err := os.ReadFile(filepath.Join(outOn, "Show.S01E01.nfo")); err != nil || !strings.Contains(string(raw), "Ep1") {
+		t.Fatalf("missing episode NFO: err=%v raw=%q", err, string(raw))
+	}
+	if raw, err := os.ReadFile(filepath.Join(outOn, "tvshow.nfo")); err != nil || !strings.Contains(string(raw), "Show") {
+		t.Fatalf("missing tvshow.nfo: err=%v raw=%q", err, string(raw))
 	}
 }

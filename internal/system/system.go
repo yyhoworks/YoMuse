@@ -42,6 +42,7 @@ type Service struct {
 	store   *store.Store
 	pool    *mpcore.Pool
 	logs    *LogRing
+	sse     *sseHub
 	version string
 	svcCtx  context.Context
 
@@ -124,6 +125,7 @@ func New(ctx context.Context, st *store.Store, pool *mpcore.Pool, version string
 		store:   st,
 		pool:    pool,
 		logs:    logs,
+		sse:     newSSEHub(),
 		version: version,
 		svcCtx:  ctx,
 		jobs:    map[string]*jobState{},

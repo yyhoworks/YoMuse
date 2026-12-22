@@ -52,6 +52,7 @@ type Service struct {
 	indexer         *indexer.Service
 	dl              *downloader.Service
 	scheduleFn      func(ctx context.Context, mediaType string, tmdbID, season int) (MediaSchedule, error)
+	altTitleFn      func(ctx context.Context, mediaType string, tmdbID int) (origTitle, imdbID string)
 	notifyFn        func(ctx context.Context, title, text string)
 	onEventFn       func(ctx context.Context, eventName string, payload map[string]any)
 	ctx             context.Context
@@ -65,6 +66,11 @@ type Service struct {
 // SetScheduleProvider wires TMDB air-date & episode count lookups for Subscribe Guard v2.
 func (s *Service) SetScheduleProvider(fn func(ctx context.Context, mediaType string, tmdbID, season int) (MediaSchedule, error)) {
 	s.scheduleFn = fn
+}
+
+// SetAltTitleProvider wires TMDB original-title & IMDb ID lookups to enrich active subscription searches.
+func (s *Service) SetAltTitleProvider(fn func(ctx context.Context, mediaType string, tmdbID int) (origTitle, imdbID string)) {
+	s.altTitleFn = fn
 }
 
 // SetNotifier wires optional system notifications for guard resurrection alerts.
@@ -222,20 +228,67 @@ func (s *Service) triggerAsyncInitialSearch(sub Subscription) {
 	}()
 }
 
-// SearchOne queries Prowlarr with season scoping, applies fail-closed WASM filters, verifies season & duplicate state, and propagates qB errors.
+// SearchOne queries Prowlarr with primary title + optional TMDB original title / IMDb ID,
+// applies WASM filters AND priority sorting, verifies season & duplicate state, and pushes non-overlapping episodes.
 func (s *Service) SearchOne(ctx context.Context, sub Subscription) (matched int, submitted int, err error) {
 	if s.indexer == nil {
 		return 0, 0, nil
 	}
-	query := sub.Name
-	if sub.Type == "电视剧" && sub.Season > 0 {
-		query = fmt.Sprintf("%s S%02d", sub.Name, sub.Season)
+	formatQuery := func(name string) string {
+		n := strings.TrimSpace(name)
+		if n == "" {
+			return ""
+		}
+		if sub.Type == "电视剧" && sub.Season > 0 {
+			return fmt.Sprintf("%s S%02d", n, sub.Season)
+		}
+		return n
 	}
-	results, err := s.indexer.SearchAll(ctx, query, sub.Type, sub.TmdbID, "", nil)
-	if err != nil {
-		return 0, 0, err
+
+	queries := []string{formatQuery(sub.Name)}
+	seenQuery := map[string]bool{strings.ToLower(queries[0]): true}
+	if s.altTitleFn != nil && sub.TmdbID > 0 {
+		origTitle, imdbID := s.altTitleFn(ctx, sub.Type, sub.TmdbID)
+		for _, extra := range []string{formatQuery(origTitle), strings.TrimSpace(imdbID)} {
+			if extra == "" {
+				continue
+			}
+			k := strings.ToLower(extra)
+			if !seenQuery[k] {
+				seenQuery[k] = true
+				queries = append(queries, extra)
+			}
+		}
 	}
-	results, err = s.filterAndSortCandidates(ctx, sub, results)
+
+	var merged []indexer.SearchResult
+	seenRes := map[string]bool{}
+	var firstErr error
+	var anyOK bool
+	for _, q := range queries {
+		if q == "" {
+			continue
+		}
+		res, serr := s.indexer.SearchAll(ctx, q, sub.Type, sub.TmdbID, "", nil)
+		if serr != nil {
+			if firstErr == nil {
+				firstErr = serr
+			}
+			continue
+		}
+		anyOK = true
+		for _, item := range res {
+			key := strings.ToLower(strings.TrimSpace(firstNonEmpty(item.Enclosure, item.PageURL, item.Title)))
+			if key == "" || !seenRes[key] {
+				seenRes[key] = true
+				merged = append(merged, item)
+			}
+		}
+	}
+	if !anyOK && firstErr != nil {
+		return 0, 0, firstErr
+	}
+	results, err := s.filterAndSortCandidates(ctx, sub, merged)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -244,7 +297,8 @@ func (s *Service) SearchOne(ctx context.Context, sub Subscription) (matched int,
 	if matched == 0 || s.dl == nil {
 		return matched, 0, nil
 	}
-	for _, cand := range candidates {
+	batch := s.selectNonOverlappingBatch(ctx, sub, candidates, maxTVPushPerCycle)
+	for _, cand := range batch {
 		targetURL := firstNonEmpty(cand.Enclosure, cand.PageURL)
 		if targetURL == "" {
 			continue
@@ -263,7 +317,6 @@ func (s *Service) SearchOne(ctx context.Context, sub Subscription) (matched int,
 		}
 		s.recordSubmittedTorrent(ctx, sub.ID, cand.Title, targetURL)
 		submitted++
-		break
 	}
 	return matched, submitted, nil
 }
@@ -274,7 +327,7 @@ func (s *Service) filterBySeasonAndDuplicates(ctx context.Context, sub Subscript
 	}
 	activeNames := map[string]bool{}
 	if s.dl != nil {
-		if torrents, err := s.dl.ListTorrents(ctx); err == nil {
+		if torrents, err := s.dl.ListAllTorrents(ctx); err == nil {
 			for _, tr := range torrents {
 				activeNames[strings.ToLower(strings.TrimSpace(tr.Name))] = true
 			}

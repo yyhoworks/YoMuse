@@ -417,7 +417,8 @@ func (s *Service) AddWithTags(ctx context.Context, torrentURL, savePath, categor
 	})
 }
 
-// AddTorrentWithMeta pushes a torrent to qBittorrent and hooks H&R record + optional detail-page verification.
+// AddTorrentWithMeta pushes a torrent to the default downloader (qBittorrent or Transmission)
+// and hooks H&R record + optional detail-page verification.
 func (s *Service) AddTorrentWithMeta(ctx context.Context, in TorrentAddInput) error {
 	hr := in.IsHR
 	if !hr && s.siteHasGlobalHR(ctx, in.SiteTag) {
@@ -425,6 +426,10 @@ func (s *Service) AddTorrentWithMeta(ctx context.Context, in TorrentAddInput) er
 	}
 	pol := s.LoadAutoCleanPolicy(ctx)
 	tags, resolvedCategory := buildPushTorrentTags(pol, in.Category, in.SiteTag, in.MediaTag, hr)
+	if def, ok := s.DefaultDownloaderEndpoint(ctx); ok && def.Type == "transmission" {
+		in.Category = resolvedCategory
+		return s.addTorrentToTransmission(ctx, def, in, tags, hr)
+	}
 	form := url.Values{
 		"urls": {in.TorrentURL},
 	}

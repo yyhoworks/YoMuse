@@ -23,7 +23,6 @@ import { applyDocumentThemeChrome, readThemePreference } from '@/utils/themePale
 import { configureApexChartsTheme } from '@/utils/apexCharts'
 import { useGlobalOfflineStatus } from '@/composables/useOfflineStatus'
 import { useServerConnectionProbe } from '@/composables/useServerConnectionProbe'
-import { useWebPushNotifications, WEB_PUSH_PERMISSION_REQUEST_KEY } from '@/composables/useWebPushNotifications'
 import { useSystemRestartStatus } from '@/composables/useSystemRestart'
 import { loadMediaSources } from '@/composables/useMediaSources'
 import { loadStorageCatalog } from '@/composables/useStorageOptions'
@@ -85,11 +84,6 @@ setI18nLanguage(localeValue as SupportedLocale)
 const authStore = useAuthStore()
 const userStore = useUserStore()
 const isLogin = computed(() => authStore.token)
-const { requestPermissionAndSync } = useWebPushNotifications(() =>
-  authStore.token && userStore.userID > 0 ? { account: String(userStore.userID), token: authStore.token } : null,
-)
-provide(WEB_PUSH_PERMISSION_REQUEST_KEY, requestPermissionAndSync)
-
 const browserPushToast = useToast()
 const { t: translateBrowserPush } = useI18n()
 function showBrowserPushRevocationWarning() {

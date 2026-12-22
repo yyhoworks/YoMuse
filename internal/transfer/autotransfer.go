@@ -51,71 +51,112 @@ func (s *Service) RegisterAutoRoutes(mux *http.ServeMux) {
 	})
 }
 
-// AutoTransferCompleted scans qBittorrent finished torrents, organizes new media files into
-// configured library directories (hardlink/move/copy/symlink + subtitles + NFO + category),
-// and relies on Organize to trigger targeted Emby refresh.
+// AutoTransferCompleted scans finished torrents across configured downloaders (qBittorrent + Transmission)
+// as well as local directory-monitor rules, resolves TMDB/LLM metadata, applies category.yaml, and organizes files.
 func (s *Service) AutoTransferCompleted(ctx context.Context) (AutoTransferReport, error) {
 	var rep AutoTransferReport
-	if s.torrents == nil {
-		return rep, nil
-	}
 	s.autoMu.Lock()
 	defer s.autoMu.Unlock()
 
-	torrents, err := s.torrents.ListTorrents(ctx)
-	if err != nil {
-		return rep, err
-	}
 	rules := s.loadDirectoryRules(ctx)
 	if len(rules) == 0 {
 		return rep, nil
 	}
 
-	for _, tr := range torrents {
+	processedPaths := map[string]bool{}
+	processVideo := func(videoPath, savePath, qbCategory string) {
+		if processedPaths[videoPath] {
+			return
+		}
+		processedPaths[videoPath] = true
+		rep.ScannedFiles++
+		if s.hasSucceededTransfer(ctx, videoPath) {
+			rep.Skipped++
+			return
+		}
+		req, ok := s.buildAutoRequest(ctx, rules, savePath, qbCategory, videoPath)
+		if !ok {
+			rep.Skipped++
+			return
+		}
+		res, oerr := s.Organize(ctx, req)
+		if oerr != nil {
+			rep.Failed++
+			return
+		}
+		if res.Skipped {
+			rep.Skipped++
+			return
+		}
+		rep.Transferred++
+		rep.Destinations = append(rep.Destinations, res.DestPath)
+	}
+
+	if s.torrents != nil {
+		var torrents []downloader.Torrent
+		var err error
+		if allLister, ok := s.torrents.(allTorrentLister); ok {
+			torrents, err = allLister.ListAllTorrents(ctx)
+		} else {
+			torrents, err = s.torrents.ListTorrents(ctx)
+		}
+		if err != nil {
+			return rep, err
+		}
+		for _, tr := range torrents {
+			if ctx.Err() != nil {
+				return rep, ctx.Err()
+			}
+			if !isCompletedTorrent(tr) {
+				continue
+			}
+			rep.ScannedTorrents++
+			srcRoot := resolveTorrentSourcePath(tr)
+			if srcRoot == "" {
+				continue
+			}
+			files, ferr := collectVideoFiles(srcRoot)
+			if ferr != nil || len(files) == 0 {
+				continue
+			}
+			for _, videoPath := range files {
+				processVideo(videoPath, tr.SavePath, tr.Category)
+			}
+		}
+	}
+
+	// Also scan local watch-folder rules (monitor_type = directory / folder / dir / compatibility / fast).
+	for _, r := range rules {
 		if ctx.Err() != nil {
 			return rep, ctx.Err()
 		}
-		if !isCompletedTorrent(tr) {
+		if !isDirectoryMonitorType(r.MonitorType) {
 			continue
 		}
-		rep.ScannedTorrents++
-
-		srcRoot := resolveTorrentSourcePath(tr)
-		if srcRoot == "" {
+		files, ferr := collectVideoFiles(r.SrcPath)
+		if ferr != nil || len(files) == 0 {
 			continue
 		}
-		files, err := collectVideoFiles(srcRoot)
-		if err != nil || len(files) == 0 {
-			continue
-		}
-
 		for _, videoPath := range files {
-			rep.ScannedFiles++
-			if s.hasSucceededTransfer(ctx, videoPath) {
-				rep.Skipped++
-				continue
-			}
-
-			req, ok := s.buildAutoRequest(ctx, rules, tr, videoPath)
-			if !ok {
-				rep.Skipped++
-				continue
-			}
-			res, oerr := s.Organize(ctx, req)
-			if oerr != nil {
-				rep.Failed++
-				continue
-			}
-			rep.Transferred++
-			rep.Destinations = append(rep.Destinations, res.DestPath)
+			processVideo(videoPath, r.SrcPath, r.Category)
 		}
 	}
 	return rep, nil
 }
 
-func (s *Service) buildAutoRequest(ctx context.Context, rules []DirectoryRule, tr downloader.Torrent, videoPath string) (ManualRequest, bool) {
-	var mediaType, title, year string
-	var season, episode int
+func isDirectoryMonitorType(mt string) bool {
+	switch strings.ToLower(strings.TrimSpace(mt)) {
+	case "directory", "folder", "dir", "compatibility", "fast":
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *Service) buildAutoRequest(ctx context.Context, rules []DirectoryRule, savePath, qbCategory, videoPath string) (ManualRequest, bool) {
+	var mediaType, title, enTitle, year string
+	var videoFormat, videoCodec, audioCodec, resourceTeam string
+	var season, episode, hintTmdbID int
 	if s.pool != nil {
 		if meta, err := s.pool.ParseMetaPath(ctx, videoPath); err == nil {
 			if meta.CNName != "" {
@@ -123,6 +164,7 @@ func (s *Service) buildAutoRequest(ctx context.Context, rules []DirectoryRule, t
 			} else {
 				title = meta.ENName
 			}
+			enTitle = meta.ENName
 			year = meta.Year
 			mediaType = meta.MediaType
 			if meta.BeginSeason != nil {
@@ -131,10 +173,34 @@ func (s *Service) buildAutoRequest(ctx context.Context, rules []DirectoryRule, t
 			if meta.BeginEpisode != nil {
 				episode = int(*meta.BeginEpisode)
 			}
+			if meta.TMDBID != nil && *meta.TMDBID > 0 {
+				hintTmdbID = int(*meta.TMDBID)
+			}
+			videoFormat = meta.ResourcePix
+			videoCodec = meta.VideoEncode
+			audioCodec = meta.AudioEncode
+			resourceTeam = meta.ResourceTeam
 		}
 	}
 
-	rule, matched := matchDirectoryRule(rules, videoPath, tr.SavePath, mediaType)
+	// Resolve real TMDB / LLM metadata BEFORE secondary categorization so genre_ids/origin_country/language are genuine.
+	var rec RecognizedInfo
+	if s.recognizeFn != nil {
+		if matched, err := s.recognizeFn(ctx, filepath.Base(videoPath), title, enTitle, year, mediaType, hintTmdbID); err == nil && matched.TmdbID > 0 {
+			rec = matched
+			if rec.Title != "" {
+				title = rec.Title
+			}
+			if rec.Year != "" {
+				year = rec.Year
+			}
+			if rec.MediaType != "" {
+				mediaType = rec.MediaType
+			}
+		}
+	}
+
+	rule, matched := matchDirectoryRule(rules, videoPath, savePath, mediaType)
 	if !matched {
 		return ManualRequest{}, false
 	}
@@ -145,18 +211,45 @@ func (s *Service) buildAutoRequest(ctx context.Context, rules []DirectoryRule, t
 	if mode == "" {
 		mode = "link"
 	}
-	category := s.resolveSecondaryCategory(ctx, rule, mediaType, title, videoPath, tr.Category)
+	catMeta := CategoryMeta{
+		GenreIDs:         rec.GenreIDs,
+		OriginCountries:  rec.OriginCountries,
+		OriginalLanguage: rec.OriginalLanguage,
+		Year:             year,
+		Haystack:         strings.ToLower(title + " " + rec.OriginalTitle + " " + filepath.Base(videoPath) + " " + qbCategory),
+	}
+	category := s.resolveSecondaryCategory(ctx, rule, mediaType, title, videoPath, qbCategory, catMeta)
 	return ManualRequest{
-		SrcPath:   videoPath,
-		DestRoot:  rule.DestPath,
-		Mode:      mode,
-		MediaType: mediaType,
-		Category:  category,
-		Title:     title,
-		Year:      year,
-		Season:    season,
-		Episode:   episode,
-		WriteNFO:  rule.WriteNFO,
+		SrcPath:          videoPath,
+		DestRoot:         rule.DestPath,
+		Mode:             mode,
+		MediaType:        mediaType,
+		Category:         category,
+		Title:            title,
+		OriginalTitle:    rec.OriginalTitle,
+		Year:             year,
+		ReleaseDate:      rec.ReleaseDate,
+		TmdbID:           rec.TmdbID,
+		IMDbID:           rec.IMDbID,
+		Season:           season,
+		Episode:          episode,
+		Overview:         rec.Overview,
+		PosterPath:       rec.PosterPath,
+		BackdropPath:     rec.BackdropPath,
+		VoteAverage:      rec.VoteAverage,
+		Runtime:          rec.Runtime,
+		GenreIDs:         rec.GenreIDs,
+		Genres:           rec.Genres,
+		Studios:          rec.Studios,
+		OriginCountries:  rec.OriginCountries,
+		OriginalLanguage: rec.OriginalLanguage,
+		Directors:        rec.Directors,
+		Actors:           rec.Actors,
+		VideoFormat:      videoFormat,
+		VideoCodec:       videoCodec,
+		AudioCodec:       audioCodec,
+		ResourceTeam:     resourceTeam,
+		WriteNFO:         rule.WriteNFO,
 	}, true
 }
 
@@ -360,92 +453,15 @@ func isCompletedTorrent(tr downloader.Torrent) bool {
 }
 
 func (s *Service) hasSucceededTransfer(ctx context.Context, srcPath string) bool {
+	var curSize int64
+	if info, err := os.Stat(srcPath); err == nil {
+		curSize = info.Size()
+	}
 	var exists int
-	err := s.store.DB().QueryRowContext(ctx, `SELECT 1 FROM transfer_history WHERE src_path = ? AND (status = 1 OR mode = 'deleted') LIMIT 1`, srcPath).Scan(&exists)
+	err := s.store.DB().QueryRowContext(ctx, `
+		SELECT 1 FROM transfer_history
+		WHERE src_path = ? AND (mode = 'deleted' OR (status = 1 AND (file_size = 0 OR file_size = ?)))
+		LIMIT 1
+	`, srcPath, curSize).Scan(&exists)
 	return err == nil && exists == 1
-}
-
-// resolveSecondaryCategory supports explicit rule categories, qB categories, and simple category.yaml / Classification matching.
-func (s *Service) resolveSecondaryCategory(ctx context.Context, rule DirectoryRule, mediaType, title, srcPath, qbCategory string) string {
-	if !rule.CategoryDir {
-		return ""
-	}
-	if c := sanitizeSegment(rule.Category); c != "" {
-		return c
-	}
-	haystack := strings.ToLower(title + " " + filepath.Base(srcPath) + " " + qbCategory)
-	if rawYAML, ok, _ := s.store.GetSetting(ctx, "category.yaml"); ok && strings.TrimSpace(rawYAML) != "" {
-		if matched := matchCategoryYAML(rawYAML, mediaType, haystack); matched != "" {
-			return matched
-		}
-	}
-	if rawCls, ok, _ := s.store.GetSetting(ctx, "Classification"); ok && strings.TrimSpace(rawCls) != "" {
-		var rules []struct {
-			Name      string `json:"name"`
-			Category  string `json:"category"`
-			MediaType string `json:"media_type"`
-			Keywords  string `json:"keywords"`
-		}
-		if json.Unmarshal([]byte(rawCls), &rules) == nil {
-			for _, cr := range rules {
-				if cr.MediaType != "" && mediaType != "" && cr.MediaType != mediaType {
-					continue
-				}
-				for _, kw := range strings.Split(cr.Keywords, ",") {
-					kw = strings.ToLower(strings.TrimSpace(kw))
-					if kw != "" && strings.Contains(haystack, kw) {
-						cat := cr.Category
-						if cat == "" {
-							cat = cr.Name
-						}
-						return sanitizeSegment(cat)
-					}
-				}
-			}
-		}
-	}
-	if cat := sanitizeSegment(qbCategory); cat != "" && cat != mediaType {
-		return cat
-	}
-	return ""
-}
-
-func matchCategoryYAML(raw, mediaType, haystack string) string {
-	section := ""
-	subCat := ""
-	isTV := mediaType == "电视剧"
-	lines := strings.Split(raw, "\n")
-	for _, rawLine := range lines {
-		trimmed := strings.TrimSpace(rawLine)
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
-			continue
-		}
-		indent := len(rawLine) - len(strings.TrimLeft(rawLine, " \t"))
-		if indent == 0 && strings.HasSuffix(trimmed, ":") {
-			section = strings.ToLower(strings.TrimSuffix(trimmed, ":"))
-			subCat = ""
-			continue
-		}
-		if (section == "movie" && isTV) || (section == "tv" && !isTV && mediaType != "") {
-			continue
-		}
-		if indent > 0 && indent <= 4 && strings.HasSuffix(trimmed, ":") {
-			subCat = strings.TrimSpace(strings.TrimSuffix(trimmed, ":"))
-			continue
-		}
-		if subCat != "" && strings.Contains(trimmed, ":") {
-			parts := strings.SplitN(trimmed, ":", 2)
-			key := strings.TrimSpace(parts[0])
-			vals := strings.Trim(strings.TrimSpace(parts[1]), "'\"")
-			if key == "keywords" || key == "original_language" || key == "origin_country" || key == "genre_ids" {
-				for _, token := range strings.Split(vals, ",") {
-					tok := strings.ToLower(strings.TrimSpace(token))
-					if tok != "" && strings.Contains(haystack, tok) {
-						return sanitizeSegment(subCat)
-					}
-				}
-			}
-		}
-	}
-	return ""
 }

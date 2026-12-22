@@ -48,6 +48,14 @@ type Service struct {
 
 	wxMu     sync.Mutex
 	wxTokens map[string]cachedWeChatToken
+	onSent   func(Event)
+}
+
+// SetOnSent registers a lightweight hook invoked whenever a notification event is recorded/dispatched.
+func (s *Service) SetOnSent(fn func(Event)) {
+	s.wxMu.Lock()
+	s.onSent = fn
+	s.wxMu.Unlock()
 }
 
 func New(st *store.Store) *Service {
@@ -188,6 +196,12 @@ func sanitizeHTTPError(prefix string, err error) error {
 // Send dispatches an event to all enabled channels best-effort and returns the first error encountered.
 func (s *Service) Send(ctx context.Context, ev Event) error {
 	s.recordHistory(ctx, ev)
+	s.wxMu.Lock()
+	cb := s.onSent
+	s.wxMu.Unlock()
+	if cb != nil {
+		cb(ev)
+	}
 	var firstErr error
 	recordErr := func(err error) {
 		if err != nil && firstErr == nil {

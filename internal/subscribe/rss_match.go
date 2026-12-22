@@ -83,7 +83,8 @@ func (s *Service) RunRSSMatchCycle(ctx context.Context) (int, error) {
 			continue
 		}
 
-		for _, cand := range candidates {
+		batch := s.selectNonOverlappingBatch(ctx, sub, candidates, maxTVPushPerCycle)
+		for _, cand := range batch {
 			targetURL := firstNonEmpty(cand.Enclosure, cand.PageURL)
 			if targetURL == "" {
 				continue
@@ -106,7 +107,6 @@ func (s *Service) RunRSSMatchCycle(ctx context.Context) (int, error) {
 			s.markRSSSeen(ctx, sub.ID, cand)
 			s.recordSubmittedTorrent(ctx, sub.ID, cand.Title, targetURL)
 			pushed++
-			break
 		}
 	}
 	return pushed, firstErr
@@ -171,7 +171,8 @@ func (s *Service) filterAndSortCandidates(ctx context.Context, sub Subscription,
 			return nil, err
 		}
 		out = filtered
-	} else if len(sortKeys) > 0 && len(out) > 1 {
+	}
+	if len(sortKeys) > 0 && len(out) > 1 {
 		sorted := append([]indexer.SearchResult(nil), out...)
 		sort.SliceStable(sorted, func(i, j int) bool {
 			return compareByPriorityKeys(sorted[i], sorted[j], sortKeys)
@@ -211,20 +212,42 @@ func matchesSubscriptionRSS(sub Subscription, item indexer.SearchResult, meta mp
 		return false
 	}
 	if hasMeta {
+		if sub.TmdbID > 0 && meta.TMDBID != nil && int(*meta.TMDBID) == sub.TmdbID {
+			if sub.Type == "电视剧" && sub.Season > 0 && meta.BeginSeason != nil && int(*meta.BeginSeason) != sub.Season {
+				return false
+			}
+			return true
+		}
 		if sub.Year != "" && meta.Year != "" && sub.Year != meta.Year {
 			return false
 		}
 		if sub.Type == "电视剧" && sub.Season > 0 && meta.BeginSeason != nil && int(*meta.BeginSeason) != sub.Season {
 			return false
 		}
+		parsedAny := false
 		for _, candidateName := range []string{meta.CNName, meta.ENName, meta.OriginalName} {
-			if norm := normalizeMatchKey(candidateName); norm != "" && (norm == target || strings.Contains(norm, target)) {
+			norm := normalizeMatchKey(candidateName)
+			if norm == "" {
+				continue
+			}
+			parsedAny = true
+			if norm == target {
 				return true
 			}
 		}
+		if parsedAny {
+			// WASM parsed a clean media name and it did not match — reject instead of loose substring match.
+			return false
+		}
 	}
-	titleNorm := normalizeMatchKey(item.Title)
-	return strings.Contains(titleNorm, target)
+	if containsBoundedTitle(item.Title, sub.Name) {
+		return true
+	}
+	if len([]rune(target)) >= 4 {
+		titleNorm := normalizeMatchKey(item.Title)
+		return strings.Contains(titleNorm, target)
+	}
+	return false
 }
 
 func rssSeenKey(subID string, item indexer.SearchResult) string {

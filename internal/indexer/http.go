@@ -191,6 +191,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/search/media/{id}", s.handleSearchMedia)
 	mux.HandleFunc("GET /api/v1/search/media/{id}/stream", s.handleSearchMediaStream)
 	mux.HandleFunc("GET /api/v1/search/last", s.handleSearchLast)
+	mux.HandleFunc("GET /api/v1/search/last/context", s.handleSearchLastContext)
 	mux.HandleFunc("GET /api/v1/site/resource/{id}", s.handleBrowseSiteResources)
 }
 
@@ -207,7 +208,12 @@ func (s *Service) handleSearchTitle(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	s.setLast(res)
+	s.setLastWithParams(res, map[string]any{
+		"keyword":     kw,
+		"mtype":       mt,
+		"sites":       sites,
+		"result_type": "torrent",
+	})
 	httpx.OK(w, s.toContextCards(r.Context(), res))
 }
 
@@ -227,8 +233,41 @@ func (s *Service) handleSearchMedia(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	s.setLast(res)
+	s.setLastWithParams(res, map[string]any{
+		"media_id":    idStr,
+		"tmdbid":      tmdbID,
+		"title":       title,
+		"mtype":       mt,
+		"sites":       sites,
+		"result_type": "torrent",
+	})
 	httpx.OK(w, s.toContextCards(r.Context(), res))
+}
+
+func (s *Service) setLastWithParams(res []SearchResult, params map[string]any) {
+	s.mu.Lock()
+	s.lastResult = append([]SearchResult(nil), res...)
+	s.lastParams = params
+	s.mu.Unlock()
+}
+
+func (s *Service) handleSearchLastContext(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	cp := make([]SearchResult, len(s.lastResult))
+	copy(cp, s.lastResult)
+	params := map[string]any{}
+	for k, v := range s.lastParams {
+		params[k] = v
+	}
+	s.mu.Unlock()
+	cards := s.toContextCards(r.Context(), cp)
+	httpx.OK(w, map[string]any{
+		"params":  params,
+		"results": cards,
+		"diagnostics": map[string]any{
+			"total": len(cards),
+		},
+	})
 }
 
 func (s *Service) handleSearchLast(w http.ResponseWriter, r *http.Request) {

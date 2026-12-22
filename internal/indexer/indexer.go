@@ -45,6 +45,7 @@ type Service struct {
 
 	mu         sync.Mutex
 	lastResult []SearchResult
+	lastParams map[string]any
 }
 
 func New(st *store.Store, pool *mpcore.Pool) *Service {

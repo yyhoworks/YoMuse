@@ -142,3 +142,50 @@ func TestPoolFilterAndRSSAndConcurrency(t *testing.T) {
 		t.Fatalf("concurrent parse error: %v", err)
 	}
 }
+
+func TestPoolWarmupAfterWorkerReplacement(t *testing.T) {
+	ctx := context.Background()
+	pool, err := NewPoolFromFile(ctx, testWasmPath(t), 2)
+	if err != nil {
+		t.Fatalf("NewPoolFromFile: %v", err)
+	}
+	defer pool.Close(ctx)
+
+	if err := pool.WarmupOptions(ctx, "v1", MetaOptions{CustomWords: []string{`OldAlias => `}}); err != nil {
+		t.Fatalf("initial WarmupOptions: %v", err)
+	}
+
+	// Poison worker[0] by closing its underlying WASM module directly, simulating a timeout/trap.
+	pool.workersMu.RLock()
+	orig0 := pool.workers[0]
+	pool.workersMu.RUnlock()
+	if err := orig0.mod.Close(ctx); err != nil {
+		t.Fatalf("close worker[0]: %v", err)
+	}
+
+	// Drain/trigger calls across both workers so the poisoned worker is checked out and replaced.
+	for i := 0; i < 4; i++ {
+		_, _ = pool.ParseMetaBatch(ctx, []MetaItem{{Title: "三体 S01E01 2160p.mkv", IsFile: true}})
+	}
+
+	pool.workersMu.RLock()
+	after0 := pool.workers[0]
+	pool.workersMu.RUnlock()
+	if after0 == orig0 || after0.mod.IsClosed() {
+		t.Fatalf("expected pool.workers[0] to be updated to a live replacement worker")
+	}
+
+	// Subsequent WarmupOptions must succeed across all workers AND take effect on the replaced worker.
+	if err := pool.WarmupOptions(ctx, "v2", MetaOptions{CustomWords: []string{`\[HotWordSwap\] => 凡人修仙传`}}); err != nil {
+		t.Fatalf("WarmupOptions after replacement failed: %v", err)
+	}
+	for i := 0; i < 6; i++ {
+		res, err := pool.ParseMetaBatch(ctx, []MetaItem{{Title: "[HotWordSwap] S01E05 2160p.mkv", IsFile: true}})
+		if err != nil {
+			t.Fatalf("ParseMetaBatch after warmup iter %d: %v", i, err)
+		}
+		if len(res) != 1 || res[0].CNName != "凡人修仙传" {
+			t.Fatalf("expected replaced worker to receive hot-updated custom words, got %+v", res)
+		}
+	}
+}

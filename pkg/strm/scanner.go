@@ -26,6 +26,7 @@ type RunRequest struct {
 	Mode          string // "full" | "incremental" | "dir"
 	DryRun        bool
 	CopySubtitles bool
+	CopyNFO       bool
 	MaxDepth      int // defaults to 16 if <= 0
 	// Existing maps mediaID -> known file size for incremental skip checks.
 	Existing map[string]int64
@@ -49,6 +50,7 @@ type RunResult struct {
 	Updated       int      `json:"updated"`
 	Skipped       int      `json:"skipped"`
 	Subtitles     int      `json:"subtitles"`
+	NFOs          int      `json:"nfos,omitempty"`
 	Errors        int      `json:"errors"`
 	PlannedFiles  []string `json:"planned_files,omitempty"`
 	FailureDetail []string `json:"failure_detail,omitempty"`
@@ -171,8 +173,13 @@ func (g *Generator) Run(ctx context.Context, req RunRequest) (RunResult, error) 
 				if oldSize, ok := req.Existing[mediaID]; ok && oldSize == e.Size {
 					if _, statErr := os.Stat(destPath); statErr == nil {
 						res.Skipped++
-						if req.CopySubtitles {
-							g.copyMatchingSubtitles(ctx, req, cur.rel, safe, entries, &res, true)
+						if !req.DryRun {
+							if req.CopySubtitles {
+								g.copyMatchingSubtitles(ctx, req, cur.rel, safe, entries, &res, true)
+							}
+							if req.CopyNFO {
+								g.copyMatchingNFOs(ctx, req, cur.rel, safe, entries, &res, true)
+							}
 						}
 						continue
 					}
@@ -221,6 +228,12 @@ func (g *Generator) Run(ctx context.Context, req RunRequest) (RunResult, error) 
 			if req.CopySubtitles {
 				g.copyMatchingSubtitles(ctx, req, cur.rel, safe, entries, &res, false)
 			}
+			if req.CopyNFO {
+				g.copyMatchingNFOs(ctx, req, cur.rel, safe, entries, &res, false)
+			}
+		}
+		if req.CopyNFO && !req.DryRun {
+			g.copyDirLevelNFOs(ctx, req, cur.rel, entries, &res, req.Mode == "incremental")
 		}
 		if req.OnProgress != nil {
 			req.OnProgress(res)
@@ -268,6 +281,64 @@ func (g *Generator) copyMatchingSubtitles(ctx context.Context, req RunRequest, r
 			res.Subtitles++
 			emitLog(req.OnLog, "info", "同步字幕: /%s", strings.TrimPrefix(path.Join(rel, safeSub), "/"))
 		}
+	}
+}
+
+func (g *Generator) copyMatchingNFOs(ctx context.Context, req RunRequest, rel, videoName string, entries []cloud.Entry, res *RunResult, onlyMissing bool) {
+	videoStem := strings.TrimSuffix(videoName, path.Ext(videoName))
+	for _, f := range entries {
+		if f.Dir || !IsNFOExt(f.Name) {
+			continue
+		}
+		nfoStem := strings.TrimSuffix(f.Name, path.Ext(f.Name))
+		if !strings.EqualFold(nfoStem, videoStem) {
+			continue
+		}
+		g.syncOneNFO(ctx, req, rel, f, res, onlyMissing)
+	}
+}
+
+func (g *Generator) copyDirLevelNFOs(ctx context.Context, req RunRequest, rel string, entries []cloud.Entry, res *RunResult, onlyMissing bool) {
+	for _, f := range entries {
+		if f.Dir || !IsNFOExt(f.Name) {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(f.Name)) {
+		case "tvshow.nfo", "movie.nfo", "season.nfo":
+			g.syncOneNFO(ctx, req, rel, f, res, onlyMissing)
+		}
+	}
+}
+
+func (g *Generator) syncOneNFO(ctx context.Context, req RunRequest, rel string, f cloud.Entry, res *RunResult, onlyMissing bool) {
+	safeNFO, err := SafeName(f.Name)
+	if err != nil {
+		return
+	}
+	nfoDest := filepath.Join(req.OutputDir, filepath.FromSlash(rel), safeNFO)
+	if onlyMissing {
+		if _, statErr := os.Stat(nfoDest); statErr == nil {
+			return
+		}
+	}
+	target, err := g.Clouds.Resolve(ctx, cloud.Media{Account: req.Account.ID, RemoteID: f.ID, PickCode: f.PickCode, Name: safeNFO})
+	if err != nil {
+		res.Errors++
+		g.appendErr(req.OnLog, res, fmt.Sprintf("NFO 解析失败 %s: %v", safeNFO, err))
+		return
+	}
+	body, err := g.downloadSidecar(ctx, target, 2<<20)
+	if err != nil {
+		res.Errors++
+		g.appendErr(req.OnLog, res, fmt.Sprintf("NFO 下载失败 %s: %v", safeNFO, err))
+		return
+	}
+	if created, changed, err := AtomicPublish(nfoDest, body); err != nil {
+		res.Errors++
+		g.appendErr(req.OnLog, res, fmt.Sprintf("NFO 写入失败 %s: %v", safeNFO, err))
+	} else if created || changed {
+		res.NFOs++
+		emitLog(req.OnLog, "info", "同步 NFO: /%s", strings.TrimPrefix(path.Join(rel, safeNFO), "/"))
 	}
 }
 

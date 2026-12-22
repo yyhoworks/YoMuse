@@ -369,10 +369,48 @@ func wireEventBridges(
 			EpisodeAirDates: info.EpisodeAirDates,
 		}, nil
 	})
+	subSvc.SetAltTitleProvider(discSvc.LookupAltTitles)
 	subSvc.SetNotifier(func(c context.Context, title, text string) {
 		_ = notifySvc.Send(c, notify.Event{Type: "Subscribe", Title: title, Text: text})
 	})
 	subSvc.SetEventDispatcher(tbSvc.DispatchEvent)
+
+	trSvc.SetRecognizer(func(c context.Context, rawTitle, hintTitle, hintEN, hintYear, hintType string, hintTmdbID int) (transfer.RecognizedInfo, error) {
+		rec, err := discSvc.RecognizeMedia(c, rawTitle, hintTitle, hintEN, hintYear, hintType, hintTmdbID)
+		if err != nil {
+			return transfer.RecognizedInfo{}, err
+		}
+		dirs := make([]transfer.CreditPerson, 0, len(rec.Directors))
+		for _, d := range rec.Directors {
+			dirs = append(dirs, transfer.CreditPerson{ID: d.ID, Name: d.Name, Role: d.Role, ProfilePath: d.ProfilePath})
+		}
+		actors := make([]transfer.CreditPerson, 0, len(rec.Actors))
+		for _, a := range rec.Actors {
+			actors = append(actors, transfer.CreditPerson{ID: a.ID, Name: a.Name, Role: a.Role, ProfilePath: a.ProfilePath})
+		}
+		return transfer.RecognizedInfo{
+			TmdbID:           rec.TmdbID,
+			Title:            rec.Title,
+			OriginalTitle:    rec.OriginalTitle,
+			Year:             rec.Year,
+			ReleaseDate:      rec.ReleaseDate,
+			MediaType:        rec.MediaType,
+			Overview:         rec.Overview,
+			PosterPath:       rec.PosterPath,
+			BackdropPath:     rec.BackdropPath,
+			VoteAverage:      rec.VoteAverage,
+			Runtime:          rec.Runtime,
+			GenreIDs:         rec.GenreIDs,
+			Genres:           rec.Genres,
+			Studios:          rec.Studios,
+			OriginCountries:  rec.OriginCountries,
+			OriginalLanguage: rec.OriginalLanguage,
+			IMDbID:           rec.IMDbID,
+			Directors:        dirs,
+			Actors:           actors,
+		}, nil
+	})
+	trSvc.SetSeasonDetailFetcher(discSvc.FetchSeasonDetail)
 
 	dlSvc.SetOnTorrentAdded(func(c context.Context, ev downloader.TorrentAddedEvent) {
 		tbSvc.DispatchEvent(c, toolbox.EventDownloadAdded, map[string]any{
@@ -386,6 +424,7 @@ func wireEventBridges(
 		})
 	})
 	trSvc.SetOnTransferDone(func(c context.Context, res transfer.Result, req transfer.ManualRequest) {
+		subSvc.SyncLackEpisodesOnTransfer(c, req.TmdbID, req.MediaType, req.Season, req.Episode, req.Title)
 		tbSvc.DispatchEvent(c, toolbox.EventTransferDone, map[string]any{
 			"title":     req.Title,
 			"year":      req.Year,

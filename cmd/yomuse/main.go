@@ -33,7 +33,7 @@ import (
 	"github.com/yyhoworks/YoMuse/internal/transfer"
 )
 
-var Version = "v0.6.0"
+var Version = "v0.7.0"
 
 func envOr(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
@@ -183,6 +183,9 @@ func main() {
 
 	sysSvc := system.New(ctx, st, pool, Version, logs)
 	notifySvc := notify.New(st)
+	notifySvc.SetOnSent(func(ev notify.Event) {
+		sysSvc.PublishSystemMessage(ev.Type, ev.Title, ev.Text)
+	})
 	dlSvc := downloader.New(st)
 	dlSvc.SetBaseContext(ctx)
 	siteSvc := site.New(st)
@@ -191,11 +194,6 @@ func main() {
 	})
 	siteSvc.SetRescheduleCallback(sysSvc.RescheduleJob)
 	dlSvc.SetSiteProvider(siteSvc)
-	sysSvc.SetOnSettingSaved(func(key string) {
-		if key == "ToolQBAutoClean" {
-			dlSvc.ClearSiteVerifyCache()
-		}
-	})
 	defer dlSvc.Wait()
 	idxSvc := indexer.New(st, pool)
 	discSvc := discover.New(st, pool, sysSvc.CacheKey, func(c context.Context, raw string) (string, string, int, error) {
@@ -204,6 +202,14 @@ func main() {
 	subSvc := subscribe.New(st, idxSvc, dlSvc)
 	trSvc := transfer.New(st, pool, notifySvc, sysSvc.CacheKey)
 	trSvc.SetTorrentLister(dlSvc)
+	sysSvc.SetOnSettingSaved(func(key string) {
+		if key == "ToolQBAutoClean" {
+			dlSvc.ClearSiteVerifyCache()
+		}
+		if key == "Directories" {
+			trSvc.ReloadDirectoryWatcher()
+		}
+	})
 	cloudSvc, err := cloudstrm.New(st, envOr("YOMUSE_BASE_URL", "http://127.0.0.1:8798"))
 	if err != nil {
 		log.Fatalf("init cloudstrm service: %v", err)
@@ -263,6 +269,7 @@ func main() {
 	})
 	sysSvc.StartScheduler(ctx)
 	tbSvc.StartScheduler(ctx)
+	trSvc.StartDirectoryWatcher(ctx)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {

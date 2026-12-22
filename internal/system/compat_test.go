@@ -144,12 +144,27 @@ func TestCompatZero404Endpoints(t *testing.T) {
 		"/api/v1/system/settings?setting_key=CustomReleaseGroups",
 		"/api/v1/notification/channels",
 		"/api/v1/notification/channels/notification-accounts",
-		"/api/v1/mfa/passkey/list",
+		"/api/v1/media/classification/history",
+		"/api/v1/history/download",
+		"/api/v1/transfer/tasks/manual-reviews",
+		"/api/v1/system/database/backups",
 	} {
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, ep, nil))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s expected 200, got %d: %s", ep, rec.Code, rec.Body.String())
+		}
+	}
+	for _, retired := range []string{
+		"/api/v1/plugin/agent_pets",
+		"/api/v1/github/community",
+		"/api/v1/mfa/passkey/list",
+		"/api/v1/message/webpush/public-key",
+	} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, retired, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("retired stub %s should return 404, got %d", retired, rec.Code)
 		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yyhoworks/YoMuse/internal/httpx"
@@ -41,6 +42,10 @@ type Service struct {
 	cacheKeyFn func() string
 	llmFallFn  func(context.Context, string) (string, string, int, error)
 	client     *http.Client
+
+	recogMu    sync.RWMutex
+	recogCache map[string]cachedRecognized
+	mappingMu  sync.Mutex
 }
 
 func New(st *store.Store, pool *mpcore.Pool, cacheKeyFn func() string, llmFn func(context.Context, string) (string, string, int, error)) *Service {
@@ -50,6 +55,7 @@ func New(st *store.Store, pool *mpcore.Pool, cacheKeyFn func() string, llmFn fun
 		cacheKeyFn: cacheKeyFn,
 		llmFallFn:  llmFn,
 		client:     &http.Client{Timeout: 15 * time.Second},
+		recogCache: map[string]cachedRecognized{},
 	}
 }
 
@@ -189,6 +195,11 @@ func ExtraCNDiscoverSources() []map[string]any {
 }
 
 func (s *Service) fetchCNDiscover(ctx context.Context, source string, page int) []MediaCard {
+	if source == "bilibili" {
+		if cards := s.fetchBilibiliPGC(ctx, page); len(cards) > 0 {
+			return cards
+		}
+	}
 	q := url.Values{"page": {strconv.Itoa(max(1, page))}, "sort_by": {"popularity.desc"}, "with_original_language": {"zh"}}
 	ep := "/discover/tv"
 	switch source {
@@ -257,18 +268,11 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/media/search", s.handleMediaSearch)
 	mux.HandleFunc("POST /api/v1/media/status", s.handleMediaStatus)
 	mux.HandleFunc("GET /api/v1/media/recognize", s.handleRecognize)
-	mux.HandleFunc("GET /api/v1/media/groups/{id}", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, []any{})
-	})
-	mux.HandleFunc("GET /api/v1/media/group/seasons/{id}", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, []any{})
-	})
-	mux.HandleFunc("GET /api/v1/media/seasons", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, []any{})
-	})
-	mux.HandleFunc("POST /api/v1/media/mapping/match", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, nil)
-	})
+	mux.HandleFunc("GET /api/v1/media/groups/{id}", s.handleMediaGroups)
+	mux.HandleFunc("GET /api/v1/media/group/seasons/{id}", s.handleMediaGroupSeasons)
+	mux.HandleFunc("GET /api/v1/media/seasons", s.handleMediaSeasons)
+	mux.HandleFunc("GET /api/v1/media/mapping", s.handleMediaMapping)
+	mux.HandleFunc("POST /api/v1/media/mapping/match", s.handleMatchMediaMapping)
 	mux.HandleFunc("GET /api/v1/tmdb/credits/{id}/{type}", s.handleTMDBCredits)
 	mux.HandleFunc("GET /api/v1/tmdb/similar/{id}/{type}", s.handleTMDBSimilar)
 	mux.HandleFunc("GET /api/v1/tmdb/{id}/{season}", s.handleTMDBSeasonEpisodes)
@@ -281,17 +285,9 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 		}
 		httpx.OK(w, s.fetchDoubanCollection(r.Context(), slug, label, 1))
 	})
-	mux.HandleFunc("GET /api/v1/bangumi/credits/{id}", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, []any{})
-	})
+	mux.HandleFunc("GET /api/v1/bangumi/credits/{id}", s.handleBangumiCredits)
 	mux.HandleFunc("GET /api/v1/bangumi/recommend/{id}", func(w http.ResponseWriter, r *http.Request) {
 		httpx.OK(w, s.fetchBangumiCalendar(r.Context(), 1))
-	})
-	mux.HandleFunc("GET /api/v1/anilist/credits/{id}", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, []any{})
-	})
-	mux.HandleFunc("GET /api/v1/anilist/recommend/{id}", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, []any{})
 	})
 	mux.HandleFunc("GET /api/v1/media/{id}", s.handleMediaDetail)
 }
@@ -401,7 +397,8 @@ func (s *Service) handleRecognize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var meta any
-	var searchTitle, searchYear, searchType string
+	var searchTitle, searchEN, searchYear, searchType string
+	var hintTmdbID int
 	if s.pool != nil {
 		if batch, err := s.pool.ParseMetaBatch(r.Context(), []mpcore.MetaItem{{Title: title, Subtitle: subtitle}}); err == nil && len(batch) > 0 {
 			res := batch[0]
@@ -411,22 +408,33 @@ func (s *Service) handleRecognize(w http.ResponseWriter, r *http.Request) {
 			} else if res.ENName != "" {
 				searchTitle = res.ENName
 			}
+			searchEN = res.ENName
 			searchYear = res.Year
 			searchType = res.MediaType
+			if res.TMDBID != nil && *res.TMDBID > 0 {
+				hintTmdbID = int(*res.TMDBID)
+			}
 		}
 	}
 	if searchTitle == "" {
 		searchTitle = title
 	}
-	cards, _ := s.SearchTMDB(r.Context(), searchTitle, searchYear, searchType)
 	var matched *MediaCard
-	if len(cards) > 0 {
-		matched = &cards[0]
-	} else if s.llmFallFn != nil {
-		if llmTitle, llmYear, _, err := s.llmFallFn(r.Context(), title); err == nil && llmTitle != "" {
-			if retryCards, _ := s.SearchTMDB(r.Context(), llmTitle, llmYear, searchType); len(retryCards) > 0 {
-				matched = &retryCards[0]
-			}
+	if rec, err := s.RecognizeMedia(r.Context(), title, searchTitle, searchEN, searchYear, searchType, hintTmdbID); err == nil && rec.TmdbID > 0 {
+		matched = &MediaCard{
+			Source:        "themoviedb",
+			MediaSource:   "themoviedb",
+			MediaID:       strconv.Itoa(rec.TmdbID),
+			Type:          rec.MediaType,
+			Title:         rec.Title,
+			OriginalTitle: rec.OriginalTitle,
+			Year:          rec.Year,
+			TmdbID:        rec.TmdbID,
+			Overview:      rec.Overview,
+			PosterPath:    rec.PosterPath,
+			BackdropPath:  rec.BackdropPath,
+			VoteAverage:   rec.VoteAverage,
+			MediaIDKey:    "tmdb",
 		}
 	}
 	httpx.OK(w, map[string]any{

@@ -3,7 +3,6 @@ package downloader
 import (
 	"encoding/json"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/yyhoworks/YoMuse/internal/httpx"
@@ -26,7 +25,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 }
 
 func (s *Service) handleList(w http.ResponseWriter, r *http.Request) {
-	list, err := s.ListTorrents(r.Context())
+	list, err := s.ListAllTorrents(r.Context())
 	if err != nil {
 		httpx.OK(w, []any{})
 		return
@@ -124,17 +123,15 @@ func (s *Service) handleAdd(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	httpx.OKMessage(w, "已推送到 qBittorrent", map[string]any{"added": true, "hit_and_run": isHR})
+	dlLabel := "qBittorrent"
+	if def, ok := s.DefaultDownloaderEndpoint(r.Context()); ok && def.Name != "" {
+		dlLabel = def.Name
+	}
+	httpx.OKMessage(w, "已推送到 "+dlLabel, map[string]any{"added": true, "hit_and_run": isHR, "downloader": dlLabel})
 }
 
 func (s *Service) handleStart(w http.ResponseWriter, r *http.Request) {
-	form := url.Values{"hashes": {r.PathValue("hash")}}
-	// Support qBittorrent v5 (/start) with fallback to v4 (/resume).
-	_, code, err := s.postForm(r.Context(), "/api/v2/torrents/start", form)
-	if err != nil && code == http.StatusNotFound {
-		_, _, err = s.postForm(r.Context(), "/api/v2/torrents/resume", form)
-	}
-	if err != nil {
+	if err := s.ControlTorrent(r.Context(), r.PathValue("hash"), "start", false); err != nil {
 		httpx.Fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
@@ -142,13 +139,7 @@ func (s *Service) handleStart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleStop(w http.ResponseWriter, r *http.Request) {
-	form := url.Values{"hashes": {r.PathValue("hash")}}
-	// Support qBittorrent v5 (/stop) with fallback to v4 (/pause).
-	_, code, err := s.postForm(r.Context(), "/api/v2/torrents/stop", form)
-	if err != nil && code == http.StatusNotFound {
-		_, _, err = s.postForm(r.Context(), "/api/v2/torrents/pause", form)
-	}
-	if err != nil {
+	if err := s.ControlTorrent(r.Context(), r.PathValue("hash"), "stop", false); err != nil {
 		httpx.Fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
@@ -156,7 +147,7 @@ func (s *Service) handleStop(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleDelete(w http.ResponseWriter, r *http.Request) {
-	if _, _, err := s.postForm(r.Context(), "/api/v2/torrents/delete", url.Values{"hashes": {r.PathValue("hash")}, "deleteFiles": {"true"}}); err != nil {
+	if err := s.ControlTorrent(r.Context(), r.PathValue("hash"), "delete", true); err != nil {
 		httpx.Fail(w, http.StatusBadGateway, err.Error())
 		return
 	}

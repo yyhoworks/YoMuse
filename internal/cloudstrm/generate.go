@@ -139,6 +139,7 @@ func (s *Service) StartGenerate(ctx context.Context, req GenerateRequest) (store
 				Mode:          mode,
 				DryRun:        dryRun,
 				CopySubtitles: rule.SyncSubtitles,
+				CopyNFO:       rule.SyncNFO,
 				Existing:      existing,
 				OnMedia:       onMedia,
 				OnLog: func(level, msg string) {
@@ -169,6 +170,7 @@ func (s *Service) StartGenerate(ctx context.Context, req GenerateRequest) (store
 						Updated:      base.Updated + p.Updated,
 						Skipped:      base.Skipped + p.Skipped,
 						Subtitles:    base.Subtitles + p.Subtitles,
+						NFOs:         base.NFOs + p.NFOs,
 						Errors:       base.Errors + p.Errors,
 					})
 				}
@@ -183,6 +185,7 @@ func (s *Service) StartGenerate(ctx context.Context, req GenerateRequest) (store
 			total.Updated += res.Updated
 			total.Skipped += res.Skipped
 			total.Subtitles += res.Subtitles
+			total.NFOs += res.NFOs
 			total.Errors += res.Errors
 			for _, fd := range res.FailureDetail {
 				if len(total.FailureDetail) < 20 {

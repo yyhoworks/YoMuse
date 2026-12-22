@@ -15,7 +15,10 @@ func (s *Service) registerCompatRoutes(mux *http.ServeMux) {
 		httpx.OK(w, map[string]any{"status": "ok"})
 	})
 	mux.HandleFunc("GET /api/v1/system/update/status", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, map[string]any{"updates": []any{}})
+		httpx.OK(w, map[string]any{
+			"current_version": s.version,
+			"updates":         []any{},
+		})
 	})
 	mux.HandleFunc("GET /api/v1/system/settings", s.handleQuerySystemSettings)
 	s.registerNotificationRoutes(mux)
@@ -40,12 +43,6 @@ func (s *Service) registerCompatRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/login/github-auth/status", s.handleGithubAuthStatus)
 	mux.HandleFunc("POST /api/v1/github/auth/manual", s.handleGithubAuthManual)
 	mux.HandleFunc("DELETE /api/v1/github/auth/token", s.handleGithubAuthDelete)
-	mux.HandleFunc("GET /api/v1/github/community", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, nil)
-	})
-	mux.HandleFunc("GET /api/v1/message/webpush/public-key", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, map[string]any{"public_key": ""})
-	})
 	mux.HandleFunc("GET /api/v1/message/notification", s.handleListBellNotifications)
 	mux.HandleFunc("DELETE /api/v1/message/notification", s.handleClearBellNotifications)
 	mux.HandleFunc("GET /api/v1/download/clients", s.handleDownloadClients)
@@ -77,34 +74,17 @@ func (s *Service) registerCompatRoutes(mux *http.ServeMux) {
 		}
 		httpx.OK(w, body)
 	})
-	mux.HandleFunc("GET /api/v1/system/usage/statistic", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, map[string]any{})
-	})
-	mux.HandleFunc("GET /api/v1/system/database/backups", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, []any{})
-	})
+	mux.HandleFunc("GET /api/v1/system/usage/statistic", s.handleUsageStatistic)
+	mux.HandleFunc("GET /api/v1/system/database/backups", s.handleDatabaseBackups)
 	mux.HandleFunc("POST /api/v1/llm/manage", s.handleLLMManage)
 	mux.HandleFunc("POST /api/v1/notification/manage", s.handleUnsupportedManageAction(""))
 	mux.HandleFunc("POST /api/v1/storage/manage", s.handleStorageManage)
-	mux.HandleFunc("GET /api/v1/plugin/agent_pets", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, []any{})
-	})
 	mux.HandleFunc("GET /api/v1/system/identifiers", func(w http.ResponseWriter, r *http.Request) {
 		raw, _, _ := s.store.GetSetting(r.Context(), "CustomIdentifiers")
 		httpx.OK(w, parseStringList(raw))
 	})
-	mux.HandleFunc("GET /api/v1/mfa/passkey/list", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, []any{})
-	})
-	mux.HandleFunc("GET /api/v1/transfer/tasks/manual-reviews", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, []any{})
-	})
-	mux.HandleFunc("GET /api/v1/history/download", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, []any{})
-	})
-	mux.HandleFunc("GET /api/v1/search/last/context", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, map[string]any{})
-	})
+	mux.HandleFunc("GET /api/v1/transfer/tasks/manual-reviews", s.handleManualReviews)
+	mux.HandleFunc("GET /api/v1/history/download", s.handleDownloadHistory)
 	mux.HandleFunc("GET /api/v1/rule/custom", func(w http.ResponseWriter, r *http.Request) {
 		raw, _, _ := s.store.GetSetting(r.Context(), "CustomFilterRules")
 		var v any
@@ -129,13 +109,8 @@ func (s *Service) registerCompatRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/media/classification/policy", s.handleGetClassificationPolicy)
 	mux.HandleFunc("PUT /api/v1/media/classification/policy", s.handlePutClassificationPolicy)
 	mux.HandleFunc("GET /api/v1/media/classification/fields", s.handleGetClassificationFields)
-	mux.HandleFunc("GET /api/v1/media/classification/history", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, map[string]any{"revision": 1, "items": []any{}})
-	})
+	mux.HandleFunc("GET /api/v1/media/classification/history", s.handleGetClassificationHistory)
 	mux.HandleFunc("GET /api/v1/media/category", s.handleGetMediaCategory)
-	mux.HandleFunc("GET /api/v1/media/mapping", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, []any{})
-	})
 	mux.HandleFunc("GET /api/v1/mediaserver/library", s.handleMediaServerLibrary)
 	mux.HandleFunc("GET /api/v1/mediaserver/latest", s.handleMediaServerLatest)
 	mux.HandleFunc("GET /api/v1/mediaserver/playing", s.handleMediaServerPlaying)
@@ -221,30 +196,6 @@ func (s *Service) handleGetPublicSetting(w http.ResponseWriter, r *http.Request)
 	s.handleGetSetting(w, r)
 }
 
-func (s *Service) handleMessageStream(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	flusher, _ := w.(http.Flusher)
-	_, _ = fmt.Fprint(w, ": connected\n\n")
-	if flusher != nil {
-		flusher.Flush()
-	}
-	ticker := time.NewTicker(25 * time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-r.Context().Done():
-			return
-		case <-ticker.C:
-			_, _ = fmt.Fprint(w, ": ping\n\n")
-			if flusher != nil {
-				flusher.Flush()
-			}
-		}
-	}
-}
-
 func (s *Service) handleGetClassificationPolicy(w http.ResponseWriter, r *http.Request) {
 	if raw, ok, _ := s.store.GetSetting(r.Context(), "MediaClassificationPolicy"); ok && strings.TrimSpace(raw) != "" {
 		var envelope struct {
@@ -299,21 +250,82 @@ func (s *Service) handlePutClassificationPolicy(w http.ResponseWriter, r *http.R
 		httpx.Fail(w, http.StatusBadRequest, "无效的分类策略配置")
 		return
 	}
-	// Persist into the same canonical MediaClassificationPolicy envelope read by GET.
-	envelope := map[string]any{"active": body}
+	// Support both ClassificationPolicyPublishRequest ({ expected_revision, policy: {...} })
+	// and direct policy objects for backward compatibility.
+	policy := body
+	if nested, ok := body["policy"].(map[string]any); ok && nested != nil {
+		policy = nested
+	}
+	if _, ok := policy["categories"]; !ok || policy["categories"] == nil {
+		policy["categories"] = []any{}
+	}
+	if _, ok := policy["rules"]; !ok || policy["rules"] == nil {
+		policy["rules"] = []any{}
+	}
+
+	// Persist into the canonical MediaClassificationPolicy envelope with full policy snapshots per revision.
+	envelope := map[string]any{"active": policy}
+	rev := 1
+	var history []map[string]any
 	if raw, ok, _ := s.store.GetSetting(r.Context(), "MediaClassificationPolicy"); ok && strings.TrimSpace(raw) != "" {
 		var existing map[string]any
 		if json.Unmarshal([]byte(raw), &existing) == nil {
-			existing["active"] = body
+			if prevRev, ok := existing["revision"].(float64); ok && int(prevRev) >= 1 {
+				rev = int(prevRev) + 1
+			}
+			if rawHist, ok := existing["history"].([]any); ok {
+				for _, item := range rawHist {
+					if hm, ok := item.(map[string]any); ok {
+						history = append(history, hm)
+					}
+				}
+			}
 			envelope = existing
 		}
 	}
+	policy["revision"] = rev
+	policy["updated_at"] = time.Now().Format(time.RFC3339)
+
+	// Deep clone full policy snapshot for ClassificationPolicyControlPanel history & rollback rendering.
+	var snap map[string]any
+	if rawSnap, err := json.Marshal(policy); err == nil {
+		_ = json.Unmarshal(rawSnap, &snap)
+	}
+	if snap != nil {
+		history = append([]map[string]any{snap}, history...)
+		if len(history) > 20 {
+			history = history[:20]
+		}
+	}
+	envelope["active"] = policy
+	envelope["revision"] = rev
+	envelope["history"] = history
 	b, _ := json.Marshal(envelope)
 	if err := s.store.SetSetting(r.Context(), "MediaClassificationPolicy", string(b)); err != nil {
 		httpx.Fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	httpx.OK(w, body)
+	httpx.OK(w, policy)
+}
+
+func (s *Service) handleGetClassificationHistory(w http.ResponseWriter, r *http.Request) {
+	rev := 1
+	items := []map[string]any{}
+	if raw, ok, _ := s.store.GetSetting(r.Context(), "MediaClassificationPolicy"); ok && strings.TrimSpace(raw) != "" {
+		var existing struct {
+			Revision int              `json:"revision"`
+			History  []map[string]any `json:"history"`
+		}
+		if json.Unmarshal([]byte(raw), &existing) == nil {
+			if existing.Revision > 0 {
+				rev = existing.Revision
+			}
+			if existing.History != nil {
+				items = existing.History
+			}
+		}
+	}
+	httpx.OK(w, map[string]any{"revision": rev, "items": items})
 }
 
 func (s *Service) handleGetClassificationFields(w http.ResponseWriter, _ *http.Request) {

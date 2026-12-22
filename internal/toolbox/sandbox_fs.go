@@ -42,6 +42,112 @@ func isFilesystemRoot(cleaned string) bool {
 	return cleaned == "" || cleaned == "." || filepath.Dir(cleaned) == cleaned
 }
 
+var protectedCoreFiles = map[string]bool{
+	"secret.key":       true,
+	"auth.key":         true,
+	"play.key":         true,
+	"yomuse.db":        true,
+	"yomuse.db-wal":    true,
+	"yomuse.db-shm":    true,
+	"yomuse.db-journal": true,
+	"muvyo.db":         true,
+	"muvyo.db-wal":     true,
+	"muvyo.db-shm":     true,
+	"yolink.db":        true,
+	"yolink.db-wal":    true,
+	"yolink.db-shm":    true,
+}
+
+func resolveCanonicalPath(p string) string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		abs = filepath.Clean(p)
+	}
+	if realPath, err := filepath.EvalSymlinks(abs); err == nil {
+		return filepath.Clean(realPath)
+	}
+	// Walk up to the nearest existing ancestor to catch symlinked parent directories for not-yet-created files.
+	cur := abs
+	var tail []string
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return filepath.Clean(abs)
+		}
+		tail = append([]string{filepath.Base(cur)}, tail...)
+		cur = parent
+		if realParent, err := filepath.EvalSymlinks(cur); err == nil {
+			parts := append([]string{realParent}, tail...)
+			return filepath.Clean(filepath.Join(parts...))
+		}
+	}
+}
+
+func pathContains(parent, child string) bool {
+	rel, err := filepath.Rel(parent, child)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (!strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel))
+}
+
+func protectedDataDirs(env *scriptExecEnv) []string {
+	rawDirs := []string{"/data"}
+	if envDir := strings.TrimSpace(os.Getenv("YOMUSE_DATA_DIR")); envDir != "" {
+		rawDirs = append(rawDirs, envDir)
+	}
+	if env != nil && env.svc != nil && env.svc.store != nil {
+		if d := strings.TrimSpace(env.svc.store.DataDir()); d != "" {
+			rawDirs = append(rawDirs, d)
+		}
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(rawDirs))
+	for _, d := range rawDirs {
+		c := resolveCanonicalPath(d)
+		key := strings.ToLower(c)
+		if c != "" && !seen[key] {
+			seen[key] = true
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func isProtectedCoreTarget(canonical string, dataDirs []string) bool {
+	base := strings.ToLower(filepath.Base(canonical))
+	if !protectedCoreFiles[base] {
+		return false
+	}
+	dir := filepath.Clean(filepath.Dir(canonical))
+	for _, dd := range dataDirs {
+		if strings.EqualFold(dir, dd) {
+			return true
+		}
+	}
+	return false
+}
+
+func guardFSPath(env *scriptExecEnv, rawPath string, isDelete, recursive bool) (string, error) {
+	clean, err := sanitizeFSPath(rawPath)
+	if err != nil {
+		return "", err
+	}
+	canonical := resolveCanonicalPath(clean)
+	dataDirs := protectedDataDirs(env)
+	if isProtectedCoreTarget(canonical, dataDirs) {
+		return "", errors.New("安全保护：禁止脚本访问 YoMuse 核心密钥或数据库文件")
+	}
+	if isDelete {
+		for _, dd := range dataDirs {
+			if strings.EqualFold(canonical, dd) || (recursive && pathContains(canonical, dd)) {
+				return "", errors.New("安全保护：禁止脚本删除 YoMuse 核心数据目录")
+			}
+		}
+	}
+	return clean, nil
+}
+
 // attachJSContextFSBindings exposes full practical filesystem operations under permission tiers:
 // - fs.read: list, stat, readText
 // - fs.write: writeText, mkdir, rename, link, copy
@@ -54,7 +160,7 @@ func attachJSContextFSBindings(vm *goja.Runtime, obj *goja.Object, env *scriptEx
 		if err := env.requirePerm(PermFSRead); err != nil {
 			panic(vm.NewGoError(err))
 		}
-		clean, err := sanitizeFSPath(dirPath)
+		clean, err := guardFSPath(env, dirPath, false, false)
 		if err != nil {
 			panic(vm.NewGoError(err))
 		}
@@ -62,8 +168,13 @@ func attachJSContextFSBindings(vm *goja.Runtime, obj *goja.Object, env *scriptEx
 		if err != nil {
 			panic(vm.NewGoError(err))
 		}
+		dataDirs := protectedDataDirs(env)
 		out := make([]SandboxFSEntry, 0, len(entries))
 		for _, de := range entries {
+			full := filepath.Join(clean, de.Name())
+			if isProtectedCoreTarget(resolveCanonicalPath(full), dataDirs) {
+				continue
+			}
 			info, ierr := de.Info()
 			var size, mod int64
 			if ierr == nil {
@@ -73,7 +184,7 @@ func attachJSContextFSBindings(vm *goja.Runtime, obj *goja.Object, env *scriptEx
 			out = append(out, SandboxFSEntry{
 				Exists:  true,
 				Name:    de.Name(),
-				Path:    filepath.Join(clean, de.Name()),
+				Path:    full,
 				IsDir:   de.IsDir(),
 				Size:    size,
 				ModTime: mod,
@@ -86,7 +197,7 @@ func attachJSContextFSBindings(vm *goja.Runtime, obj *goja.Object, env *scriptEx
 		if err := env.requirePerm(PermFSRead); err != nil {
 			panic(vm.NewGoError(err))
 		}
-		clean, err := sanitizeFSPath(rawPath)
+		clean, err := guardFSPath(env, rawPath, false, false)
 		if err != nil {
 			panic(vm.NewGoError(err))
 		}
@@ -111,7 +222,7 @@ func attachJSContextFSBindings(vm *goja.Runtime, obj *goja.Object, env *scriptEx
 		if err := env.requirePerm(PermFSRead); err != nil {
 			panic(vm.NewGoError(err))
 		}
-		clean, err := sanitizeFSPath(rawPath)
+		clean, err := guardFSPath(env, rawPath, false, false)
 		if err != nil {
 			panic(vm.NewGoError(err))
 		}
@@ -144,7 +255,7 @@ func attachJSContextFSBindings(vm *goja.Runtime, obj *goja.Object, env *scriptEx
 		if err := env.requirePerm(PermFSWrite); err != nil {
 			panic(vm.NewGoError(err))
 		}
-		clean, err := sanitizeFSPath(rawPath)
+		clean, err := guardFSPath(env, rawPath, false, false)
 		if err != nil {
 			panic(vm.NewGoError(err))
 		}
@@ -168,7 +279,7 @@ func attachJSContextFSBindings(vm *goja.Runtime, obj *goja.Object, env *scriptEx
 		if err := env.requirePerm(PermFSWrite); err != nil {
 			panic(vm.NewGoError(err))
 		}
-		clean, err := sanitizeFSPath(rawPath)
+		clean, err := guardFSPath(env, rawPath, false, false)
 		if err != nil {
 			panic(vm.NewGoError(err))
 		}
@@ -189,11 +300,11 @@ func attachJSContextFSBindings(vm *goja.Runtime, obj *goja.Object, env *scriptEx
 		if err := env.requirePerm(PermFSWrite); err != nil {
 			panic(vm.NewGoError(err))
 		}
-		oldPath, err := sanitizeFSPath(rawOld)
+		oldPath, err := guardFSPath(env, rawOld, true, true)
 		if err != nil {
 			panic(vm.NewGoError(err))
 		}
-		newPath, err := sanitizeFSPath(rawNew)
+		newPath, err := guardFSPath(env, rawNew, true, true)
 		if err != nil {
 			panic(vm.NewGoError(err))
 		}
@@ -217,11 +328,11 @@ func attachJSContextFSBindings(vm *goja.Runtime, obj *goja.Object, env *scriptEx
 		if err := env.requirePerm(PermFSWrite); err != nil {
 			panic(vm.NewGoError(err))
 		}
-		src, err := sanitizeFSPath(rawSrc)
+		src, err := guardFSPath(env, rawSrc, false, false)
 		if err != nil {
 			panic(vm.NewGoError(err))
 		}
-		dst, err := sanitizeFSPath(rawDst)
+		dst, err := guardFSPath(env, rawDst, false, false)
 		if err != nil {
 			panic(vm.NewGoError(err))
 		}
@@ -245,11 +356,11 @@ func attachJSContextFSBindings(vm *goja.Runtime, obj *goja.Object, env *scriptEx
 		if err := env.requirePerm(PermFSWrite); err != nil {
 			panic(vm.NewGoError(err))
 		}
-		src, err := sanitizeFSPath(rawSrc)
+		src, err := guardFSPath(env, rawSrc, false, false)
 		if err != nil {
 			panic(vm.NewGoError(err))
 		}
-		dst, err := sanitizeFSPath(rawDst)
+		dst, err := guardFSPath(env, rawDst, false, false)
 		if err != nil {
 			panic(vm.NewGoError(err))
 		}
@@ -276,18 +387,18 @@ func attachJSContextFSBindings(vm *goja.Runtime, obj *goja.Object, env *scriptEx
 		if len(call.Arguments) == 0 || goja.IsUndefined(call.Arguments[0]) || goja.IsNull(call.Arguments[0]) {
 			panic(vm.NewGoError(errors.New("文件路径不能为空")))
 		}
-		clean, err := sanitizeFSPath(call.Argument(0).String())
-		if err != nil {
-			panic(vm.NewGoError(err))
-		}
-		if isFilesystemRoot(clean) {
-			panic(vm.NewGoError(errors.New("防呆保护：禁止删除文件系统根目录")))
-		}
 		recursive := false
 		if len(call.Arguments) > 1 && !goja.IsUndefined(call.Arguments[1]) && !goja.IsNull(call.Arguments[1]) {
 			if opts, ok := call.Argument(1).Export().(map[string]any); ok {
 				recursive = toBool(opts["recursive"])
 			}
+		}
+		clean, err := guardFSPath(env, call.Argument(0).String(), true, recursive)
+		if err != nil {
+			panic(vm.NewGoError(err))
+		}
+		if isFilesystemRoot(clean) {
+			panic(vm.NewGoError(errors.New("防呆保护：禁止删除文件系统根目录")))
 		}
 		if env.dryRun {
 			env.appendLog("info", fmt.Sprintf("[DRY-RUN] ctx.fs.remove(%q, recursive=%v)", clean, recursive))

@@ -33,6 +33,11 @@ func IsSubtitleExt(name string) bool {
 	return subtitleExtensions[strings.ToLower(path.Ext(name))]
 }
 
+// IsNFOExt reports whether name is a Kodi/Emby .nfo metadata file.
+func IsNFOExt(name string) bool {
+	return strings.EqualFold(path.Ext(name), ".nfo")
+}
+
 // IsNonMediaExt reports whether name has a supported metadata/artwork sidecar extension.
 func IsNonMediaExt(name string) bool {
 	return nonMediaExtensions[strings.ToLower(path.Ext(name))]
