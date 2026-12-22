@@ -39,10 +39,6 @@ func (s *Service) registerCompatRoutes(mux *http.ServeMux) {
 		httpx.OK(w, out)
 	})
 	mux.HandleFunc("GET /api/v1/system/setting/public/{key}", s.handleGetPublicSetting)
-	mux.HandleFunc("GET /api/v1/github/auth/status", s.handleGithubAuthStatus)
-	mux.HandleFunc("GET /api/v1/login/github-auth/status", s.handleGithubAuthStatus)
-	mux.HandleFunc("POST /api/v1/github/auth/manual", s.handleGithubAuthManual)
-	mux.HandleFunc("DELETE /api/v1/github/auth/token", s.handleGithubAuthDelete)
 	mux.HandleFunc("GET /api/v1/message/notification", s.handleListBellNotifications)
 	mux.HandleFunc("DELETE /api/v1/message/notification", s.handleClearBellNotifications)
 	mux.HandleFunc("GET /api/v1/download/clients", s.handleDownloadClients)
@@ -74,35 +70,15 @@ func (s *Service) registerCompatRoutes(mux *http.ServeMux) {
 		}
 		httpx.OK(w, body)
 	})
+	mux.HandleFunc("DELETE /api/v1/mediaserver/account-bindings/{server}", s.handleDeleteMediaServerAccountBinding)
 	mux.HandleFunc("GET /api/v1/system/usage/statistic", s.handleUsageStatistic)
-	mux.HandleFunc("GET /api/v1/system/database/backups", s.handleDatabaseBackups)
+	s.registerBackupRoutes(mux)
 	mux.HandleFunc("POST /api/v1/llm/manage", s.handleLLMManage)
-	mux.HandleFunc("POST /api/v1/notification/manage", s.handleUnsupportedManageAction(""))
 	mux.HandleFunc("POST /api/v1/storage/manage", s.handleStorageManage)
-	mux.HandleFunc("GET /api/v1/system/identifiers", func(w http.ResponseWriter, r *http.Request) {
-		raw, _, _ := s.store.GetSetting(r.Context(), "CustomIdentifiers")
-		httpx.OK(w, parseStringList(raw))
-	})
 	mux.HandleFunc("GET /api/v1/transfer/tasks/manual-reviews", s.handleManualReviews)
 	mux.HandleFunc("GET /api/v1/history/download", s.handleDownloadHistory)
-	mux.HandleFunc("GET /api/v1/rule/custom", func(w http.ResponseWriter, r *http.Request) {
-		raw, _, _ := s.store.GetSetting(r.Context(), "CustomFilterRules")
-		var v any
-		if json.Unmarshal([]byte(raw), &v) == nil && v != nil {
-			httpx.OK(w, v)
-			return
-		}
-		httpx.OK(w, []any{})
-	})
-	mux.HandleFunc("GET /api/v1/rule/groups", func(w http.ResponseWriter, r *http.Request) {
-		raw, _, _ := s.store.GetSetting(r.Context(), "FilterRuleGroups")
-		var v any
-		if json.Unmarshal([]byte(raw), &v) == nil && v != nil {
-			httpx.OK(w, v)
-			return
-		}
-		httpx.OK(w, []any{})
-	})
+	mux.HandleFunc("DELETE /api/v1/history/download", s.handleDeleteDownloadHistory)
+	s.registerRuleRoutes(mux)
 	mux.HandleFunc("GET /api/v1/system/message", s.handleMessageStream)
 	mux.HandleFunc("GET /api/v1/system/img/{cache}", s.handleImageProxy)
 	mux.HandleFunc("GET /api/v1/system/cache/image", s.handleImageProxy)
@@ -110,11 +86,13 @@ func (s *Service) registerCompatRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/v1/media/classification/policy", s.handlePutClassificationPolicy)
 	mux.HandleFunc("GET /api/v1/media/classification/fields", s.handleGetClassificationFields)
 	mux.HandleFunc("GET /api/v1/media/classification/history", s.handleGetClassificationHistory)
+	s.registerClassificationExtraRoutes(mux)
 	mux.HandleFunc("GET /api/v1/media/category", s.handleGetMediaCategory)
 	mux.HandleFunc("GET /api/v1/mediaserver/library", s.handleMediaServerLibrary)
 	mux.HandleFunc("GET /api/v1/mediaserver/latest", s.handleMediaServerLatest)
 	mux.HandleFunc("GET /api/v1/mediaserver/playing", s.handleMediaServerPlaying)
 	mux.HandleFunc("GET /api/v1/mediaserver/episodes", s.handleMediaServerEpisodes)
+	mux.HandleFunc("GET /api/v1/mediaserver/play/{id}", s.handleMediaServerPlay)
 	mux.HandleFunc("GET /api/v1/mediaserver/exists", s.handleMediaServerExists)
 	mux.HandleFunc("POST /api/v1/mediaserver/exists_remote", s.handleMediaServerExistsRemote)
 	mux.HandleFunc("POST /api/v1/mediaserver/notexists", s.handleMediaServerNotExists)
@@ -253,6 +231,14 @@ func (s *Service) handlePutClassificationPolicy(w http.ResponseWriter, r *http.R
 	// Support both ClassificationPolicyPublishRequest ({ expected_revision, policy: {...} })
 	// and direct policy objects for backward compatibility.
 	policy := body
+	var expectedRev int
+	hasExpected := false
+	if rawExp, ok := body["expected_revision"]; ok && rawExp != nil {
+		if f, ok := rawExp.(float64); ok && int(f) > 0 {
+			expectedRev = int(f)
+			hasExpected = true
+		}
+	}
 	if nested, ok := body["policy"].(map[string]any); ok && nested != nil {
 		policy = nested
 	}
@@ -263,27 +249,25 @@ func (s *Service) handlePutClassificationPolicy(w http.ResponseWriter, r *http.R
 		policy["rules"] = []any{}
 	}
 
-	// Persist into the canonical MediaClassificationPolicy envelope with full policy snapshots per revision.
-	envelope := map[string]any{"active": policy}
-	rev := 1
-	var history []map[string]any
-	if raw, ok, _ := s.store.GetSetting(r.Context(), "MediaClassificationPolicy"); ok && strings.TrimSpace(raw) != "" {
-		var existing map[string]any
-		if json.Unmarshal([]byte(raw), &existing) == nil {
-			if prevRev, ok := existing["revision"].(float64); ok && int(prevRev) >= 1 {
-				rev = int(prevRev) + 1
-			}
-			if rawHist, ok := existing["history"].([]any); ok {
-				for _, item := range rawHist {
-					if hm, ok := item.(map[string]any); ok {
-						history = append(history, hm)
-					}
-				}
-			}
-			envelope = existing
-		}
+	s.rulesMu.Lock()
+	defer s.rulesMu.Unlock()
+
+	_, curRev, history := s.loadClassificationEnvelope(r.Context())
+	if hasExpected && expectedRev != curRev {
+		httpx.RawJSON(w, http.StatusConflict, map[string]any{
+			"success": false,
+			"message": "分类策略版本已变化，请刷新后重试",
+			"data": map[string]any{
+				"code":              "classification_revision_conflict",
+				"expected_revision": expectedRev,
+				"current_revision":  curRev,
+			},
+		})
+		return
 	}
-	policy["revision"] = rev
+
+	nextRev := curRev + 1
+	policy["revision"] = nextRev
 	policy["updated_at"] = time.Now().Format(time.RFC3339)
 
 	// Deep clone full policy snapshot for ClassificationPolicyControlPanel history & rollback rendering.
@@ -297,9 +281,11 @@ func (s *Service) handlePutClassificationPolicy(w http.ResponseWriter, r *http.R
 			history = history[:20]
 		}
 	}
-	envelope["active"] = policy
-	envelope["revision"] = rev
-	envelope["history"] = history
+	envelope := map[string]any{
+		"active":   policy,
+		"revision": nextRev,
+		"history":  history,
+	}
 	b, _ := json.Marshal(envelope)
 	if err := s.store.SetSetting(r.Context(), "MediaClassificationPolicy", string(b)); err != nil {
 		httpx.Fail(w, http.StatusInternalServerError, err.Error())
@@ -325,7 +311,39 @@ func (s *Service) handleGetClassificationHistory(w http.ResponseWriter, r *http.
 			}
 		}
 	}
-	httpx.OK(w, map[string]any{"revision": rev, "items": items})
+	httpx.OK(w, map[string]any{"revision": rev, "active_revision": rev, "items": items})
+}
+
+func (s *Service) handleDeleteMediaServerAccountBinding(w http.ResponseWriter, r *http.Request) {
+	server := strings.TrimSpace(decodePathParam(r, "server"))
+	if server == "" {
+		httpx.Fail(w, http.StatusBadRequest, "缺少媒体服务器标识")
+		return
+	}
+	raw, ok, _ := s.store.GetSetting(r.Context(), "MediaServerAccountBindings")
+	if !ok || strings.TrimSpace(raw) == "" {
+		httpx.OK(w, map[string]any{"deleted": true})
+		return
+	}
+	var list []map[string]any
+	if json.Unmarshal([]byte(raw), &list) != nil {
+		httpx.OK(w, map[string]any{"deleted": true})
+		return
+	}
+	filtered := make([]map[string]any, 0, len(list))
+	for _, item := range list {
+		if strings.EqualFold(strings.TrimSpace(fmt.Sprint(item["server"])), server) ||
+			strings.EqualFold(strings.TrimSpace(fmt.Sprint(item["name"])), server) {
+			continue
+		}
+		filtered = append(filtered, item)
+	}
+	b, _ := json.Marshal(filtered)
+	if err := s.store.SetSetting(r.Context(), "MediaServerAccountBindings", string(b)); err != nil {
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httpx.OK(w, map[string]any{"deleted": true})
 }
 
 func (s *Service) handleGetClassificationFields(w http.ResponseWriter, _ *http.Request) {
@@ -385,71 +403,6 @@ func parseCategoryYAMLToClassification(raw string) []map[string]any {
 	return out
 }
 
-func maskSecretToken(tok string) string {
-	tok = strings.TrimSpace(tok)
-	if len(tok) <= 8 {
-		return "****"
-	}
-	return tok[:4] + "****" + tok[len(tok)-4:]
-}
-
-func (s *Service) buildGithubAuthStatus(r *http.Request) map[string]any {
-	tok, ok, _ := s.store.GetSetting(r.Context(), "GITHUB_TOKEN")
-	tok = strings.TrimSpace(tok)
-	if !ok || tok == "" {
-		return map[string]any{
-			"configured":            false,
-			"valid":                 nil,
-			"source":                nil,
-			"login":                 nil,
-			"masked_token":          nil,
-			"expires_at":            nil,
-			"needs_reauthorization": false,
-		}
-	}
-	return map[string]any{
-		"configured":            true,
-		"valid":                 nil,
-		"source":                "manual",
-		"login":                 nil,
-		"masked_token":          maskSecretToken(tok),
-		"expires_at":            nil,
-		"needs_reauthorization": false,
-	}
-}
-
-func (s *Service) handleGithubAuthStatus(w http.ResponseWriter, r *http.Request) {
-	httpx.OK(w, s.buildGithubAuthStatus(r))
-}
-
-func (s *Service) handleGithubAuthManual(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Token string `json:"token"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		httpx.Fail(w, http.StatusBadRequest, "无效的 GitHub Token 请求")
-		return
-	}
-	tok := strings.TrimSpace(body.Token)
-	if tok == "" {
-		httpx.Fail(w, http.StatusBadRequest, "GitHub Token 不能为空")
-		return
-	}
-	if err := s.store.SetSetting(r.Context(), "GITHUB_TOKEN", tok); err != nil {
-		httpx.Fail(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	httpx.OK(w, s.buildGithubAuthStatus(r))
-}
-
-func (s *Service) handleGithubAuthDelete(w http.ResponseWriter, r *http.Request) {
-	if err := s.store.SetSetting(r.Context(), "GITHUB_TOKEN", ""); err != nil {
-		httpx.Fail(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	httpx.OK(w, map[string]any{"cleared": true})
-}
-
 func isSensitiveSettingKey(key string) bool {
 	u := strings.ToUpper(strings.TrimSpace(key))
 	for _, kw := range []string{"PASSWORD", "SECRET", "TOKEN", "API_KEY", "APIKEY", "COOKIE", "CREDENTIAL"} {
@@ -491,25 +444,6 @@ func redactNestedSecrets(v any) (any, bool) {
 		return out, redacted
 	default:
 		return v, false
-	}
-}
-
-func (s *Service) handleUnsupportedManageAction(listField string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Action string `json:"action"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		act := strings.ToLower(strings.TrimSpace(body.Action))
-		if act == "" || act == "list" || act == "status" || act == "get" {
-			if listField != "" {
-				httpx.OK(w, map[string]any{listField: []any{}, "items": []any{}})
-				return
-			}
-			httpx.OK(w, map[string]any{})
-			return
-		}
-		httpx.Fail(w, http.StatusNotImplemented, "当前操作在 YOMUSE 轻量模式暂不支持")
 	}
 }
 

@@ -172,12 +172,10 @@ async function loadCacheData(showSuccess = false) {
   const requestId = ++cacheLoadRequestId
   try {
     loading.value = true
-    const [responseData, musicData] = await Promise.all([
+    const [responseData] = await Promise.all([
       api.get<RecognitionCacheData>(TMDB_CACHE_ENDPOINT),
-      musicEnabled.value
-        ? api.get<MusicRecognitionCacheData>(MUSIC_CACHE_ENDPOINT)
-        : Promise.resolve({ count: 0, recognized: 0, unrecognized: 0, data: [] }),
     ])
+    const musicData: MusicRecognitionCacheData = { count: 0, recognized: 0, unrecognized: 0, data: [] }
     if (requestId !== cacheLoadRequestId) return
     cacheData.value = {
       ...responseData,
@@ -224,7 +222,7 @@ async function clearAllCache() {
 
   try {
     loading.value = true
-    await Promise.all(clearTargets.map(endpoint => api.delete<null>(endpoint, { feedback: 'silent' })))
+    await api.delete<null>(TMDB_CACHE_ENDPOINT, { feedback: 'silent' })
     $toast.success(t('setting.cache.clearSuccess'))
     await loadCacheData()
     selectedItems.value = []
@@ -242,9 +240,9 @@ async function deleteCacheItem(key: string) {
   await api.delete<null>(`${TMDB_CACHE_ENDPOINT}/${encodeURIComponent(key)}`, { feedback: 'silent' })
 }
 
-/** 请求接口删除指定音乐识别缓存。 */
-async function deleteMusicCacheItem(key: string) {
-  await api.delete<null>(`${MUSIC_CACHE_ENDPOINT}/${encodeURIComponent(key)}`, { feedback: 'silent' })
+/** YoMuse 不启用音乐识别缓存。 */
+async function deleteMusicCacheItem(key?: string) {
+  void key
 }
 
 /** 删除两个表格中选中的识别缓存。 */

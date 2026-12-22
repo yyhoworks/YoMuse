@@ -216,30 +216,19 @@ func TestEnvAndGithubAuthStatusEndpoints(t *testing.T) {
 		t.Fatalf("expected int intervals, got %#v / %#v", envResp.Data["COOKIECLOUD_INTERVAL"], envResp.Data["SUBSCRIBE_RSS_INTERVAL"])
 	}
 
-	// Verify GitHub token status lifecycle without exposing raw token on /api/v1/system/env.
-	recManual := httptest.NewRecorder()
-	mux.ServeHTTP(recManual, httptest.NewRequest(http.MethodPost, "/api/v1/github/auth/manual", strings.NewReader(`{"token":"ghp_demo1234567890abcd"}`)))
-	if recManual.Code != http.StatusOK {
-		t.Fatalf("POST github manual expected 200, got %d: %s", recManual.Code, recManual.Body.String())
+	// Verify GitHub auth routes are retired (404) and raw GITHUB_TOKEN never leaks on /api/v1/system/env.
+	if err := st.SetSetting(t.Context(), "GITHUB_TOKEN", "ghp_demo1234567890abcd"); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(recManual.Body.String(), `"configured":true`) || !strings.Contains(recManual.Body.String(), `"ghp_****abcd"`) {
-		t.Fatalf("unexpected masked github status: %s", recManual.Body.String())
+	recRetiredGH := httptest.NewRecorder()
+	mux.ServeHTTP(recRetiredGH, httptest.NewRequest(http.MethodGet, "/api/v1/github/auth/status", nil))
+	if recRetiredGH.Code != http.StatusNotFound {
+		t.Fatalf("retired github/auth/status expected 404, got %d", recRetiredGH.Code)
 	}
 	recEnvAfter := httptest.NewRecorder()
 	mux.ServeHTTP(recEnvAfter, httptest.NewRequest(http.MethodGet, "/api/v1/system/env", nil))
 	if strings.Contains(recEnvAfter.Body.String(), "ghp_demo1234567890abcd") {
 		t.Fatalf("raw GITHUB_TOKEN must not leak in /api/v1/system/env")
-	}
-
-	recDel := httptest.NewRecorder()
-	mux.ServeHTTP(recDel, httptest.NewRequest(http.MethodDelete, "/api/v1/github/auth/token", nil))
-	if recDel.Code != http.StatusOK {
-		t.Fatalf("DELETE github token expected 200, got %d", recDel.Code)
-	}
-	recStatus := httptest.NewRecorder()
-	mux.ServeHTTP(recStatus, httptest.NewRequest(http.MethodGet, "/api/v1/github/auth/status", nil))
-	if !strings.Contains(recStatus.Body.String(), `"configured":false`) {
-		t.Fatalf("expected configured=false after delete, got %s", recStatus.Body.String())
 	}
 
 	// Verify Emby image path restriction and nested setting secret redaction.

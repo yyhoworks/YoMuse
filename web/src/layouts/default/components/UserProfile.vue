@@ -10,7 +10,6 @@ import { useTheme } from 'vuetify'
 import { SUPPORTED_LOCALES, SupportedLocale } from '@/types/i18n'
 import { getCurrentLocale, setI18nLanguage } from '@/plugins/i18n'
 import type { ThemeSwitcherTheme } from '@layouts/types'
-import { useConfirm } from '@/composables/useConfirm'
 import { usePWA, type UIMode } from '@/composables/usePWA'
 import {
   readThemeCustomizerSettings,
@@ -18,18 +17,13 @@ import {
   useThemeCustomizer,
   type ThemeCustomizerSettings,
 } from '@/composables/useThemeCustomizer'
-import { useSystemRestartStatus } from '@/composables/useSystemRestart'
-import { useSystemUpdateStatus } from '@/composables/useSystemUpdateStatus'
 import { buildUserPermissionContext, hasPermission } from '@/utils/permission'
-import type { SystemUpdateItemStatus } from '@/api/types'
 import { useNativeGlobalAction, type NativePanelEntry, type NativePanelSource } from '@/native/registry'
 import { nativeChromeActive } from '@/native/layout'
 import { nativeProfileAvatar } from '@/native/profile'
 
 const AboutDialog = defineAsyncComponent(() => import('@/components/dialog/AboutDialog.vue'))
 const CustomCssDialog = defineAsyncComponent(() => import('@/components/dialog/CustomCssDialog.vue'))
-const ProgressDialog = defineAsyncComponent(() => import('@/components/dialog/ProgressDialog.vue'))
-const UserAuthDialog = defineAsyncComponent(() => import('@/components/dialog/UserAuthDialog.vue'))
 
 // 认证 Store
 const authStore = useAuthStore()
@@ -70,31 +64,10 @@ const showLanguageMenu = ref(false)
 // 自定义CSS
 const customCSS = ref('')
 
-// 重启轮询控制标识
-const restartPollingId = ref<number | null>(null)
-const { isRestarting, startSystemRestart, finishSystemRestart } = useSystemRestartStatus()
-const {
-  status: systemUpdateStatus,
-  startPolling: startSystemUpdatePolling,
-  stopPolling: stopSystemUpdatePolling,
-  requestMenuUpdate,
-} = useSystemUpdateStatus()
-let progressDialogController: ReturnType<typeof openSharedDialog> | null = null
-let siteAuthDialogController: ReturnType<typeof openSharedDialog> | null = null
 let customCssDialogController: ReturnType<typeof openSharedDialog> | null = null
 
-// 确认框
-const { createConfirm } = useConfirm()
-
-/** 清理会话及重启状态；只有用户主动退出才撤销通知绑定。 */
+/** 清理会话状态；只有用户主动退出才撤销通知绑定。 */
 function resetSession(explicitLogout = false) {
-  // 清理重启相关状态
-  finishSystemRestart()
-  if (restartPollingId.value) {
-    clearTimeout(restartPollingId.value)
-    restartPollingId.value = null
-  }
-
   // 清除登录状态信息
   if (explicitLogout) authStore.logout()
   else authStore.resetSession()
@@ -108,148 +81,11 @@ function logout() {
   resetSession(true)
 }
 
-/** 打开重启进度共享弹窗。 */
-function showRestartProgress() {
-  progressDialogController?.close()
-  progressDialogController = openSharedDialog(ProgressDialog, { text: t('app.restarting') }, {}, { closeOn: false })
-}
-
-/** 关闭重启进度共享弹窗。 */
-function closeRestartProgress() {
-  progressDialogController?.close()
-  progressDialogController = null
-}
-
-/** 检测服务状态 */
-async function checkServiceStatus(): Promise<boolean> {
-  try {
-    await api.get<null>('system/ping', { timeout: 3000, feedback: 'silent' })
-    return true
-  } catch {
-    // 探测失败表示服务尚未就绪，交由既有轮询间隔重试。
-    return false
-  }
-}
-
-/** 轮询检测服务恢复状态 */
-async function pollServiceStatus() {
-  // 如果已经有轮询在运行，先清除
-  if (restartPollingId.value) {
-    clearTimeout(restartPollingId.value)
-    restartPollingId.value = null
-  }
-
-  // 最大重试次数（约3分钟）
-  const maxRetries = 60
-  let retryCount = 0
-
-  const poll = async () => {
-    // 如果不在重启状态，停止轮询
-    if (!isRestarting.value) {
-      return
-    }
-
-    retryCount++
-    const isServiceUp = await checkServiceStatus()
-
-    if (isServiceUp) {
-      // 服务已恢复，重新登录只清理会话，不撤销本机及配对网页的通知绑定。
-      finishSystemRestart()
-      closeRestartProgress()
-      restartPollingId.value = null
-
-      setTimeout(() => {
-        resetSession()
-      }, 1000)
-      return
-    }
-
-    if (retryCount >= maxRetries) {
-      // 超时未恢复，清理状态并提示用户
-      finishSystemRestart()
-      closeRestartProgress()
-      restartPollingId.value = null
-      $toast.error(t('app.restartTimeout'))
-      return
-    }
-
-    // 继续轮询，每3秒检测一次
-    restartPollingId.value = setTimeout(poll, 3000) as unknown as number
-  }
-
-  // 开始轮询
-  poll()
-}
-
-/** 执行重启操作 */
-async function restart() {
-  if (!canAdmin.value) return
-
-  // 设置重启状态（全局共享，供离线探测和连接提示抑制）
-  startSystemRestart()
-
-  // 调用API重启
-  try {
-    // 显示等待框
-    showRestartProgress()
-    await api.get<null>('system/restart')
-  } catch (error) {
-    // 重启失败，清理状态
-    finishSystemRestart()
-    closeRestartProgress()
-    $toast.error(t('app.restartFailed'))
-    console.error(error)
-    return
-  }
-
-  // 重启请求成功，开始轮询检测服务状态
-  setTimeout(() => {
-    pollServiceStatus()
-  }, 5000)
-}
-
-/** 显示重启确认对话框 */
-async function showRestartDialog() {
-  if (!canAdmin.value) return
-
-  const isConfirmed = await createConfirm({
-    type: 'warn',
-    title: t('app.confirmRestart'),
-    content: t('app.restartTip'),
-  })
-
-  if (!isConfirmed) return
-
-  await restart()
-}
-
-/** 显示站点认证共享弹窗。 */
-function showSiteAuthDialog() {
-  if (!canAdmin.value || userLevel.value >= 2) return
-
-  siteAuthDialogController?.close()
-  siteAuthDialogController = openSharedDialog(
-    UserAuthDialog,
-    {},
-    {
-      done: siteAuthDone,
-    },
-    { closeOn: ['close', 'update:modelValue'] },
-  )
-}
-
 /** 显示关于共享弹窗。 */
 function showAboutDialog() {
   if (!canAdmin.value) return
 
   openSharedDialog(AboutDialog, {}, {}, { closeOn: ['close', 'update:modelValue'] })
-}
-
-/** 用户站点认证成功后关闭弹窗并退出登录。 */
-function siteAuthDone() {
-  siteAuthDialogController?.close()
-  siteAuthDialogController = null
-  resetSession()
 }
 
 // 从用户 Store中获取信息
@@ -258,7 +94,6 @@ const userPermissions = computed(() => buildUserPermissionContext(userStore.supe
 const canAdmin = computed(() => hasPermission(userPermissions.value, 'admin'))
 const userName = computed(() => userStore.userName)
 const avatar = computed(() => userStore.avatar || avatar1)
-const userLevel = computed(() => userStore.level)
 const nativeAvatar = ref<string>()
 // 仅 App 接管后准备原生头像；切换账号、头像或退出时作废迟到的缩略图。
 watch(
@@ -270,49 +105,6 @@ watch(
     if (!active) return
     const image = await nativeProfileAvatar(reference)
     if (!stale) nativeAvatar.value = image
-  },
-  { immediate: true },
-)
-
-const systemUpdateItems = computed<SystemUpdateItemStatus[]>(() => {
-  if (systemUpdateStatus.value?.updates?.length) return systemUpdateStatus.value.updates
-  if (!systemUpdateStatus.value) return []
-  return [
-    {
-      type: 'application',
-      state: systemUpdateStatus.value.state,
-      current_version: systemUpdateStatus.value.current_version,
-      version: systemUpdateStatus.value.version,
-      frontend_version: systemUpdateStatus.value.frontend_version,
-      downloaded_bytes: systemUpdateStatus.value.downloaded_bytes,
-      total_bytes: systemUpdateStatus.value.total_bytes,
-      progress: systemUpdateStatus.value.progress,
-      error: systemUpdateStatus.value.error,
-      can_update: systemUpdateStatus.value.can_update,
-      can_install: systemUpdateStatus.value.can_install,
-    },
-  ]
-})
-
-const systemUpdateMenuItems = computed(() =>
-  systemUpdateItems.value.filter(item => ['available', 'ready'].includes(item.state)),
-)
-
-function systemUpdateMenuVersion(item: SystemUpdateItemStatus): string {
-  if (item.type === 'application') return item.version || ''
-  return [item.auth_version, item.indexer_version].filter(Boolean).join(' / ')
-}
-
-function openSystemUpdate(item: SystemUpdateItemStatus) {
-  showUserMenu.value = false
-  requestMenuUpdate(item.type)
-}
-
-watch(
-  canAdmin,
-  enabled => {
-    if (enabled) startSystemUpdatePolling()
-    else stopSystemUpdatePolling()
   },
   { immediate: true },
 )
@@ -501,13 +293,6 @@ function nativeProfilePanel(): NativePanelSource {
         void router.push('/setting')
       },
     })
-    if (userLevel.value < 2)
-      account.push({
-        id: 'auth',
-        title: t('user.siteAuth'),
-        icon: 'mdi-lock-check-outline',
-        invoke: showSiteAuthDialog,
-      })
   }
   const themeItems: NativePanelEntry[] = [
     {
@@ -542,16 +327,6 @@ function nativeProfilePanel(): NativePanelSource {
       icon: 'mdi-information-outline',
       invoke: showAboutDialog,
     })
-    information.push(
-      ...systemUpdateMenuItems.value.map(item => ({
-        id: `update-${item.type}`,
-        title: t(item.state === 'ready' ? 'systemUpdate.menuRestartTo' : 'systemUpdate.menuUpdateTo', {
-          version: systemUpdateMenuVersion(item),
-        }),
-        icon: 'mdi-update',
-        invoke: () => openSystemUpdate(item),
-      })),
-    )
   }
   return {
     title: t('common.user'),
@@ -585,17 +360,6 @@ function nativeProfilePanel(): NativePanelSource {
       {
         id: 'session',
         items: [
-          ...(canAdmin.value
-            ? [
-                {
-                  id: 'restart',
-                  title: t('user.restart'),
-                  icon: 'mdi-restart',
-                  destructive: true,
-                  invoke: showRestartDialog,
-                },
-              ]
-            : []),
           { id: 'logout', title: t('app.logout'), icon: 'mdi-logout', destructive: true, invoke: logout },
         ],
       },
@@ -620,17 +384,8 @@ onMounted(() => {
   window.addEventListener(THEME_CUSTOMIZER_CHANGE_EVENT, handleThemeCustomizerSettingsChange)
 })
 
-// 组件卸载时清理轮询
+// 组件卸载时清理弹窗与监听
 onUnmounted(() => {
-  // 清理重启轮询
-  if (restartPollingId.value) {
-    clearTimeout(restartPollingId.value)
-    restartPollingId.value = null
-  }
-  finishSystemRestart()
-  if (canAdmin.value) stopSystemUpdatePolling()
-  closeRestartProgress()
-  siteAuthDialogController?.close()
   customCssDialogController?.close()
   window.removeEventListener(THEME_CUSTOMIZER_CHANGE_EVENT, handleThemeCustomizerSettingsChange)
 })
@@ -695,14 +450,6 @@ onUnmounted(() => {
               <VIcon icon="mdi-cog-outline" />
             </template>
             <VListItemTitle>{{ t('user.systemSettings') }}</VListItemTitle>
-          </VListItem>
-
-          <!-- 👉 Site Auth -->
-          <VListItem v-if="userLevel < 2 && canAdmin" link @click="showSiteAuthDialog" class="mb-1 rounded-lg" hover>
-            <template #prepend>
-              <VIcon icon="mdi-lock-check-outline" />
-            </template>
-            <VListItemTitle>{{ t('user.siteAuth') }}</VListItemTitle>
           </VListItem>
 
           <!-- 👉 UI模式设置 - 使用嵌套菜单 -->
@@ -864,39 +611,6 @@ onUnmounted(() => {
               <VIcon icon="mdi-information-outline" />
             </template>
             <VListItemTitle>{{ t('setting.about.title') }}</VListItemTitle>
-          </VListItem>
-
-          <template v-if="canAdmin && systemUpdateMenuItems.length">
-            <VListItem
-              v-for="item in systemUpdateMenuItems"
-              :key="item.type"
-              link
-              class="mb-1 rounded-lg"
-              hover
-              @click="openSystemUpdate(item)"
-            >
-              <template #prepend>
-                <VIcon :icon="item.type === 'resources' ? 'mdi-database-cog-outline' : 'mdi-update'" />
-              </template>
-              <VListItemTitle>
-                {{
-                  t(item.state === 'ready' ? 'systemUpdate.menuRestartTo' : 'systemUpdate.menuUpdateTo', {
-                    version: systemUpdateMenuVersion(item),
-                  })
-                }}
-              </VListItemTitle>
-            </VListItem>
-          </template>
-
-          <!-- Divider -->
-          <VDivider v-if="canAdmin" class="my-3" />
-
-          <!-- 👉 restart -->
-          <VListItem v-if="canAdmin" @click="showRestartDialog" class="mb-1 rounded-lg" hover>
-            <template #prepend>
-              <VIcon icon="mdi-restart" />
-            </template>
-            <VListItemTitle>{{ t('user.restart') }}</VListItemTitle>
           </VListItem>
         </div>
         <!-- 👉 Logout -->

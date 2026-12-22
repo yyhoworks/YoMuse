@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yyhoworks/YoMuse/internal/httpx"
+	"github.com/yyhoworks/YoMuse/internal/mpcore"
 )
 
 type netTestTarget struct {
@@ -30,6 +31,7 @@ func (s *Service) registerDiagnosticsRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/torrent/cache", s.handleGetTorrentCache)
 	mux.HandleFunc("DELETE /api/v1/torrent/cache", s.handleClearTorrentCache)
 	mux.HandleFunc("POST /api/v1/torrent/cache/refresh", s.handleRefreshTorrentCache)
+	mux.HandleFunc("POST /api/v1/torrent/cache/reidentify/{domain}/{hash}", s.handleReidentifyTorrentCacheItem)
 	mux.HandleFunc("DELETE /api/v1/torrent/cache/{domain}/{hash}", s.handleDeleteTorrentCacheItem)
 	mux.HandleFunc("GET /api/v1/tmdb/cache", s.handleGetTmdbCache)
 	mux.HandleFunc("DELETE /api/v1/tmdb/cache", s.handleClearTmdbCache)
@@ -355,6 +357,36 @@ func (s *Service) handleDeleteTorrentCacheItem(w http.ResponseWriter, r *http.Re
 	hash := strings.TrimSpace(r.PathValue("hash"))
 	_, _ = s.store.DB().ExecContext(r.Context(), `DELETE FROM rss_seen WHERE item_key = ?`, hash)
 	httpx.OK(w, map[string]any{"deleted": true})
+}
+
+func (s *Service) handleReidentifyTorrentCacheItem(w http.ResponseWriter, r *http.Request) {
+	hash := strings.TrimSpace(decodePathParam(r, "hash"))
+	if hash == "" {
+		httpx.Fail(w, http.StatusBadRequest, "缺少缓存标识")
+		return
+	}
+	mediaSource := strings.TrimSpace(r.URL.Query().Get("media_source"))
+	mediaID := strings.TrimSpace(r.URL.Query().Get("media_id"))
+	label := ""
+	if mediaSource != "" && mediaID != "" {
+		label = mediaSource + ":" + mediaID
+	} else if s.pool != nil {
+		if metas, err := s.pool.ParseMetaBatch(r.Context(), []mpcore.MetaItem{{Title: hash}}); err == nil && len(metas) > 0 {
+			meta := metas[0]
+			if strings.TrimSpace(meta.CNName) != "" {
+				label = strings.TrimSpace(meta.CNName)
+			} else if strings.TrimSpace(meta.ENName) != "" {
+				label = strings.TrimSpace(meta.ENName)
+			}
+		}
+	}
+	if label != "" && s.store != nil {
+		_, _ = s.store.DB().ExecContext(r.Context(), `UPDATE rss_seen SET sub_id = ?, seen_at = ? WHERE item_key = ?`, label, time.Now().Unix(), hash)
+	}
+	httpx.OKMessage(w, "缓存项已重新识别", map[string]any{
+		"hash":       hash,
+		"media_name": label,
+	})
 }
 
 func (s *Service) handleGetTmdbCache(w http.ResponseWriter, r *http.Request) {

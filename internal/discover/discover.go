@@ -275,6 +275,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/media/mapping/match", s.handleMatchMediaMapping)
 	mux.HandleFunc("GET /api/v1/tmdb/credits/{id}/{type}", s.handleTMDBCredits)
 	mux.HandleFunc("GET /api/v1/tmdb/similar/{id}/{type}", s.handleTMDBSimilar)
+	s.registerPersonRoutes(mux)
 	mux.HandleFunc("GET /api/v1/tmdb/{id}/{season}", s.handleTMDBSeasonEpisodes)
 	mux.HandleFunc("GET /api/v1/tmdb/recommend/{id}/{type}", s.handleTMDBRecommend)
 	mux.HandleFunc("GET /api/v1/douban/credits/{id}/{type}", s.handleDoubanCredits)

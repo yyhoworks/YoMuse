@@ -10,11 +10,14 @@ import (
 
 // RegisterRoutes mounts /api/v1/download/* endpoints.
 func (s *Service) RegisterRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/download/", s.handleList)
-	mux.HandleFunc("POST /api/v1/download/", s.handleAdd)
+	mux.HandleFunc("GET /api/v1/download/{$}", s.handleList)
+	mux.HandleFunc("GET /api/v1/download", s.handleList)
+	mux.HandleFunc("POST /api/v1/download/{$}", s.handleAdd)
+	mux.HandleFunc("POST /api/v1/download", s.handleAdd)
 	mux.HandleFunc("POST /api/v1/download/add", s.handleAdd)
 	mux.HandleFunc("GET /api/v1/download/start/{hash}", s.handleStart)
 	mux.HandleFunc("GET /api/v1/download/stop/{hash}", s.handleStop)
+	mux.HandleFunc("PATCH /api/v1/download/{hash}", s.handlePatchTask)
 	mux.HandleFunc("DELETE /api/v1/download/{hash}", s.handleDelete)
 	mux.HandleFunc("POST /api/v1/download/tracker-replace", s.handleTrackerReplace)
 	mux.HandleFunc("POST /api/v1/download/clean-seeding", s.handleCleanSeeding)
@@ -47,9 +50,10 @@ func (s *Service) handleList(w http.ResponseWriter, r *http.Request) {
 			"size":     tr.Size,
 			"dlspeed":  formatSpeed(tr.DlSpeed),
 			"upspeed":  formatSpeed(tr.UpSpeed),
-			"tags":     tr.Tags,
-			"category": tr.Category,
-			"path":     tr.SavePath,
+			"tags":       tr.Tags,
+			"category":   tr.Category,
+			"path":       tr.SavePath,
+			"downloader": tr.Downloader,
 		})
 	}
 	httpx.OK(w, cards)

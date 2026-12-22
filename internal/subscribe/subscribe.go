@@ -466,21 +466,15 @@ func (s *Service) recordSubmittedTorrent(ctx context.Context, subID, title, encl
 
 // RegisterRoutes mounts /api/v1/subscribe/* endpoints.
 func (s *Service) RegisterRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/subscribe/", s.handleList)
-	mux.HandleFunc("POST /api/v1/subscribe/", s.handleSave)
-	mux.HandleFunc("PUT /api/v1/subscribe/", s.handleSave)
+	mux.HandleFunc("GET /api/v1/subscribe/{$}", s.handleList)
+	mux.HandleFunc("GET /api/v1/subscribe", s.handleList)
+	mux.HandleFunc("POST /api/v1/subscribe/{$}", s.handleSave)
+	mux.HandleFunc("POST /api/v1/subscribe", s.handleSave)
+	mux.HandleFunc("PUT /api/v1/subscribe/{$}", s.handleSave)
+	mux.HandleFunc("PUT /api/v1/subscribe", s.handleSave)
 	mux.HandleFunc("GET /api/v1/subscribe/calendar", s.handleCalendar)
 	mux.HandleFunc("GET /api/v1/subscribe/execution/batches", func(w http.ResponseWriter, _ *http.Request) {
 		httpx.OK(w, []any{})
-	})
-	mux.HandleFunc("GET /api/v1/subscribe/follow", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, []any{})
-	})
-	mux.HandleFunc("POST /api/v1/subscribe/follow", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, map[string]any{"ok": true})
-	})
-	mux.HandleFunc("DELETE /api/v1/subscribe/follow", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("GET /api/v1/subscribe/ownership/accounts", func(w http.ResponseWriter, _ *http.Request) {
 		httpx.OK(w, []any{})
@@ -490,6 +484,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/v1/subscribe/status/{id}", s.handleUpdateStatus)
 	mux.HandleFunc("POST /api/v1/subscribe/search/{id}", s.handleSearch)
 	mux.HandleFunc("POST /api/v1/subscribe/rss-match", s.handleRSSMatch)
+	s.registerActionRoutes(mux)
 	mux.HandleFunc("GET /api/v1/subscribe/{id}", s.handleGetOne)
 	mux.HandleFunc("DELETE /api/v1/subscribe/{id}", s.handleDelete)
 	s.registerGuardRoutes(mux)

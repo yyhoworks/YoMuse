@@ -46,8 +46,9 @@ type Service struct {
 	version string
 	svcCtx  context.Context
 
-	mu         sync.Mutex
-	cacheKey   string
+	mu              sync.Mutex
+	rulesMu         sync.Mutex
+	cacheKey        string
 	customList []string
 	jobs            map[string]*jobState
 	jobOrder        []string
@@ -209,6 +210,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/system/rule_test", s.handleRuleTest)
 	mux.HandleFunc("GET /api/v1/system/ruletest", s.handleRuleTest)
 	mux.HandleFunc("GET /api/v1/system/scheduler", s.handleScheduler)
+	mux.HandleFunc("GET /api/v1/system/runscheduler", s.handleRunScheduler)
 	mux.HandleFunc("POST /api/v1/system/runscheduler", s.handleRunScheduler)
 	mux.HandleFunc("GET /api/v1/system/logging", s.handleLogging)
 	mux.HandleFunc("GET /api/v1/system/logging/download/{filename}", s.handleLoggingDownload)
@@ -544,10 +546,18 @@ func (s *Service) handleRuleTest(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	ruleSpecs := map[string]mpcore.RuleSpec{}
+	if s.store != nil {
+		if rawRules, ok, _ := s.store.GetSetting(r.Context(), "CustomFilterRules"); ok && strings.TrimSpace(rawRules) != "" {
+			for k, v := range mpcore.ParseCustomRuleSpecs(rawRules) {
+				ruleSpecs[k] = v
+			}
+		}
+	}
 	res, err := s.pool.FilterTorrents(
 		r.Context(),
 		[]mpcore.FilterGroup{{Name: groupName, RuleString: ruleStr}},
-		map[string]mpcore.RuleSpec{},
+		ruleSpecs,
 		[]mpcore.TorrentInput{{Title: body.Title, Description: body.Subtitle}},
 		nil,
 		true,

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yyhoworks/YoMuse/internal/httpx"
 )
 
 // MediaServerConfig represents an enabled media server entry from settings.
@@ -419,4 +421,43 @@ func (s *Service) FetchMediaServerStatistic(ctx context.Context) (MediaServerSta
 	embyStatCache[cacheKey] = embyCacheEntry{fetchedAt: time.Now(), stat: stat, ok: true}
 	embyStatMu.Unlock()
 	return stat, true
+}
+
+func (s *Service) handleMediaServerPlay(w http.ResponseWriter, r *http.Request) {
+	itemID := strings.TrimSpace(r.PathValue("id"))
+	if itemID == "" {
+		httpx.Fail(w, http.StatusBadRequest, "缺少媒体条目 ID")
+		return
+	}
+	serverName := strings.TrimSpace(r.URL.Query().Get("server"))
+	srv, ok := s.findMediaServer(r.Context(), serverName)
+	if !ok {
+		httpx.Fail(w, http.StatusNotFound, "未配置可用的媒体服务器")
+		return
+	}
+	playHost := strings.TrimRight(strings.TrimSpace(srv.PlayHost), "/")
+	if playHost == "" {
+		playHost = strings.TrimRight(strings.TrimSpace(srv.Host), "/")
+	}
+	serverID := ""
+	var pubInfo struct {
+		ID string `json:"Id"`
+	}
+	if srv.getJSON(r.Context(), "/System/Info/Public", &pubInfo) == nil {
+		serverID = strings.TrimSpace(pubInfo.ID)
+	}
+	serverType := strings.ToLower(strings.TrimSpace(srv.Type))
+	if serverType == "" {
+		serverType = "emby"
+	}
+	playURL := fmt.Sprintf("%s/web/index.html#!/item?id=%s", playHost, url.QueryEscape(itemID))
+	if serverID != "" {
+		playURL += "&serverId=" + url.QueryEscape(serverID)
+	}
+	httpx.OK(w, map[string]any{
+		"item_id":     itemID,
+		"server_id":   serverID,
+		"server_type": serverType,
+		"url":         playURL,
+	})
 }

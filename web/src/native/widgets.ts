@@ -1,6 +1,5 @@
-import { ApiRequestError, type DataApiClient } from '@/api/client'
+import type { DataApiClient } from '@/api/client'
 import { isNavigationFailure, NavigationFailureType, type Router } from 'vue-router'
-import { isRecord } from './protocol'
 
 /** 小组件只携带固定内容意图，实际页面仍经过原有 Router 守卫。 */
 const widgetRoutes = {
@@ -95,43 +94,6 @@ function isContent(value: unknown): value is NativeWidgetContent {
   return typeof value === 'string' && Object.hasOwn(widgetRoutes, value)
 }
 
-/** 只投影有界白名单；服务端增加的字段不能意外进入原生桥。 */
-function context(value: unknown): NativeWidgetContext {
-  if (
-    !isRecord(value) ||
-    value.version !== 1 ||
-    typeof value.owner !== 'string' ||
-    !ownerPattern.test(value.owner) ||
-    !Array.isArray(value.availableContents) ||
-    value.availableContents.length > 6 ||
-    !value.availableContents.every(isContent) ||
-    new Set(value.availableContents).size !== value.availableContents.length
-  )
-    throw new Error('invalid_widget_data')
-  return { version: 1, owner: value.owner, availableContents: [...value.availableContents] }
-}
-
-/** 写请求的密钥必须与本安装及本次登记匹配，且不能无限期有效。 */
-function registration(value: unknown, installationId: string, owner: string, now: number): NativeWidgetRegistration {
-  const current = context(value)
-  if (!isRecord(value)) throw new Error('invalid_widget_data')
-  const registrationId = uuid(value.registrationId)
-  if (
-    !registrationId ||
-    uuid(value.installationId) !== installationId ||
-    current.owner !== owner ||
-    current.availableContents.length === 0 ||
-    typeof value.secret !== 'string' ||
-    !new RegExp(`^mpw_${registrationId}\\.[A-Za-z0-9_-]{43}$`).test(value.secret) ||
-    typeof value.expiresAt !== 'number' ||
-    !Number.isFinite(value.expiresAt) ||
-    value.expiresAt <= now ||
-    value.expiresAt > now + 30 * 24 * 60 * 60 + 300
-  )
-    throw new Error('invalid_widget_data')
-  return { ...current, registrationId, installationId, secret: value.secret, expiresAt: value.expiresAt }
-}
-
 /** 仅在新容器明确协商后接收固定小组件操作，普通 Web/PWA 不产生请求。 */
 export class NativeWidgetAdapter {
   /** 固定同源 API 根由宿主页面提供，后续请求不能采信载荷中的地址。 */
@@ -144,7 +106,7 @@ export class NativeWidgetAdapter {
 
   /** 处理一项有界请求；不缓存结果，不重试写请求，也不把主 token 交给原生。 */
   async request(payload: Record<string, unknown>, signal: AbortSignal): Promise<NativeWidgetResult> {
-    const { api, apiBase } = this.options
+    const { apiBase } = this.options
     if (
       !this.options.isActive() ||
       apiBase.origin !== this.options.origin ||
@@ -174,53 +136,9 @@ export class NativeWidgetAdapter {
       (kind === 'open' && !isContent(payload.content))
     )
       return { success: false, error: 'invalid_request' }
-    const config = {
-      baseURL: apiBase.href,
-      signal,
-      timeout: 15000,
-      feedback: 'silent' as const,
-      skipConnectionTracking: true,
-      headers: { 'Cache-Control': 'no-store' },
-    }
-    try {
-      const current = context(await api.get('widget/context', config))
-      if (!this.current(token, signal)) return { success: false, error: 'identity_changed' }
-      if (kind === 'context') return { success: true, data: current }
-      if (current.owner !== payload.owner) return { success: false, error: 'identity_changed' }
-      if (kind === 'register') {
-        if (!current.availableContents.length) return { success: false, error: 'forbidden' }
-        const installationId = uuid(payload.installationId)!
-        const result = await api.post('widget/registrations', { installationId }, config)
-        if (!this.current(token, signal)) return { success: false, error: 'identity_changed' }
-        return {
-          success: true,
-          data: registration(result, installationId, current.owner, this.options.now?.() ?? Date.now() / 1000),
-        }
-      }
-      if (kind === 'revoke') {
-        await api.delete(`widget/registrations/${uuid(payload.registrationId)}`, config)
-        if (!this.current(token, signal)) return { success: false, error: 'identity_changed' }
-      } else {
-        if (!isContent(payload.content) || !current.availableContents.includes(payload.content))
-          return { success: false, error: 'forbidden' }
-        if (!this.options.canNavigate()) return { success: false, error: 'busy' }
-        const accepted = await this.options.navigate(widgetRoutes[payload.content])
-        if (!this.current(token, signal)) return { success: false, error: 'identity_changed' }
-        if (!accepted) return { success: false, error: 'unavailable' }
-      }
-      return { success: true, data: { completed: true } }
-    } catch (error) {
-      if (signal.aborted) return { success: false, error: 'cancelled' }
-      if (!this.current(token, signal)) return { success: false, error: 'identity_changed' }
-      if (error instanceof ApiRequestError) {
-        const status = error.response?.status
-        if (status === 401) return { success: false, error: 'unauthorized' }
-        if (status === 403) return { success: false, error: 'forbidden' }
-        if (status === 404 || status === 405) return { success: false, error: 'unsupported' }
-        return { success: false, error: 'unavailable' }
-      }
-      return { success: false, error: 'invalid_data' }
-    }
+    // YoMuse does not expose proprietary mobile native widget endpoints.
+    void kind
+    return { success: false, error: 'unsupported' }
   }
 }
 

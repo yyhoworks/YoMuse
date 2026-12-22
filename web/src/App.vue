@@ -4,7 +4,7 @@ import { useToast } from 'vue-toastification'
 import { BROWSER_PUSH_REVOKE_WARNING_EVENT } from '@/utils/browserPush'
 import { ensureRenderComplete, removeEl } from './@core/utils/dom'
 import api from '@/api'
-import { useAuthStore, useGlobalSettingsStore, useUserStore } from '@/stores'
+import { useAuthStore, useGlobalSettingsStore } from '@/stores'
 import { getBrowserLocale, setI18nLanguage } from './plugins/i18n'
 import { SupportedLocale } from '@/types/i18n'
 import { checkAndEmitUnreadMessages } from '@/utils/badge'
@@ -82,7 +82,6 @@ const localeValue = getBrowserLocale()
 setI18nLanguage(localeValue as SupportedLocale)
 
 const authStore = useAuthStore()
-const userStore = useUserStore()
 const isLogin = computed(() => authStore.token)
 const browserPushToast = useToast()
 const { t: translateBrowserPush } = useI18n()

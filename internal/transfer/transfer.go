@@ -85,19 +85,20 @@ type ManualRequest struct {
 
 // ActiveTransferTask represents one currently running file transfer tracked by Service.Organize.
 type ActiveTransferTask struct {
-	TaskID     string `json:"task_id"`
-	SrcPath    string `json:"src"`
-	DestPath   string `json:"dest"`
-	Title      string `json:"title"`
-	Year       string `json:"year"`
-	MediaType  string `json:"type"`
-	TmdbID     int    `json:"tmdbid"`
-	Season     int    `json:"season"`
-	PosterPath string `json:"poster_path,omitempty"`
-	Mode       string `json:"mode"`
-	State      string `json:"state"`
-	FileSize   int64  `json:"size"`
-	StartedAt  string `json:"started_at"`
+	TaskID     string             `json:"task_id"`
+	SrcPath    string             `json:"src"`
+	DestPath   string             `json:"dest"`
+	Title      string             `json:"title"`
+	Year       string             `json:"year"`
+	MediaType  string             `json:"type"`
+	TmdbID     int                `json:"tmdbid"`
+	Season     int                `json:"season"`
+	PosterPath string             `json:"poster_path,omitempty"`
+	Mode       string             `json:"mode"`
+	State      string             `json:"state"`
+	FileSize   int64              `json:"size"`
+	StartedAt  string             `json:"started_at"`
+	cancel     context.CancelFunc `json:"-"`
 }
 
 // Result captures the outcome of one organized media file.
@@ -403,6 +404,9 @@ func (s *Service) Organize(ctx context.Context, req ManualRequest) (Result, erro
 		return Result{}, err
 	}
 
+	taskCtx, taskCancel := context.WithCancel(ctx)
+	defer taskCancel()
+
 	taskKey := fmt.Sprintf("%d-%s", time.Now().UnixNano(), filepath.Base(req.SrcPath))
 	s.activeMu.Lock()
 	if s.activeTasks == nil {
@@ -422,6 +426,7 @@ func (s *Service) Organize(ctx context.Context, req ManualRequest) (Result, erro
 		State:      "running",
 		FileSize:   srcInfo.Size(),
 		StartedAt:  time.Now().Format("2006-01-02 15:04:05"),
+		cancel:     taskCancel,
 	}
 	s.activeMu.Unlock()
 	defer func() {
@@ -430,8 +435,8 @@ func (s *Service) Organize(ctx context.Context, req ManualRequest) (Result, erro
 		s.activeMu.Unlock()
 	}()
 
-	overwriteMode := s.resolveOverwriteMode(ctx, req.OverwriteMode)
-	skipped, err := transferFileSafe(ctx, req.SrcPath, srcInfo, dest, req.Mode, overwriteMode)
+	overwriteMode := s.resolveOverwriteMode(taskCtx, req.OverwriteMode)
+	skipped, err := transferFileSafe(taskCtx, req.SrcPath, srcInfo, dest, req.Mode, overwriteMode)
 	if err != nil {
 		s.recordHistory(context.Background(), req, dest, srcInfo.Size(), 0, err.Error())
 		return Result{}, err
@@ -440,16 +445,28 @@ func (s *Service) Organize(ctx context.Context, req ManualRequest) (Result, erro
 		return Result{SrcPath: req.SrcPath, DestPath: dest, Mode: req.Mode, Skipped: true}, nil
 	}
 
-	subs := followSubtitles(ctx, req.SrcPath, dest, req.Mode, overwriteMode)
+	if err := taskCtx.Err(); err != nil {
+		s.recordHistory(context.Background(), req, dest, srcInfo.Size(), 0, err.Error())
+		return Result{}, err
+	}
+	subs := followSubtitles(taskCtx, req.SrcPath, dest, req.Mode, overwriteMode)
+	if err := taskCtx.Err(); err != nil {
+		s.recordHistory(context.Background(), req, dest, srcInfo.Size(), 0, err.Error())
+		return Result{}, err
+	}
 	nfoWrote, posterWrote := false, false
 	if req.WriteNFO {
-		nfoWrote, posterWrote = writeMediaMetadata(ctx, s.client, s.seasonDetailFn, dest, req)
+		nfoWrote, posterWrote = writeMediaMetadata(taskCtx, s.client, s.seasonDetailFn, dest, req)
+	}
+	if err := taskCtx.Err(); err != nil {
+		s.recordHistory(context.Background(), req, dest, srcInfo.Size(), 0, err.Error())
+		return Result{}, err
 	}
 
 	s.recordHistory(context.Background(), req, dest, srcInfo.Size(), 1, "")
-	s.RefreshEmbyPath(ctx, dest)
+	s.RefreshEmbyPath(taskCtx, dest)
 	if s.notifier != nil {
-		_ = s.notifier.Send(ctx, notify.Event{
+		_ = s.notifier.Send(taskCtx, notify.Event{
 			Type:  "transfer.completed",
 			Title: "媒体整理完成",
 			Text:  fmt.Sprintf("%s → %s (%s)", filepath.Base(req.SrcPath), dest, req.Mode),
@@ -463,7 +480,7 @@ func (s *Service) Organize(ctx context.Context, req ManualRequest) (Result, erro
 	}
 	res := Result{SrcPath: req.SrcPath, DestPath: dest, Mode: req.Mode, Subtitles: subs, NFOWrote: nfoWrote, PosterWrote: posterWrote}
 	if s.onTransferDone != nil {
-		s.onTransferDone(ctx, res, req)
+		s.onTransferDone(taskCtx, res, req)
 	}
 	return res, nil
 }

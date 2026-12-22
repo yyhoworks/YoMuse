@@ -1,14 +1,6 @@
-import api from '@/api'
 import type { FileItem, MediaInfo } from '@/api/types'
 import { nativeChromeActive } from '@/native/layout'
 import { getProxyImageUrl } from '@/utils/imageUtils'
-
-/** 已匹配到实际媒体服务器的单曲身份，后续播放继续绑定同一配置。 */
-interface MusicStreamMatch {
-  item_id: string
-  title: string
-  server?: string
-}
 
 const localMediaExtensions = new Set([
   '.3gp',
@@ -125,37 +117,19 @@ export function playMediaServerLibraryItem(
   return true
 }
 
-/** 通过后端的短期单文件票据在 App 中播放选中的本地文件。 */
+/** YoMuse 为纯 Web 端 + Emby/STRM 302 播放，不提供原生 App 单文件流票据。 */
 export async function playLocalMediaFile(
   file: FileItem,
   title: string,
-  mediaType: PlaybackMediaType = getLocalPlaybackMediaType(file),
+  mediaType: PlaybackMediaType = 'video',
 ): Promise<boolean> {
-  if (!canUseNativeMediaPlayback() || !isLocalPlayableMediaFile(file)) return false
-  const ticket = await api.post<{ item_id: string }>(
-    'mediaserver/stream-ticket',
-    {
-      file: {
-        storage: file.storage,
-        type: file.type,
-        name: file.name,
-        path: file.path,
-        fileid: file.fileid,
-      },
-      media_type: mediaType,
-    },
-    { feedback: 'silent' },
-  )
-  if (!ticket?.item_id) throw new Error('missing_media_ticket')
-  window.dispatchEvent(
-    new CustomEvent('moviepilot:playback-open', {
-      detail: { itemId: ticket.item_id, title },
-    }),
-  )
-  return true
+  void file
+  void title
+  void mediaType
+  return false
 }
 
-/** 把音乐元数据实体匹配为媒体服务器单曲 ID，再交给原生音频播放器。 */
+/** YoMuse 不包含音乐播放模块。 */
 export async function playMusicTrack(
   music: {
     media_source?: string
@@ -174,80 +148,7 @@ export async function playMusicTrack(
   },
   playlist?: MediaInfo[],
 ): Promise<boolean> {
-  if (!canUseNativeMediaPlayback() || music.music_type === 'album' || music.music_type === 'artist') return false
-  if (!music.media_source || !music.media_id || !music.title) return false
-  const tracks = playlist?.filter(
-    track =>
-      track.media_source &&
-      track.media_id &&
-      track.title &&
-      track.music_type !== 'album' &&
-      track.music_type !== 'artist',
-  )
-  const selectedIndex =
-    tracks?.findIndex(track => track.media_source === music.media_source && track.media_id === music.media_id) ?? -1
-  const orderedTracks =
-    tracks && selectedIndex >= 0
-      ? tracks.length > 100 && selectedIndex >= 100
-        ? [...tracks.slice(0, 99), tracks[selectedIndex]]
-        : tracks.slice(0, 100)
-      : [music]
-  const matches = await Promise.all(
-    orderedTracks.map(async track => {
-      try {
-        const match = await api.post<MusicStreamMatch>(
-          'mediaserver/stream-info/music',
-          {
-            media_source: track.media_source,
-            media_id: track.media_id,
-            title: track.title,
-            artists: track.artists || [],
-            artist: track.artist,
-            album: track.album,
-            album_artist: track.album_artist,
-            year: track.year ? Number(track.year) : undefined,
-            track_number: track.track_number,
-            disc_number: track.disc_number,
-          },
-          { feedback: 'silent' },
-        )
-        return match?.item_id ? { track, match } : undefined
-      } catch {
-        return undefined
-      }
-    }),
-  )
-  const queue = matches.filter((item): item is NonNullable<typeof item> => Boolean(item))
-  const index =
-    selectedIndex >= 0
-      ? queue.findIndex(
-          item => item.track.media_source === music.media_source && item.track.media_id === music.media_id,
-        )
-      : 0
-  const current = queue[index]
-  if (!current) throw new Error('missing_music_stream')
-  const artworkURL = getNativePlaybackArtworkURL(music.cover_url || music.poster_path)
-  const nativeQueue = queue.map(({ track, match }) => {
-    const trackArtworkURL = getNativePlaybackArtworkURL(
-      track.cover_url || track.poster_path || music.cover_url || music.poster_path,
-    )
-    return {
-      itemId: match.item_id,
-      title: match.title || track.title || '',
-      ...(match.server ? { server: match.server } : {}),
-      ...(trackArtworkURL ? { artworkURL: trackArtworkURL } : {}),
-    }
-  })
-  window.dispatchEvent(
-    new CustomEvent('moviepilot:playback-open', {
-      detail: {
-        itemId: current.match.item_id,
-        title: current.match.title || music.title,
-        ...(current.match.server ? { server: current.match.server } : {}),
-        ...(artworkURL ? { artworkURL } : {}),
-        ...(nativeQueue.length > 1 ? { queue: nativeQueue, queueIndex: index } : {}),
-      },
-    }),
-  )
-  return true
+  void music
+  void playlist
+  return false
 }

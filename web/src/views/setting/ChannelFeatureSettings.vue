@@ -50,7 +50,6 @@ const display = useDisplay()
 const toast = useToast()
 const { loadModuleCatalog, moduleOptions } = useModuleCatalog()
 const providerOptions = moduleOptions('notification')
-const AuthorizationDialog = defineAsyncComponent(() => import('@/components/dialog/ChannelAuthorizationDialog.vue'))
 const Draggable = defineAsyncComponent(() => import('vuedraggable').then(module => module.default))
 const ProviderDialog = defineAsyncComponent(() => import('@/components/dialog/NotificationChannelInfoDialog.vue'))
 const choices = computed(() => {
@@ -828,16 +827,6 @@ const nativeAddMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       />
                     </VList>
                   </VMenu>
-                </VBtn>
-              </div>
-              <div v-if="feature === 'connection'" class="channel-settings-toolbar__secondary d-flex flex-wrap ga-3">
-                <VBtn
-                  color="info"
-                  variant="tonal"
-                  prepend-icon="mdi-shield-account-outline"
-                  @click="openSharedDialog(AuthorizationDialog)"
-                >
-                  {{ t('channelAuthorization.title') }}
                 </VBtn>
               </div>
             </div>

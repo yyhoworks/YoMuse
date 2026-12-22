@@ -390,23 +390,10 @@ async function querySystemUptime() {
   }
 }
 
-/** 只展示主程序正式版本，避免独立工具 Release 混入历史及最新版本判断。 */
+/** 容器化部署版本由本地元数据展示，不再向后端请求远端 Release 列表。 */
 async function queryAllRelease() {
-  try {
-    const releases = (await api.get<Array<Partial<ReleaseItem>> | null>('system/versions')) ?? []
-    allRelease.value = releases
-      .map(release => ({
-        tag_name: release?.tag_name ?? '',
-        published_at: release?.published_at ?? '',
-        body: release?.body ?? '',
-      }))
-      .filter(release => /^v\d+\.\d+\.\d+(?:-\d+)?$/.test(release.tag_name))
-
-    // 最新版本
-    latestRelease.value = allRelease.value[0]?.tag_name ?? ''
-  } catch (error) {
-    console.log(error)
-  }
+  allRelease.value = []
+  latestRelease.value = systemEnv.value?.VERSION || appVersion || ''
 }
 
 // 查询支持站点

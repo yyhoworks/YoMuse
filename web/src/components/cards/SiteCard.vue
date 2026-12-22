@@ -16,7 +16,6 @@ import { useDisplay } from 'vuetify'
 import { openSharedDialog } from '@/composables/useSharedDialog'
 
 const SiteAddEditDialog = defineAsyncComponent(() => import('../dialog/SiteAddEditDialog.vue'))
-const SiteCookieUpdateDialog = defineAsyncComponent(() => import('../dialog/SiteCookieUpdateDialog.vue'))
 const SiteResourceDialog = defineAsyncComponent(() => import('../dialog/SiteResourceDialog.vue'))
 const SiteUserDataDialog = defineAsyncComponent(() => import('../dialog/SiteUserDataDialog.vue'))
 
@@ -97,18 +96,6 @@ async function testSite() {
     testButtonText.value = t('site.testConnectivity')
     testButtonDisable.value = false
   }
-}
-
-// 打开更新站点Cookie UA弹窗
-async function handleSiteUpdate() {
-  openSharedDialog(
-    SiteCookieUpdateDialog,
-    { site: cardProps.site },
-    {
-      done: onSiteCookieUpdated,
-    },
-    { closeOn: ['close', 'done'] },
-  )
 }
 
 // 打开资源浏览弹窗
@@ -245,12 +232,6 @@ const getDownloadPercent = computed(() => {
 // 保存站点
 function saveSite() {
   emit('update')
-}
-
-// 更新站点Cookie UA后的回调
-function onSiteCookieUpdated() {
-  // Cookie更新后刷新统计数据
-  emit('refresh-stats', cardProps.site?.domain)
 }
 
 // 资源浏览弹窗关闭后的回调
@@ -454,19 +435,6 @@ onMounted(() => {
             <VIcon icon="mdi-chart-bell-curve" size="17" />
           </VBtn>
 
-          <!-- 更新按钮 -->
-          <VBtn
-            icon
-            variant="text"
-            class="site-card-actions__btn site-card-actions__reveal"
-            size="28"
-            :aria-label="t('site.updateCookie')"
-            :title="t('site.updateCookie')"
-            @click.stop="handleSiteUpdate"
-          >
-            <VIcon icon="mdi-refresh" size="17" />
-          </VBtn>
-
           <!-- 更多选项按钮 -->
           <VBtn
             data-native-card-menu-trigger
@@ -492,12 +460,6 @@ onMounted(() => {
                       <VIcon icon="mdi-chart-bell-curve" size="20" />
                     </template>
                     <VListItemTitle>{{ t('site.viewUserData') }}</VListItemTitle>
-                  </VListItem>
-                  <VListItem @click="handleSiteUpdate">
-                    <template #prepend>
-                      <VIcon icon="mdi-refresh" size="20" />
-                    </template>
-                    <VListItemTitle>{{ t('site.updateCookie') }}</VListItemTitle>
                   </VListItem>
                 </template>
                 <VListItem base-color="info" @click="handleSiteEdit">

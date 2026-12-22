@@ -1,6 +1,14 @@
 import AccountSettingSystem from '@/views/setting/AccountSettingSystem.vue'
 import type { LlmModel, LlmProvider, LlmProviderAuthSession } from '@/composables/useLlmProviderDirectory'
-import type { GithubTokenStatus } from '@/composables/useGithubTokenAuth'
+interface GithubTokenStatus {
+  configured: boolean
+  valid: boolean | null
+  source: string | null
+  login: string | null
+  masked_token: string | null
+  expires_at: string | null
+  needs_reauthorization: boolean
+}
 import { useGlobalSettingsStore } from '@/stores'
 import vuetify from '@/plugins/vuetify'
 import { fireEvent, screen, waitFor, within } from '@testing-library/vue'

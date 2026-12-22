@@ -100,8 +100,14 @@ func TestSSELiveMessageStreamAndRealCompatEndpoints(t *testing.T) {
 		Items []map[string]any `json:"items"`
 		Total int              `json:"total"`
 	}
-	checkJSON("/api/v1/transfer/tasks/manual-reviews?state=pending_review&page=1&page_size=20", &reviewsPage)
-	if reviewsPage.Total != 1 || len(reviewsPage.Items) != 1 || reviewsPage.Items[0]["errmsg"] != "无法识别" || reviewsPage.Items[0]["task_id"] != "history-1" {
+	checkJSON("/api/v1/transfer/tasks/manual-reviews?state=manual_review&page=1&page_size=20", &reviewsPage)
+	step, _ := reviewsPage.Items[0]["step"].(map[string]any)
+	src, _ := reviewsPage.Items[0]["source"].(map[string]any)
+	if reviewsPage.Total != 1 || len(reviewsPage.Items) != 1 ||
+		reviewsPage.Items[0]["task_id"] != "history-1" ||
+		reviewsPage.Items[0]["state"] != "manual_review" ||
+		src["storage"] != "local" || src["path"] != "/dl/bad.mkv" ||
+		step["kind"] != "legacy_execution_review" || step["error"] != "无法识别" {
 		t.Fatalf("unexpected manual reviews page: %+v", reviewsPage)
 	}
 

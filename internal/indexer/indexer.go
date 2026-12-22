@@ -320,6 +320,12 @@ func (s *Service) FilterWithWASM(ctx context.Context, results []SearchResult, ru
 		return nil, fmt.Errorf("WASM 过滤引擎未加载，已拒绝放行未过滤种子")
 	}
 	ruleSpecs := s.loadRuleSpecs(ctx)
+	expandedRules := rules
+	if s.store != nil {
+		if rawGroups, ok, _ := s.store.GetSetting(ctx, "FilterRuleGroups"); ok && strings.TrimSpace(rawGroups) != "" {
+			expandedRules = mpcore.ExpandFilterRuleGroups(rules, rawGroups)
+		}
+	}
 	torrents := make([]mpcore.TorrentInput, len(results))
 	for i, r := range results {
 		dlFactor := r.DownloadVolume
@@ -334,7 +340,7 @@ func (s *Service) FilterWithWASM(ctx context.Context, results []SearchResult, ru
 	}
 	out, err := s.pool.FilterTorrents(
 		ctx,
-		[]mpcore.FilterGroup{{Name: "default", RuleString: strings.Join(rules, " > ")}},
+		[]mpcore.FilterGroup{{Name: "default", RuleString: strings.Join(expandedRules, " > ")}},
 		ruleSpecs,
 		torrents,
 		nil,
@@ -376,11 +382,8 @@ func (s *Service) loadRuleSpecs(ctx context.Context) map[string]mpcore.RuleSpec 
 	}
 	for _, key := range []string{"CustomFilterRules", "FilterRules"} {
 		if raw, ok, _ := s.store.GetSetting(ctx, key); ok && strings.TrimSpace(raw) != "" {
-			var custom map[string]mpcore.RuleSpec
-			if json.Unmarshal([]byte(raw), &custom) == nil {
-				for k, v := range custom {
-					specs[k] = v
-				}
+			for k, v := range mpcore.ParseCustomRuleSpecs(raw) {
+				specs[k] = v
 			}
 		}
 	}

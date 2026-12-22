@@ -34,11 +34,8 @@ import { isMusicMediaSource, isValidMediaSourceId } from '@/utils/mediaId'
 import { useMediaSources } from '@/composables/useMediaSources'
 import { findStorage, resolveStorageReference, storageReference } from '@/utils/storage'
 import MusicTransferPreview from './music-transfer/Preview.vue'
-import MusicTransferCorrectionDialog from './music-transfer/CorrectionDialog.vue'
 import {
-  MusicTransferScopeChangedError,
   useMusicTransferCorrection,
-  type MusicAlbumSelection,
   type MusicPreviewGroup,
 } from './music-transfer/state'
 
@@ -1913,28 +1910,6 @@ watch(
   { flush: 'sync' },
 )
 
-/** 仅用本组已经预览的实际源文件核验用户选择，不展开父目录。 */
-async function correctMusicAlbum(selection: MusicAlbumSelection) {
-  const group = musicCorrectionGroup.value
-  if (!group) return
-  try {
-    const accepted = await musicCorrection.correct(group, selection, (items, selected) =>
-      requestManualTransfer<ManualTransferPreviewData>({
-        ...createTransferPayload({ items, preview: true, musicType: 'album' }),
-        ...selected,
-        type_name: '音乐',
-        from_history: false,
-      }),
-    )
-    if (accepted) musicCorrectionGroup.value = undefined
-  } catch (error) {
-    const correctionMessage = error instanceof MusicTransferScopeChangedError ? error.businessMessage : undefined
-    $toast.error(
-      getApiBusinessErrorMessage(error) || correctionMessage || t('dialog.reorganize.musicPreview.correctionFailed'),
-    )
-  }
-}
-
 /** 纠正过的预览按冻结范围逐组提交，保留正常执行回执及后台队列语义。 */
 async function transferCorrectedMusic(background: boolean) {
   const payloads = musicCorrection.executionPayloads(items => createTransferPayload({ items }))
@@ -2179,14 +2154,6 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <MusicTransferCorrectionDialog
-    v-if="musicCorrectionGroup"
-    :key="musicCorrectionGroup.id"
-    :group="musicCorrectionGroup"
-    :busy="musicCorrection.busy.value"
-    @close="musicCorrectionGroup = undefined"
-    @apply="correctMusicAlbum"
-  />
   <VDialog
     v-bind="$attrs"
     :scrollable="!previewVisible || !display.mdAndUp.value"

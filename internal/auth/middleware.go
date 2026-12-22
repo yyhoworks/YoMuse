@@ -37,8 +37,8 @@ func isNonAdminAllowedRoute(method, p string) bool {
 		return method == http.MethodPost && (p == "/api/v1/media/status" || p == "/api/v1/media/mapping/match")
 	}
 	if strings.HasPrefix(p, "/api/v1/subscribe/") {
-		// Global RSS match triggers background indexing across all subscriptions and is admin-only.
-		if p == "/api/v1/subscribe/rss-match" {
+		// Global RSS match / refresh / metadata check trigger background indexing across all subscriptions and are admin-only.
+		if p == "/api/v1/subscribe/rss-match" || p == "/api/v1/subscribe/refresh" || p == "/api/v1/subscribe/check" {
 			return false
 		}
 		return true
@@ -86,7 +86,6 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 			p == "/api/v1/login/access-token" ||
 			p == "/api/v1/login/logout" ||
 			p == "/api/v1/auth/providers" ||
-			p == "/api/v1/mfa/passkey/authenticate/start" ||
 			p == "/api/v1/system/global" ||
 			p == "/api/v1/system/ping" ||
 			p == "/api/v1/system/cache/image" ||

@@ -1,6 +1,6 @@
 {
   "name": "yomuse-web",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,6 +12,7 @@
     "test": "vitest",
     "test:run": "node scripts/run-tests.mjs",
     "typecheck": "vue-tsc --noEmit",
+    "check:api": "node scripts/check-api-contract.mjs",
     "lint": "eslint . --max-warnings=0",
     "build:icons": "tsc -b src/@iconify && node src/@iconify/build-icons.js",
     "postinstall": "npm run build:icons"

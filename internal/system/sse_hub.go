@@ -4,9 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -174,16 +171,6 @@ func (s *Service) handleDownloadHistory(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Service) handleManualReviews(w http.ResponseWriter, r *http.Request) {
-	if s.store == nil {
-		httpx.OK(w, map[string]any{"items": []any{}, "total": 0})
-		return
-	}
-	stateFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("state")))
-	// TransferQueueDialog queries state=pending_review / waiting / etc.; only pending_review/failed/empty map to failed transfers.
-	if stateFilter != "" && stateFilter != "pending_review" && stateFilter != "failed" && stateFilter != "pending" {
-		httpx.OK(w, map[string]any{"items": []any{}, "total": 0})
-		return
-	}
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 	if page <= 0 {
 		page = 1
@@ -191,6 +178,23 @@ func (s *Service) handleManualReviews(w http.ResponseWriter, r *http.Request) {
 	pageSize, _ := strconv.Atoi(r.URL.Query().Get("page_size"))
 	if pageSize <= 0 || pageSize > 200 {
 		pageSize = 50
+	}
+	emptyPage := map[string]any{
+		"items":     []any{},
+		"total":     0,
+		"page":      page,
+		"page_size": pageSize,
+	}
+	if s.store == nil {
+		httpx.OK(w, emptyPage)
+		return
+	}
+	stateFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("state")))
+	// TransferQueueDialog queries state=manual_review and state=retry_wait; failed legacy transfer_history
+	// records are surfaced strictly under manual_review (or empty/legacy aliases).
+	if stateFilter != "" && stateFilter != "manual_review" && stateFilter != "pending_review" && stateFilter != "failed" && stateFilter != "pending" {
+		httpx.OK(w, emptyPage)
+		return
 	}
 
 	var total int
@@ -204,7 +208,7 @@ func (s *Service) handleManualReviews(w http.ResponseWriter, r *http.Request) {
 		LIMIT ? OFFSET ?
 	`, pageSize, (page-1)*pageSize)
 	if err != nil {
-		httpx.OK(w, map[string]any{"items": []any{}, "total": 0})
+		httpx.OK(w, emptyPage)
 		return
 	}
 	defer rows.Close()
@@ -215,69 +219,66 @@ func (s *Service) handleManualReviews(w http.ResponseWriter, r *http.Request) {
 		if rows.Scan(&id, &src, &dest, &mode, &mediaType, &title, &year, &tmdbID, &season, &episode, &errmsg, &created) != nil {
 			continue
 		}
+		var errVal any
+		if strings.TrimSpace(errmsg) != "" {
+			errVal = errmsg
+		}
 		out = append(out, map[string]any{
-			"task_id":    fmt.Sprintf("history-%d", id),
-			"id":         id,
-			"src":        src,
-			"dest":       dest,
-			"mode":       mode,
-			"type":       mediaType,
-			"title":      title,
-			"year":       year,
-			"tmdbid":     tmdbID,
-			"season":     season,
-			"episode":    episode,
-			"errmsg":     errmsg,
-			"state":      "pending_review",
-			"status":     "pending_review",
-			"created_at": strings.Replace(strings.TrimSuffix(created, "Z"), "T", " ", 1),
+			"task_id": fmt.Sprintf("history-%d", id),
+			"source": map[string]any{
+				"storage": "local",
+				"path":    src,
+			},
+			"state": "manual_review",
+			"step": map[string]any{
+				"operation_id": fmt.Sprintf("transfer-history-%d", id),
+				"kind":         "legacy_execution_review",
+				"intent": map[string]any{
+					"target_path": dest,
+					"mode":        mode,
+					"media_type":  mediaType,
+					"title":       title,
+					"year":        year,
+					"tmdb_id":     tmdbID,
+					"season":      season,
+					"episode":     episode,
+					"created_at":  strings.Replace(strings.TrimSuffix(created, "Z"), "T", " ", 1),
+				},
+				"evidence": nil,
+				"error":    errVal,
+			},
+			"review_revision": 1,
 		})
 	}
 	httpx.OK(w, map[string]any{
-		"items": out,
-		"total": total,
+		"items":     out,
+		"total":     total,
+		"page":      page,
+		"page_size": pageSize,
 	})
 }
 
-func (s *Service) handleDatabaseBackups(w http.ResponseWriter, _ *http.Request) {
-	if s.store == nil || strings.TrimSpace(s.store.DataDir()) == "" {
-		httpx.OK(w, []any{})
+func (s *Service) handleDeleteDownloadHistory(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		httpx.Fail(w, http.StatusServiceUnavailable, "数据库未初始化")
 		return
 	}
-	backupDir := filepath.Join(s.store.DataDir(), "backups")
-	entries, err := os.ReadDir(backupDir)
-	if err != nil {
-		httpx.OK(w, []any{})
+	var body struct {
+		ID int64 `json:"id"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.ID <= 0 {
+		body.ID, _ = strconv.ParseInt(strings.TrimSpace(r.URL.Query().Get("id")), 10, 64)
+	}
+	if body.ID <= 0 {
+		httpx.Fail(w, http.StatusBadRequest, "缺少下载历史记录 ID")
 		return
 	}
-	type backupItem struct {
-		Name    string `json:"name"`
-		Path    string `json:"path"`
-		Size    int64  `json:"size"`
-		ModTime string `json:"date"`
-		modUnix int64
+	if _, err := s.store.DB().ExecContext(r.Context(), `DELETE FROM sub_torrents WHERE id = ?`, body.ID); err != nil {
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
+		return
 	}
-	items := make([]backupItem, 0, len(entries))
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		info, ierr := e.Info()
-		if ierr != nil {
-			continue
-		}
-		items = append(items, backupItem{
-			Name:    e.Name(),
-			Path:    filepath.Join(backupDir, e.Name()),
-			Size:    info.Size(),
-			ModTime: info.ModTime().Format("2006-01-02 15:04:05"),
-			modUnix: info.ModTime().Unix(),
-		})
-	}
-	sort.Slice(items, func(i, j int) bool {
-		return items[i].modUnix > items[j].modUnix
-	})
-	httpx.OK(w, items)
+	httpx.OK(w, map[string]any{"deleted": true, "id": body.ID})
 }
 
 func (s *Service) handleUsageStatistic(w http.ResponseWriter, r *http.Request) {

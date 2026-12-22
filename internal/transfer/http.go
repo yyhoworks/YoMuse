@@ -17,6 +17,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/history/transfer", s.handleListHistory)
 	mux.HandleFunc("DELETE /api/v1/history/transfer", s.handleDeleteHistory)
 	mux.HandleFunc("POST /api/v1/transfer/manual", s.handleManual)
+	s.registerExtraRoutes(mux)
 	mux.HandleFunc("GET /api/v1/transfer/queue/page", func(w http.ResponseWriter, _ *http.Request) {
 		active := s.ListActiveQueue()
 		// Project into TransferQueueDialog.vue's { media, season, tasks } group contract.

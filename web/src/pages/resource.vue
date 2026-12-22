@@ -7,13 +7,10 @@ import api from '@/api'
 import type { Context, MediaDataSource, SearchDiagnostics, SearchSourcePage, SubtitleInfo } from '@/api/types'
 import TorrentCard from '@/components/cards/TorrentCard.vue'
 import TorrentItem from '@/components/cards/TorrentItem.vue'
-import SubtitleCard from '@/components/cards/SubtitleCard.vue'
-import SubtitleItem from '@/components/cards/SubtitleItem.vue'
 import ProgressiveCardGrid from '@/components/misc/ProgressiveCardGrid.vue'
 import TorrentFilterBar from '@/components/filter/TorrentFilterBar.vue'
 import { useI18n } from 'vue-i18n'
 import { useDisplay } from 'vuetify'
-import { useGlobalSettingsStore } from '@/stores/global'
 import { useTorrentFilter, type FilterState } from '@/composables/useTorrentFilter'
 import { useSearchPagination, type SearchSourceProgress } from '@/composables/useSearchPagination'
 import { useDynamicButton } from '@/composables/useDynamicButton'
@@ -43,9 +40,6 @@ const canSearch = computed(() =>
 // 提示框
 const toast = useToast()
 
-// 全局设置 Store
-const globalSettingsStore = useGlobalSettingsStore()
-
 // 使用筛选 composable
 const torrentFilter = useTorrentFilter()
 
@@ -72,15 +66,6 @@ interface LastSearchContextResponse {
   diagnostics?: unknown
   params?: Partial<SearchParams>
   results?: Array<Context | SubtitleInfo>
-}
-
-interface AiRecommendStatusData {
-  status?: string
-  results?: number[]
-  error_i18n?: string
-  error?: string
-  message_i18n?: string
-  message?: string
 }
 
 const resourceSearchParamsStorageKey = 'MP_ResourceSearchParams'
@@ -282,11 +267,8 @@ const year = computed(() => activeSearchParams.value.year)
 // 搜索季
 const season = computed(() => activeSearchParams.value.season)
 
-// 搜索结果类型
-const resultType = computed(() => (activeSearchParams.value.result_type === 'subtitle' ? 'subtitle' : 'torrent'))
-
-// 是否为字幕搜索
-const isSubtitleSearch = computed(() => resultType.value === 'subtitle')
+// YoMuse 不启用独立字幕搜索
+const isSubtitleSearch = computed(() => false)
 
 // 原生 App 固定使用卡片；网页的持久化视图偏好保留，退出原生接管后继续恢复。
 const preferredViewType = ref<TorrentViewType>(normalizeTorrentViewType(localStorage.getItem('MPTorrentsViewType')))
@@ -304,13 +286,9 @@ if (savedSortType === 'asc' || savedSortType === 'desc') {
   torrentFilter.sortType.value = savedSortType
 }
 
-// 智能推荐相关
-// 从全局设置中获取 AI_RECOMMEND_ENABLED 状态
-const aiRecommendEnabled = computed(() => {
-  return globalSettingsStore.get('AI_RECOMMEND_ENABLED') === true
-})
+// YoMuse 不启用 AI 资源推荐接口
+const aiRecommendEnabled = computed(() => false)
 const isRecommending = ref(false)
-const isReRecommending = ref(false) // 是否正在重新推荐
 const aiRecommended = ref(false) // 是否已执行过智能推荐
 const showingAiResults = ref(false) // 是否正在显示智能推荐结果
 const originalDataList = ref<Array<Context>>([]) // 原始搜索结果
@@ -319,9 +297,6 @@ const savedFilterState = ref<FilterState | null>(null) // 保存的筛选状态
 const aiStatusChecked = ref(false) // 是否已完成首次AI状态检查
 let aiStatusCheckTimer: ReturnType<typeof setTimeout> | undefined
 let aiStatusController: AbortController | undefined
-let aiPollGeneration = 0
-let resourceActive = true
-const AI_STATUS_POLL_DELAY = 5000
 
 // 是否有搜索标签
 const hasSearchTags = computed(() => {
@@ -473,11 +448,8 @@ const searchPagination = clientPagination.state
 const searchErrorMessages = clientPagination.errorMessages
 const loadingNextPage = ref(false)
 
-// 首次搜索结果条数；续页追加在其后，AI 推荐的索引只对应这部分。
+// 首次搜索结果条数。
 let firstPageResultCount: number | null = null
-function firstSearchResultCount() {
-  return firstPageResultCount ?? originalDataList.value.length
-}
 
 // 续页请求中的来源；该请求的 error 事件要记到这个来源上，下次点击重试原页。
 let continuingSource: SearchSourceProgress | null = null
@@ -908,16 +880,6 @@ function getTorrentItemKey(item: Context, index: number) {
   return `${key}-${index}`
 }
 
-// 获取字幕结果的key
-function getSubtitleItemKey(item: SubtitleInfo, index: number) {
-  return (
-    item.enclosure ||
-    item.page_url ||
-    `${item.site_name || ''}-${item.subtitle_id || ''}-${item.title || ''}` ||
-    `subtitle-${index}`
-  )
-}
-
 // 处理搜索流消息
 function handleSearchStreamMessage(eventData: Record<string, unknown>) {
   if (eventData.type === 'heartbeat') return
@@ -1016,28 +978,7 @@ async function searchByRequest(params: SearchParams, requestToken: string | unde
 async function requestSearchResults(params: SearchParams, requestToken?: string) {
   let result: Array<Context | SubtitleInfo>
   const isMediaSearch = hasValidMediaIdentity(params)
-  if (params.result_type === 'subtitle' && isMediaSearch) {
-    result = await api.get(`search/subtitle/media/${encodeURIComponent(params.media_id)}`, {
-      params: {
-        media_source: params.media_source,
-        mtype: params.type,
-        title: params.title,
-        year: params.year,
-        season: params.season,
-        episode: params.episode,
-        sites: params.sites,
-        _ts: requestToken,
-      },
-    })
-  } else if (params.result_type === 'subtitle') {
-    result = await api.get('search/subtitle/title', {
-      params: {
-        keyword: params.keyword,
-        sites: params.sites,
-        _ts: requestToken,
-      },
-    })
-  } else if (isMediaSearch) {
+  if (isMediaSearch) {
     result = await api.get(`search/media/${encodeURIComponent(params.media_id)}`, {
       params: {
         media_source: params.media_source,
@@ -1378,185 +1319,33 @@ async function startAiRecommend(force: boolean = false) {
   startAiRecommendPolling()
 }
 
-// 发送初始请求以启动智能推荐任务；筛选结果都不在推荐范围内时不启动，返回 false
 async function sendInitialRequest(force: boolean = false): Promise<boolean> {
-  try {
-    const requestBody: { filtered_indices?: number[]; force?: boolean } = {}
-
-    // 检查是否有筛选条件
-    const hasFilters = torrentFilter.hasActiveFilters()
-    if (hasFilters) {
-      // TODO: AI 推荐只覆盖首次搜索结果（后端缓存的第一页），续页追加的资源未纳入推荐，
-      // 因此只发送首次结果范围内的筛选索引；续页结果如何参与推荐留待后续处理。
-      const indices = torrentFilter.getFilteredIndices().filter(index => index < firstSearchResultCount())
-      if (!indices.length) {
-        // 空索引会被后端当作“不筛选”，因此不能发送。
-        toast.warning(t('resource.aiRecommendFilterOutOfScope'))
-        isRecommending.value = false
-        return false
-      }
-      requestBody.filtered_indices = indices
-    }
-
-    // 如果是强制模式，添加 force 标志
-    if (force) {
-      requestBody.force = true
-    }
-
-    console.log('发送初始请求以启动任务', force ? '(force)' : '')
-    await api.post<AiRecommendStatusData>('search/recommend', requestBody, { feedback: 'silent' })
-  } catch (error) {
-    console.error('发送初始请求失败:', error)
-    isRecommending.value = false
-    return false
-  }
-  return true
+  void force
+  isRecommending.value = false
+  return false
 }
 
-/** 启动单路状态轮询，下一次请求在本次完成五秒后发出。 */
+/** 启动单路状态轮询（YoMuse 未启用 AI 推荐）。 */
 function startAiRecommendPolling() {
   stopAiRecommendPolling()
-  if (resourceActive) void pollAiRecommend(aiPollGeneration)
-}
-
-/** 仅查询推荐状态；后台标签暂停发包，旧页面响应不能恢复已停止的轮询。 */
-async function pollAiRecommend(generation: number) {
-  if (!resourceActive || generation !== aiPollGeneration) return
-  if (document.visibilityState === 'hidden') {
-    aiStatusCheckTimer = setTimeout(() => void pollAiRecommend(generation), AI_STATUS_POLL_DELAY)
-    return
-  }
-  aiStatusController = new AbortController()
-  try {
-    const data = await api.post<AiRecommendStatusData>(
-      'search/recommend',
-      { check_only: true },
-      {
-        feedback: 'silent',
-        signal: aiStatusController.signal,
-      },
-    )
-    if (generation !== aiPollGeneration) return
-    const status = data.status
-
-    // 正在运行，继续轮询
-    if (status === 'running') {
-      aiStatusCheckTimer = setTimeout(() => void pollAiRecommend(generation), AI_STATUS_POLL_DELAY)
-      return
-    }
-
-    // 其他所有状态均停止轮询
-    stopAiRecommendPolling()
-    isRecommending.value = false
-
-    if (status === 'completed') {
-      // 推荐完成
-      const results = data.results ?? []
-      if (results.length > 0) {
-        // 加载智能推荐结果
-        loadAiRecommendedResults(results)
-
-        // 自动切换到智能推荐结果（会自动保存筛选条件）
-        await switchToAiResults()
-      }
-    } else if (status === 'disabled') {
-      // 功能停用
-      console.error('AI功能未启用')
-    } else {
-      // 成功数据中的业务错误兼容旧字段；顶层失败由 catch 读取统一错误 message。
-      const errMsg = data?.error_i18n || data?.error || data?.message_i18n || data?.message || 'Unknown error'
-      console.error('智能推荐错误:', errMsg)
-      toast.error(`${t('resource.aiRecommendError')}: ${errMsg}`)
-    }
-  } catch (error) {
-    if (generation !== aiPollGeneration) return
-    console.error('智能推荐轮询失败:', error)
-    stopAiRecommendPolling()
-    isRecommending.value = false
-    toast.error(`${t('resource.aiRecommendError')}: ${error instanceof Error ? error.message : t('common.error')}`)
-  }
 }
 
 /** 停止计时和当前请求，并使已返回但尚未应用的旧响应失效。 */
 function stopAiRecommendPolling() {
-  aiPollGeneration++
   clearTimeout(aiStatusCheckTimer)
   aiStatusCheckTimer = undefined
   aiStatusController?.abort()
   aiStatusController = undefined
 }
 
-// 加载智能推荐结果（从索引数组提取数据）
-function loadAiRecommendedResults(indices: number[]) {
-  if (!indices || indices.length === 0) {
-    return
-  }
-
-  // 从原始数据中根据索引提取结果
-  aiRecommendedList.value = indices.map((index: number) => originalDataList.value[index]).filter(Boolean)
-  aiRecommended.value = true
-  console.log(`加载智能推荐结果: ${aiRecommendedList.value.length} 条`)
-}
-
 // 重新推荐
 async function reRecommend() {
-  try {
-    isReRecommending.value = true
-    console.log('重新推荐：重置状态')
-
-    // 重置状态
-    aiRecommended.value = false
-    aiRecommendedList.value = []
-
-    // 切换回原始结果（会自动还原筛选条件）
-    await switchToOriginalResults()
-
-    // 等待筛选数据还原完成（nextTick确保DOM更新完成）
-    await nextTick()
-
-    // 再等待一个微任务，确保筛选逻辑完全执行
-    await new Promise(resolve => setTimeout(resolve, 0))
-
-    // 重新启动智能推荐（带 force 标志）
-    startAiRecommend(true)
-  } catch (error) {
-    console.error('重新推荐失败:', error)
-  } finally {
-    isReRecommending.value = false
-  }
+  return
 }
 
-// 检查智能推荐状态（页面初始化时调用一次）
+// 检查智能推荐状态（YoMuse 未启用 AI 推荐）
 async function checkAiRecommendStatus() {
-  try {
-    // 首次检查时使用 check_only 模式
-    const data = await api.post<AiRecommendStatusData>('search/recommend', { check_only: true }, { feedback: 'silent' })
-    const status = data.status
-
-    // 状态检查只是初始化已有推荐结果，非禁用状态下即使后端暂无历史状态也不应锁住按钮
-    if (status !== 'disabled') {
-      aiStatusChecked.value = true
-    }
-
-    if (data) {
-      const { results } = data
-
-      // 如果有完成的结果，加载它
-      if (status === 'completed' && results && results.length > 0) {
-        loadAiRecommendedResults(results)
-      }
-
-      // 如果正在运行，启动轮询
-      if (status === 'running') {
-        isRecommending.value = true
-        startAiRecommendPolling()
-      }
-    }
-  } catch (error) {
-    console.error('检查AI状态失败:', error)
-    // 检查失败不影响用户手动发起智能推荐，避免按钮永久不可用
-    aiStatusChecked.value = true
-  }
+  aiStatusChecked.value = true
 }
 
 // 计算当前显示的数据是否有数据
@@ -1676,15 +1465,12 @@ useKeepAliveRefresh(async () => {
 
 // 卸载时先让所有在途请求失效，并结束 EventSource.close() 不会主动完成的搜索 Promise。
 onDeactivated(() => {
-  resourceActive = false
   stopAiRecommendPolling()
 })
 onActivated(() => {
-  resourceActive = true
   if (isRecommending.value) startAiRecommendPolling()
 })
 onUnmounted(() => {
-  resourceActive = false
   activeSearchRequestId += 1
   cancelActiveSearchStream?.()
   closeSearchEventSource()
@@ -1937,35 +1723,7 @@ useNativePageHeader({
           <!-- 卡片视图模式 -->
           <div v-if="viewType === 'card'">
             <div
-              v-if="isSubtitleSearch && progressActive && streamPreviewSubtitleDataList.length > 0"
-              class="grid gap-4 grid-torrent-card items-start"
-            >
-              <SubtitleCard
-                v-for="(item, index) in streamPreviewSubtitleDataList"
-                :key="getSubtitleItemKey(item, index)"
-                :subtitle="item"
-                :media-source="activeSearchParams.media_source || undefined"
-                :media-id="activeSearchParams.media_id || undefined"
-                class="stream-result-item"
-              />
-            </div>
-            <ProgressiveCardGrid
-              v-else-if="isSubtitleSearch && rawSubtitleDataList.length > 0"
-              :items="rawSubtitleDataList"
-              :get-item-key="getSubtitleItemKey"
-              :min-item-width="300"
-              :estimated-item-height="320"
-            >
-              <template #default="{ item }">
-                <SubtitleCard
-                  :subtitle="item"
-                  :media-source="activeSearchParams.media_source || undefined"
-                  :media-id="activeSearchParams.media_id || undefined"
-                />
-              </template>
-            </ProgressiveCardGrid>
-            <div
-              v-else-if="!isSubtitleSearch && progressActive && streamPreviewDataList.length > 0"
+              v-if="progressActive && streamPreviewDataList.length > 0"
               class="grid gap-4 grid-torrent-card items-start"
             >
               <TorrentCard
@@ -1996,64 +1754,7 @@ useNativePageHeader({
               :data-glass-optical-surface="isDesktopLayout ? '' : undefined"
             >
               <div
-                v-if="isSubtitleSearch && progressActive && streamPreviewSubtitleDataList.length > 0"
-                class="resource-list overflow-visible"
-              >
-                <div
-                  v-for="(item, index) in streamPreviewSubtitleDataList"
-                  :key="getSubtitleItemKey(item, index)"
-                  class="stream-result-item resource-list-row"
-                  :class="{
-                    'resource-list-row--divided': index < streamPreviewSubtitleDataList.length - 1,
-                  }"
-                >
-                  <SubtitleItem
-                    :subtitle="item"
-                    :media-source="activeSearchParams.media_source || undefined"
-                    :media-id="activeSearchParams.media_id || undefined"
-                  />
-                  <VDivider v-if="!isDesktopLayout && index < streamPreviewSubtitleDataList.length - 1" class="my-2" />
-                </div>
-              </div>
-              <div v-else-if="isSubtitleSearch && rawSubtitleDataList.length > 0" class="resource-list">
-                <ProgressiveCardGrid
-                  :items="rawSubtitleDataList"
-                  :columns="1"
-                  :gap="isDesktopLayout ? 0 : 8"
-                  :estimated-item-height="190"
-                  :overscan-rows="6"
-                  :get-item-key="getSubtitleItemKey"
-                >
-                  <template #default="{ item, index }">
-                    <div
-                      class="resource-list-row"
-                      :class="{
-                        'resource-list-row--divided':
-                          index !== undefined
-                            ? index < rawSubtitleDataList.length - 1
-                            : item !== rawSubtitleDataList[rawSubtitleDataList.length - 1],
-                      }"
-                    >
-                      <SubtitleItem
-                        :subtitle="item"
-                        :media-source="activeSearchParams.media_source || undefined"
-                        :media-id="activeSearchParams.media_id || undefined"
-                      />
-                      <VDivider
-                        v-if="
-                          !isDesktopLayout &&
-                          (index !== undefined
-                            ? index < rawSubtitleDataList.length - 1
-                            : item !== rawSubtitleDataList[rawSubtitleDataList.length - 1])
-                        "
-                        class="my-2"
-                      />
-                    </div>
-                  </template>
-                </ProgressiveCardGrid>
-              </div>
-              <div
-                v-else-if="!isSubtitleSearch && progressActive && streamPreviewDataList.length > 0"
+                v-if="progressActive && streamPreviewDataList.length > 0"
                 class="resource-list overflow-visible"
               >
                 <div

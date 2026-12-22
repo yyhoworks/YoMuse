@@ -2,6 +2,29 @@
 
 All notable changes to **YoMuse** are documented in this file.
 
+## [v0.7.1] - 2026-12-22
+
+### Added
+- **自定义过滤规则、规则组与识别词完整闭环**（`internal/system/{rules_custom,rules_groups,rules_backups_test}.go`、`internal/mpcore/rules.go`、`internal/indexer/{indexer,rules_eval_test}.go`）：
+  - 实现 `GET/POST/PUT/DELETE /api/v1/rule/custom*` 与 `/api/v1/rule/groups*` 全套 CRUD、乐观锁 CAS 重排序、规则组删除/重命名级联同步与引用保护，统一返回前端契约包装（`{count, rules}` / `{count, rule_groups}`）。
+  - 实现 `POST /api/v1/system/identifiers`（支持乐观锁校验与保存后热重载 WASM 池）并修复 `GET` 返回 `{count, identifiers}` 包装；`indexer` 过滤引擎同步兼容 MP3 数组格式 `CustomFilterRules` 并展开 `FilterRuleGroups` 规则组引用。
+- **存储实例、备份、分类策略、整理辅助、下载设置与 TMDB 人物接口补齐**：
+  - `POST /api/v1/storage/instances` 保存存储实例列表并无损保留既有密钥 `config`；`GET /api/v1/system/runscheduler` 与 `POST` 共同支持手动触发调度任务。
+  - SQLite 数据库备份创建（`VACUUM INTO`）、`PRAGMA quick_check` 完整性校验与安全删除（`internal/system/backups.go`）。
+  - 分类策略校验、预览、影响评估与版本回滚（`internal/system/{classification,classification_validate,classification_eval}.go`），完整支持前端嵌套 `target.category_id`、`media_types`、`sources` 与 19 种条件操作符，以及发布/回滚共锁 CAS 409 冲突检测。
+  - 整理队列真取消（全流程透传 `taskCtx` 防取消后误记成功）、历史全删保留失败记录、失败恢复动作、对齐 `TransferManualReviewTask` 结构的人工复核队列与提交/丢弃、命名预览、目标路径/集数格式推荐、本地媒体刮削（`internal/transfer/{queue_review,helpers_http,transfer}.go`、`internal/system/sse_hub.go`）。
+  - `PATCH /api/v1/download/{hash}` 单任务高级设置（按 `downloader` / Hash 归属精确分派至 qBittorrent 或 Transmission，兼容 `trackers` 数组）、`GET /api/v1/tmdb/person/{id}` 与 `credits/{id}`、Emby/Jellyfin 播放直链、下载历史删除、媒体服务器账号解绑、通知渠道凭据更新、种子缓存重识别，以及 `POST /api/v1/site/reset` 与 `internal/subscribe/actions.go` 全套订阅操作路由。
+- **前后端 API 契约自动化 CI 门禁**（`web/scripts/check-api-contract.mjs`、`web/package.json`、`.github/workflows/ci.yml`）：
+  - 基于 TypeScript Compiler API AST 提取所有可达前端 `api.*` 调用，与 Go `http.ServeMux` 路由表逐项比对并禁止无 `{$}` 封口的尾斜杠子树通配路由，接入 `npm run check:api` 与 GitHub Actions CI。
+
+### Fixed
+- **Go 1.22 `http.ServeMux` 尾斜杠子树吞路与路由冲突**：为 `user/`、`download/`、`site/`、`subscribe/` 集合路由加注 `{$}` 精确匹配封口；修复 `GET /api/v1/tmdb/{id}/{season}` 误匹配非数字路径（如 `person`）的路由覆盖问题。
+- **通知、搜索、订阅与历史边界回归**：修复前端裁剪后的空引用并补齐 Go 并发 `-race` 与跨下载器分派单测。
+
+### Removed
+- **前端超边界入口裁剪与 42 个死文件退役**：移除在线更新、重启、Passkey/OTP、MCP 密钥、GitHub 设备授权、站点自动登录、字幕搜索、AI 推荐/重整、豆瓣影评、非 TMDB 人物切换、订阅分享/关注/所有权、音乐识别缓存与成员授权/ClawBot 扫码管理等无对应后端的空入口及 42 个不可达组件/单测文件。
+- **退役后端死路由**：移除 `github/auth/*`、`POST /api/v1/notification/manage`（501 桩）、`POST /api/v1/mfa/passkey/authenticate/start`、`GET /api/v1/site/auth`、`subscribe/follow`。
+
 ## [v0.7.0] - 2026-12-22
 
 ### Added

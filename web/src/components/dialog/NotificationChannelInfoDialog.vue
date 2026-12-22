@@ -1,21 +1,18 @@
 <script setup lang="ts">
 import DialogCloseBtn from '@/@core/components/DialogCloseBtn.vue'
-import { manageNotificationChannel, rotateAppPushInstance } from '@/api/manage'
 import { stripLegacyChannelAuthorization } from '@/api/authorization'
 import { NotificationConf } from '@/api/types'
 import { useToast } from 'vue-toastification'
 import { cloneDeep } from 'lodash-es'
-import QRCode from 'qrcode'
 import { useI18n } from 'vue-i18n'
 import { useDisplay } from 'vuetify'
-import { WEB_PUSH_PERMISSION_REQUEST_KEY, type WebPushPermissionRequester } from '@/composables/useWebPushNotifications'
 
 // 显示器宽度
 const display = useDisplay()
 
 const { t } = useI18n()
 
-const requestWebPushPermission = inject<WebPushPermissionRequester | null>(WEB_PUSH_PERMISSION_REQUEST_KEY, null)
+const requestWebPushPermission: (() => Promise<NotificationPermission | null>) | null = null
 const webPushPermission = ref<NotificationPermission | null>(
   typeof Notification === 'undefined' ? null : Notification.permission,
 )
@@ -100,32 +97,11 @@ const notificationInfo = ref<NotificationConf>({
 
 const appPushManualPanel = ref<string>()
 const appPushRotating = ref(false)
-const appPushCanRotate = computed(() => {
-  const saved = props.notifications.find(item => item.id === notificationInfo.value.id)
-  return Boolean(
-    saved?.enabled &&
-    saved.type === 'apppush' &&
-    saved.name === notificationInfo.value.name &&
-    !saved.config?.PUSH_RELAY_KEY &&
-    !isConnectionFieldConfigured('PUSH_RELAY_KEY') &&
-    !notificationInfo.value.config?.PUSH_RELAY_KEY &&
-    String(saved.config?.PUSH_SERVER_URL || '').trim() ===
-      String(notificationInfo.value.config?.PUSH_SERVER_URL || '').trim(),
-  )
-})
+const appPushCanRotate = computed(() => false)
 
-/** 仅为已保存的渠道发起轮换，草稿地址和手工密钥不会进入此请求。 */
+/** YoMuse 不提供第三方 AppPush 凭据自动轮换服务。 */
 async function rotateAppPush() {
-  if (!appPushCanRotate.value) return
-  appPushRotating.value = true
-  try {
-    await rotateAppPushInstance(notificationInfo.value.name)
-    $toast.success(t('notification.apppush.rotated'))
-  } catch (error) {
-    $toast.error(error instanceof Error ? error.message : t('notification.apppush.rotateFailed'))
-  } finally {
-    appPushRotating.value = false
-  }
+  return
 }
 
 // 消息类型下拉字典
@@ -206,92 +182,13 @@ const wechatClawBotStatus = ref<WechatClawBotStatus | null>(null)
 const wechatClawBotQrImage = ref('')
 const wechatClawBotExpiredRefreshAttempted = ref(false)
 let wechatClawBotTimer: number | null = null
-let disposed = false
-let wechatGeneration = 0
 let wechatController = new AbortController()
 
 /** 撤销已关闭编辑器的在途状态、二维码转换和轮询。 */
 function cancelWechatSession() {
-  wechatGeneration++
   wechatController.abort()
   wechatController = new AbortController()
   clearWechatClawBotTimer()
-}
-/** 判断异步状态结果是否仍属于当前打开的编辑窗口。 */
-function isWechatSessionActive(generation = wechatGeneration) {
-  return !disposed && notificationInfoDialog.value && generation === wechatGeneration
-}
-
-/** 判断二维码数据是否可以直接作为图片地址使用。 */
-function isImageSource(value?: string | null) {
-  if (!value) {
-    return false
-  }
-  const raw = value.trim()
-  if (!raw) {
-    return false
-  }
-  if (raw.toLowerCase().startsWith('data:image/')) {
-    return true
-  }
-  return /\.(png|jpe?g|gif|webp|svg)(\?|$)/i.test(raw)
-}
-
-/** 根据微信客服状态生成二维码文本。 */
-function getWechatClawBotQrText(status?: WechatClawBotStatus | null) {
-  const directUrl = status?.qrcode_url?.trim()
-  if (directUrl) {
-    return directUrl
-  }
-  const qrcode = status?.qrcode?.trim()
-  if (!qrcode) {
-    return ''
-  }
-  return `https://liteapp.weixin.qq.com/q/7GiQu1?qrcode=${encodeURIComponent(qrcode)}&bot_type=3`
-}
-
-/** 根据微信客服状态刷新二维码图片。 */
-async function updateWechatClawBotQrImage(status?: WechatClawBotStatus | null, generation = wechatGeneration) {
-  if (!isWechatSessionActive(generation)) return
-  const directUrl = status?.qrcode_url?.trim()
-  if (isImageSource(directUrl)) {
-    wechatClawBotQrImage.value = directUrl || ''
-    return
-  }
-  const qrText = getWechatClawBotQrText(status)
-  if (!qrText) {
-    wechatClawBotQrImage.value = ''
-    return
-  }
-  try {
-    const image = await QRCode.toDataURL(qrText, {
-      width: 220,
-      margin: 1,
-    })
-    if (isWechatSessionActive(generation)) wechatClawBotQrImage.value = image
-  } catch (error) {
-    console.error(error)
-    wechatClawBotQrImage.value = ''
-  }
-}
-
-/** 组装微信客服状态接口所需的请求参数。 */
-function getWechatClawBotRequestParams(extraParams: Record<string, unknown> = {}) {
-  if (props.clawBotLoginOnly || props.loginManagement) {
-    return { source: props.notification.id, saved_connection: true, ...extraParams }
-  }
-  const config = notificationInfo.value.config || {}
-  // 配置身份优先于显示名称；名称仅作为旧配置尚未归一化时的明确读取回退。
-  const source = notificationInfo.value.id || notificationInfo.value.name
-  const fallbackSource = props.notification.id || props.notification.name
-  return {
-    source,
-    fallback_source: fallbackSource,
-    WECHATCLAWBOT_BASE_URL: config.WECHATCLAWBOT_BASE_URL,
-    WECHATCLAWBOT_DEFAULT_TARGET: config.WECHATCLAWBOT_DEFAULT_TARGET,
-    WECHATCLAWBOT_POLL_TIMEOUT: config.WECHATCLAWBOT_POLL_TIMEOUT,
-    ...extraParams,
-  }
 }
 
 const isWechatBotMode = computed({
@@ -416,149 +313,22 @@ function clearWechatClawBotTimer() {
   }
 }
 
-/** 按当前登录状态安排下一次微信客服状态刷新。 */
-function scheduleWechatClawBotRefresh() {
-  clearWechatClawBotTimer()
-  if (!isWechatSessionActive() || !notificationInfoDialog.value || notificationInfo.value.type !== 'wechatclawbot') {
-    return
-  }
-  const connected = wechatClawBotStatus.value?.connected
-  const pendingStatus = ['waiting', 'scanned'].includes((wechatClawBotStatus.value?.qrcode_status || '').toLowerCase())
-  if (connected || pendingStatus) {
-    wechatClawBotTimer = window.setTimeout(
-      () => {
-        fetchWechatClawBotStatus({
-          silent: true,
-          autoRefreshExpired: true,
-        })
-      },
-      connected ? 10000 : 3000,
-    )
-  }
-}
-
-/** 查询微信客服登录状态和二维码信息。 */
+/** YoMuse 轻量模式不包含微信客服扫码管理能力。 */
 async function fetchWechatClawBotStatus(options: WechatClawBotStatusFetchOptions = {}) {
-  if (!isWechatSessionActive()) return
-  const generation = wechatGeneration
-  const { autoGenerateQrcode = false, silent = false, autoRefreshExpired = false, showErrorToast = true } = options
-  if (notificationInfo.value.type !== 'wechatclawbot' || !notificationInfo.value.name) {
-    return
-  }
-  if (!silent) {
-    wechatClawBotLoading.value = true
-  }
-  try {
-    const result = await manageNotificationChannel<WechatClawBotStatus>(
-      'WechatClawBot',
-      'status',
-      getWechatClawBotRequestParams({ auto_generate_qrcode: autoGenerateQrcode }),
-      { feedback: 'silent', signal: wechatController.signal },
-    )
-    if (!isWechatSessionActive(generation)) return
-    wechatClawBotStatus.value = result
-    await updateWechatClawBotQrImage(result, generation)
-    if (!isWechatSessionActive(generation)) return
-    const status = (result.qrcode_status || '').toLowerCase()
-    if (status !== 'expired') {
-      wechatClawBotExpiredRefreshAttempted.value = false
-    }
-    if (
-      autoRefreshExpired &&
-      !result.connected &&
-      status === 'expired' &&
-      !wechatClawBotExpiredRefreshAttempted.value
-    ) {
-      wechatClawBotExpiredRefreshAttempted.value = true
-      await refreshWechatClawBotQrcode({
-        silent: true,
-        showToast: false,
-      })
-      return
-    }
-    scheduleWechatClawBotRefresh()
-  } catch (error) {
-    if (!isWechatSessionActive(generation)) return
-    console.error(error)
-    wechatClawBotStatus.value = null
-    wechatClawBotQrImage.value = ''
-    clearWechatClawBotTimer()
-    if (showErrorToast) {
-      $toast.error(error instanceof Error ? error.message : t('notification.wechatclawbot.statusLoadFailed'))
-    }
-  } finally {
-    if (!silent) {
-      wechatClawBotLoading.value = false
-    }
-  }
+  void options
+  wechatClawBotStatus.value = null
+  wechatClawBotQrImage.value = ''
 }
 
-/** 刷新微信客服登录二维码。 */
+/** YoMuse 轻量模式不包含微信客服扫码管理能力。 */
 async function refreshWechatClawBotQrcode(options: WechatClawBotRefreshOptions = {}) {
-  if (!isWechatSessionActive()) return
-  const generation = wechatGeneration
-  const { silent = false, showToast = true } = options
-  if (!notificationInfo.value.name) {
-    return
-  }
-  if (!silent) {
-    wechatClawBotActionLoading.value = true
-  }
-  try {
-    const result = await manageNotificationChannel<WechatClawBotStatus>(
-      'WechatClawBot',
-      'refresh_qrcode',
-      getWechatClawBotRequestParams(),
-      { feedback: 'silent', signal: wechatController.signal },
-    )
-    if (!isWechatSessionActive(generation)) return
-    wechatClawBotStatus.value = result
-    await updateWechatClawBotQrImage(result, generation)
-    if (!isWechatSessionActive(generation)) return
-    wechatClawBotExpiredRefreshAttempted.value = false
-    scheduleWechatClawBotRefresh()
-    if (showToast) {
-      $toast.success(t('notification.wechatclawbot.qrcodeRefreshSuccess'))
-    }
-  } catch (error) {
-    if (!isWechatSessionActive(generation)) return
-    console.error(error)
-    if (showToast) {
-      $toast.error(error instanceof Error ? error.message : t('notification.wechatclawbot.qrcodeRefreshFailed'))
-    }
-  } finally {
-    if (!silent) {
-      wechatClawBotActionLoading.value = false
-    }
-  }
+  void options
+  return
 }
 
-/** 退出当前微信客服登录会话。 */
+/** YoMuse 轻量模式不包含微信客服扫码管理能力。 */
 async function logoutWechatClawBot() {
-  if (!isWechatSessionActive()) return
-  const generation = wechatGeneration
-  if (!notificationInfo.value.name) {
-    return
-  }
-  wechatClawBotActionLoading.value = true
-  try {
-    await manageNotificationChannel('WechatClawBot', 'logout', getWechatClawBotRequestParams(), {
-      feedback: 'silent',
-      signal: wechatController.signal,
-    })
-    if (!isWechatSessionActive(generation)) return
-    $toast.success(t('notification.wechatclawbot.logoutSuccess'))
-    await fetchWechatClawBotStatus({
-      autoGenerateQrcode: true,
-      autoRefreshExpired: true,
-    })
-  } catch (error) {
-    if (!isWechatSessionActive(generation)) return
-    console.error(error)
-    $toast.error(error instanceof Error ? error.message : t('notification.wechatclawbot.logoutFailed'))
-  } finally {
-    wechatClawBotActionLoading.value = false
-  }
+  return
 }
 
 /** 格式化微信客服返回的时间戳。 */
@@ -599,7 +369,6 @@ watch(
 )
 
 onBeforeUnmount(() => {
-  disposed = true
   cancelWechatSession()
 })
 

@@ -44,6 +44,7 @@ type Torrent struct {
 	ContentPath        string        `json:"content_path"`
 	AddedOn            int64         `json:"added_on"`
 	Tracker            string        `json:"tracker"`
+	Downloader         string        `json:"downloader,omitempty"`
 	MagnetURI          string        `json:"magnet_uri,omitempty"`
 	Files              []TorrentFile `json:"files,omitempty"`
 	TagsMissing        bool          `json:"-"`

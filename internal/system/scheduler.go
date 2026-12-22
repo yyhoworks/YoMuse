@@ -305,7 +305,7 @@ func (s *Service) handleRunScheduler(w http.ResponseWriter, r *http.Request) {
 		JobID string `json:"jobid"`
 		Sync  bool   `json:"sync"`
 	}
-	if r.Body != nil {
+	if r.Body != nil && r.Method != http.MethodGet {
 		_ = json.NewDecoder(r.Body).Decode(&body)
 	}
 	if jobID == "" {

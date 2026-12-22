@@ -20,6 +20,7 @@ func (s *Service) registerNotificationRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/notification/channels/{id}/connection", s.handleGetChannelConnectionForm)
 	mux.HandleFunc("PUT /api/v1/notification/channels/{id}/connection", s.handleUpdateChannelConnection)
 	mux.HandleFunc("DELETE /api/v1/notification/channels/{id}/connection", s.handleDeleteChannelConnection)
+	mux.HandleFunc("PUT /api/v1/notification/channels/{id}/credential", s.handleRotateChannelCredential)
 	mux.HandleFunc("GET /api/v1/notification/channels/{id}/references", s.handleGetChannelReferences)
 	mux.HandleFunc("PUT /api/v1/notification/channels/{id}/notification", s.handleUpdateNotificationRoute)
 	mux.HandleFunc("PUT /api/v1/notification/channels/{id}/interaction", s.handleUpdateInteractionPolicy)
@@ -86,6 +87,41 @@ func toChannelConnectionDTO(rec notify.ChannelRecord) map[string]any {
 		"revision":           1,
 		"credential_status":  "ready",
 	}
+}
+
+func (s *Service) handleRotateChannelCredential(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	var body struct {
+		Secret string `json:"secret"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Secret) == "" {
+		httpx.Fail(w, http.StatusBadRequest, "新凭据不能为空")
+		return
+	}
+	records := s.loadNotificationRecords(r.Context())
+	for i := range records {
+		if records[i].ID != id {
+			continue
+		}
+		if records[i].Config == nil {
+			records[i].Config = map[string]any{}
+		}
+		switch strings.ToLower(strings.TrimSpace(records[i].Type)) {
+		case "telegram":
+			records[i].Config["TELEGRAM_TOKEN"] = strings.TrimSpace(body.Secret)
+		case "wechat":
+			records[i].Config["WECHAT_APP_SECRET"] = strings.TrimSpace(body.Secret)
+		default:
+			records[i].Config["WEBHOOK_URL"] = strings.TrimSpace(body.Secret)
+		}
+		if err := s.saveNotificationRecords(r.Context(), records); err != nil {
+			httpx.Fail(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		httpx.OK(w, toChannelConnectionDTO(records[i]))
+		return
+	}
+	httpx.Fail(w, http.StatusNotFound, "未找到该通知渠道")
 }
 
 func (s *Service) handleGetNotificationChannels(w http.ResponseWriter, r *http.Request) {

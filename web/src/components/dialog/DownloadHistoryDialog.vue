@@ -2,7 +2,6 @@
 import { vNativeCardMenu, nativeCardAction, type NativeCardMenuBinding } from '@/native/card'
 import api from '@/api'
 import type { DownloadHistory } from '@/api/types'
-import SourceClassificationDialog from '@/components/dialog/SourceClassificationDialog.vue'
 import { useGlobalSettingsStore } from '@/stores'
 import { getDisplayImageUrl } from '@/utils/imageUtils'
 import { formatDateDifference } from '@core/utils/formatters'
@@ -24,7 +23,6 @@ let historyGeneration = 0
 const pageSize = 30
 const loading = ref(false)
 const isRefreshed = ref(false)
-const classifyTask = ref<DownloadHistory>()
 
 /** 分页加载下载历史，并将新页追加到现有列表。 */
 async function loadHistory({ done }: { done: (status: 'empty' | 'error' | 'ok') => void }) {
@@ -109,14 +107,6 @@ function nativeHistoryMenu(item: DownloadHistory): NativeCardMenuBinding {
     key: item.id,
     title: getHistoryTitle(item),
     items: () => [
-      nativeCardAction('classify', {
-        title: '识别与资源归类',
-        icon: 'mdi-folder-move-outline',
-        visible: Boolean(item.download_hash),
-        invoke: () => {
-          classifyTask.value = item
-        },
-      }),
       nativeCardAction('delete', {
         title: t('common.delete'),
         icon: 'mdi-delete',
@@ -214,10 +204,6 @@ function nativeHistoryMenu(item: DownloadHistory): NativeCardMenuBinding {
                       <VIcon icon="mdi-dots-vertical" />
                       <VMenu activator="parent" close-on-content-click>
                         <VList>
-                          <VListItem v-if="item.download_hash" @click="classifyTask = item">
-                            <template #prepend><VIcon icon="mdi-folder-move-outline" /></template>
-                            <VListItemTitle>识别与资源归类</VListItemTitle>
-                          </VListItem>
                           <VListItem base-color="error" @click="deleteHistory(item)">
                             <template #prepend>
                               <VIcon icon="mdi-delete" />
@@ -244,8 +230,6 @@ function nativeHistoryMenu(item: DownloadHistory): NativeCardMenuBinding {
           {{ t('dialog.downloadHistory.noDataHint') }}
         </div>
       </VCardText>
-
-      <SourceClassificationDialog v-if="classifyTask" :task="classifyTask" @close="classifyTask = undefined" />
     </VCard>
   </VDialog>
 </template>

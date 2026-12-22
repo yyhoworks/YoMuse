@@ -311,12 +311,14 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/login/access-token", s.handleLogin)
 	mux.HandleFunc("POST /api/v1/login/logout", s.handleLogout)
 	mux.HandleFunc("GET /api/v1/auth/providers", s.handleAuthProviders)
-	mux.HandleFunc("POST /api/v1/mfa/passkey/authenticate/start", s.handlePasskeyDisabled)
 	mux.HandleFunc("GET /api/v1/user/current", s.handleCurrentUser)
 	mux.HandleFunc("PUT /api/v1/user/current", s.handleUpdateCurrentUser)
-	mux.HandleFunc("GET /api/v1/user/", s.handleListUsers)
-	mux.HandleFunc("POST /api/v1/user/", s.handleCreateUser)
-	mux.HandleFunc("PUT /api/v1/user/", s.handleUpdateUser)
+	mux.HandleFunc("GET /api/v1/user/{$}", s.handleListUsers)
+	mux.HandleFunc("GET /api/v1/user", s.handleListUsers)
+	mux.HandleFunc("POST /api/v1/user/{$}", s.handleCreateUser)
+	mux.HandleFunc("POST /api/v1/user", s.handleCreateUser)
+	mux.HandleFunc("PUT /api/v1/user/{$}", s.handleUpdateUser)
+	mux.HandleFunc("PUT /api/v1/user", s.handleUpdateUser)
 	mux.HandleFunc("DELETE /api/v1/user/id/{id}", s.handleDeleteUserByID)
 	mux.HandleFunc("DELETE /api/v1/user/name/{name}", s.handleDeleteUserByName)
 	mux.HandleFunc("GET /api/v1/user/config/{key}", s.handleGetUserConfig)
@@ -325,10 +327,6 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 
 func (s *Service) handleAuthProviders(w http.ResponseWriter, _ *http.Request) {
 	httpx.OK(w, []any{})
-}
-
-func (s *Service) handlePasskeyDisabled(w http.ResponseWriter, _ *http.Request) {
-	httpx.OK(w, map[string]any{"enabled": false})
 }
 
 func (s *Service) handleLogout(w http.ResponseWriter, r *http.Request) {

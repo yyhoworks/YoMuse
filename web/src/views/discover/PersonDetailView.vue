@@ -56,20 +56,12 @@ const personBiographyHtml = computed(() => {
   return markdown.render(personDetail.value.biography)
 })
 
-// 调用API查询详情
+// 调用API查询详情（YoMuse 仅接入 TMDB 人物详情与参演作品）
 async function getPersonDetail() {
-  if (personProps.personid) {
-    if (personProps.source === 'themoviedb') {
-      personDetail.value = await api.get(`tmdb/person/${personProps.personid}`)
-    } else if (personProps.source === 'douban') {
-      personDetail.value = await api.get(`douban/person/${personProps.personid}`)
-    } else if (personProps.source === 'bangumi') {
-      personDetail.value = await api.get(`bangumi/person/${personProps.personid}`)
-    } else if (personProps.source === 'anilist') {
-      personDetail.value = await api.get(`anilist/person/${personProps.personid}`)
-    }
-    isRefreshed.value = true
+  if (personProps.personid && personProps.source === 'themoviedb') {
+    personDetail.value = await api.get(`tmdb/person/${personProps.personid}`)
   }
+  isRefreshed.value = true
 }
 
 // 人物图片地址
@@ -110,28 +102,12 @@ function getAlsoKnownAs() {
 
 // 参演作品路由地址
 function getPersonCreditsPath() {
-  let apipath = 'tmdb'
-  if (personProps.source === 'douban') {
-    apipath = 'douban'
-  } else if (personProps.source === 'bangumi') {
-    apipath = 'bangumi'
-  } else if (personProps.source === 'anilist') {
-    apipath = 'anilist'
-  }
-  return `/browse/${apipath}/person/credits/${personDetail.value.id}?title=${t('person.credits')}`
+  return `/browse/tmdb/person/credits/${personDetail.value.id}?title=${t('person.credits')}`
 }
 
 // 参演作品API路径
 function getPersonCreditsApiPath() {
-  let apipath = 'tmdb'
-  if (personProps.source === 'douban') {
-    apipath = 'douban'
-  } else if (personProps.source === 'bangumi') {
-    apipath = 'bangumi'
-  } else if (personProps.source === 'anilist') {
-    apipath = 'anilist'
-  }
-  return `${apipath}/person/credits/${personDetail.value.id}`
+  return `tmdb/person/credits/${personDetail.value.id}`
 }
 
 onBeforeMount(() => {

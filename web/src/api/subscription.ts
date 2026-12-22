@@ -35,27 +35,6 @@ export function refreshSubscriptionMetadata(type?: string): Promise<null> {
   })
 }
 
-/** 查询当前用户已关注的订阅分享用户。 */
-export function listFollowedSubscribers(): Promise<string[]> {
-  return api.get<string[]>('subscribe/follow', { feedback: 'silent' })
-}
-
-/** 关注一个订阅分享用户。 */
-export function followSubscriber(shareUid: string): Promise<null> {
-  return api.post<null>('subscribe/follow', undefined, {
-    feedback: 'silent',
-    params: { share_uid: shareUid },
-  })
-}
-
-/** 取消关注一个订阅分享用户。 */
-export function unfollowSubscriber(shareUid: string): Promise<null> {
-  return api.delete<null>('subscribe/follow', {
-    feedback: 'silent',
-    params: { share_uid: shareUid },
-  })
-}
-
 /** 管理员当前可以选择的目标账号。 */
 export interface SubscriptionOwnerAccount {
   id: number
@@ -66,18 +45,4 @@ export interface SubscriptionOwnerAccount {
 /** 查询用于人工核对的有效账号及其当前版本。 */
 export function listSubscriptionOwnerAccounts(): Promise<SubscriptionOwnerAccount[]> {
   return api.get('subscribe/ownership/accounts', { feedback: 'silent' })
-}
-
-/** 确认管理员已核对的订阅和目标账号。 */
-export function confirmSubscriptionOwner(
-  kind: 'active' | 'history',
-  id: number,
-  revision: string,
-  account: SubscriptionOwnerAccount,
-): Promise<null> {
-  return api.put(
-    `subscribe/ownership/${kind}/${id}`,
-    { revision, account_id: account.id, account_revision: account.revision },
-    { feedback: 'silent' },
-  )
 }

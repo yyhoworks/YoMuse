@@ -7,7 +7,6 @@ import api, { pluginApi } from '@/api'
 import router from '@/router'
 import LoginMfaStep from '@/components/auth/LoginMfaStep.vue'
 import BrandLogo from '@/components/brand/BrandLogo.vue'
-import { bufferToBase64Url, base64UrlToUint8Array } from '@/@core/utils/navigator'
 import { SUPPORTED_LOCALES, SupportedLocale } from '@/types/i18n'
 import { getCurrentLocale, setI18nLanguage } from '@/plugins/i18n'
 import { getNavMenus } from '@/router/i18n-menu'
@@ -99,23 +98,6 @@ interface ApiErrorPayload {
   mfa_methods?: unknown
 }
 
-interface SerializedCredentialDescriptor extends Omit<PublicKeyCredentialDescriptor, 'id'> {
-  id: string
-}
-
-interface SerializedPublicKeyRequestOptions extends Omit<
-  PublicKeyCredentialRequestOptions,
-  'allowCredentials' | 'challenge'
-> {
-  allowCredentials?: SerializedCredentialDescriptor[]
-  challenge: string
-}
-
-/** 将 Base64URL 凭证字段转换为 WebAuthn 要求的 ArrayBuffer。 */
-function base64UrlToArrayBuffer(value: string): ArrayBuffer {
-  return Uint8Array.from(base64UrlToUint8Array(value)).buffer
-}
-
 function getErrorMessage(error: unknown): string | undefined {
   return error instanceof Error ? error.message : undefined
 }
@@ -162,11 +144,6 @@ function beginPasswordLoginRequest() {
   passwordAbortController = new AbortController()
   return passwordAbortController
 }
-
-const systemPasskeyProvider = computed(() =>
-  authProviders.value.find(provider => provider.type === 'system' && provider.method === 'passkey'),
-)
-const showPasskeyLogin = computed(() => !!systemPasskeyProvider.value?.enabled)
 
 // 获取登录表单中的原生账号和密码输入框。
 function getLoginCredentialInputs() {
@@ -244,12 +221,6 @@ interface PassKeyAuthOptions {
   signal?: AbortSignal // AbortController 信号
 }
 
-// PassKey API 响应类型
-interface PassKeyStartResponse {
-  options: SerializedPublicKeyRequestOptions | string
-  transaction_token: string
-}
-
 interface PassKeyFinishResponse {
   access_token: string
   super_user: boolean
@@ -260,88 +231,10 @@ interface PassKeyFinishResponse {
   permissions: Record<string, boolean>
 }
 
-// 执行 PassKey WebAuthn 认证并返回登录完成信息。
+// YoMuse 单管理员轻量模式不启用 PassKey 通行密钥认证。
 async function authenticateWithPassKey(options: PassKeyAuthOptions = {}): Promise<PassKeyFinishResponse> {
-  const { username, isConditional = false, signal } = options
-
-  // 1. 开始认证流程
-  const startResponse = await api.post<PassKeyStartResponse>(
-    '/mfa/passkey/authenticate/start',
-    username ? { username } : {},
-    {
-      feedback: 'silent',
-      signal,
-    },
-  )
-
-  const { options: serializedOptions, transaction_token: transactionToken } = startResponse
-  // 兼容升级前返回 JSON 字符串的后端，新协议直接返回 WebAuthn 选项对象。
-  const publicKeyOptions =
-    typeof serializedOptions === 'string'
-      ? (JSON.parse(serializedOptions) as SerializedPublicKeyRequestOptions)
-      : serializedOptions
-
-  // 2. 调用WebAuthn API
-  const credentialRequestOptions: CredentialRequestOptions = {
-    publicKey: {
-      ...publicKeyOptions,
-      challenge: base64UrlToArrayBuffer(publicKeyOptions.challenge),
-      allowCredentials: publicKeyOptions.allowCredentials?.map(cred => ({
-        ...cred,
-        id: base64UrlToArrayBuffer(cred.id),
-      })),
-    },
-  }
-
-  // Conditional UI 额外声明 mediation；两种模式都必须响应认证方式切换产生的取消信号。
-  if (isConditional) {
-    credentialRequestOptions.mediation = 'conditional'
-  }
-  if (signal) credentialRequestOptions.signal = signal
-
-  const credential = await navigator.credentials.get(credentialRequestOptions)
-
-  if (signal?.aborted) throw new DOMException('PassKey authentication aborted', 'AbortError')
-
-  // Conditional UI 模式下，用户选择通行密钥后才显示 loading
-  if (isConditional) {
-    passkeyLoading.value = true
-  }
-
-  if (!credential) {
-    throw new Error('No credential selected')
-  }
-
-  // 3. 转换credential为可传输格式
-  const publicKeyCredential = credential as PublicKeyCredential
-  const assertionResponse = publicKeyCredential.response as AuthenticatorAssertionResponse
-  const credentialJSON = {
-    id: publicKeyCredential.id,
-    rawId: bufferToBase64Url(publicKeyCredential.rawId),
-    type: publicKeyCredential.type,
-    response: {
-      authenticatorData: bufferToBase64Url(assertionResponse.authenticatorData),
-      clientDataJSON: bufferToBase64Url(assertionResponse.clientDataJSON),
-      signature: bufferToBase64Url(assertionResponse.signature),
-      userHandle: assertionResponse.userHandle ? bufferToBase64Url(assertionResponse.userHandle) : null,
-    },
-  }
-
-  // 4. 完成认证
-  const finishResponse = await pluginApi.post<PassKeyFinishResponse, PassKeyFinishResponse>(
-    '/mfa/passkey/authenticate/finish',
-    {
-      credential: credentialJSON,
-      transaction_token: transactionToken,
-    },
-    { feedback: 'silent', signal },
-  )
-
-  if (!finishResponse || !finishResponse.access_token) {
-    throw new Error('PassKey finish failed: No access token')
-  }
-
-  return finishResponse
+  void options
+  throw new Error('PassKey authentication is not enabled in YoMuse')
 }
 
 // 统一处理 PassKey 认证流程
@@ -828,24 +721,6 @@ onUnmounted(() => {
                   {{ t('login.login') }}
                 </VBtn>
 
-                <!-- or divider -->
-                <div v-if="showPasskeyLogin" class="or-divider my-5">
-                  <span class="or-divider-text">{{ t('login.orDivider') }}</span>
-                </div>
-
-                <!-- passkey login button -->
-                <VBtn
-                  v-if="showPasskeyLogin"
-                  block
-                  variant="outlined"
-                  color="success"
-                  class="passkey-btn"
-                  prepend-icon="material-symbols:passkey"
-                  :loading="passkeyLoading"
-                  @click="loginWithPassKey(false)"
-                >
-                  {{ t('login.loginWithPasskey') }}
-                </VBtn>
                 <VAlert v-if="errorMessage" type="error" variant="tonal" class="mt-4 login-alert">
                   {{ errorMessage }}
                 </VAlert>

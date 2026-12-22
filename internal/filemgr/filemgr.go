@@ -2,10 +2,12 @@ package filemgr
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/yyhoworks/YoMuse/internal/cloudstrm"
 	"github.com/yyhoworks/YoMuse/internal/httpx"
@@ -28,8 +30,9 @@ type FileItem struct {
 
 // Service unifies local filesystem management and 4 cloud drives browsing via cloudstrm.
 type Service struct {
-	store *store.Store
-	cloud *cloudstrm.Service
+	store     *store.Store
+	cloud     *cloudstrm.Service
+	storageMu sync.Mutex
 }
 
 func New(st *store.Store, cloud *cloudstrm.Service) *Service {
@@ -38,6 +41,7 @@ func New(st *store.Store, cloud *cloudstrm.Service) *Service {
 
 func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/storage/options", s.handleOptions)
+	mux.HandleFunc("POST /api/v1/storage/instances", s.handleSaveInstances)
 	mux.HandleFunc("GET /api/v1/storage/catalog", s.handleStorageCatalog)
 	mux.HandleFunc("GET /api/v1/storage/directories", s.handleListDirectories)
 	mux.HandleFunc("GET /api/v1/download/paths", s.handleDownloadPaths)
@@ -71,23 +75,166 @@ func (s *Service) handleStorageCatalog(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Service) handleOptions(w http.ResponseWriter, r *http.Request) {
-	opts := []map[string]any{
-		{"type": "local", "name": "本地存储", "storage": "local"},
+	opts := make([]map[string]any, 0, 8)
+	seen := map[string]bool{}
+	if s.store != nil {
+		if raw, ok, _ := s.store.GetSetting(r.Context(), "Storages"); ok && strings.TrimSpace(raw) != "" {
+			var saved []map[string]any
+			if json.Unmarshal([]byte(raw), &saved) == nil {
+				for _, item := range saved {
+					t, _ := item["type"].(string)
+					n, _ := item["name"].(string)
+					id, _ := item["id"].(string)
+					t = strings.TrimSpace(t)
+					n = strings.TrimSpace(n)
+					id = strings.TrimSpace(id)
+					if t == "" {
+						continue
+					}
+					if id == "" {
+						id = t
+					}
+					if n == "" {
+						n = id
+					}
+					if seen[id] {
+						continue
+					}
+					seen[id] = true
+					opts = append(opts, map[string]any{
+						"id":      id,
+						"type":    t,
+						"name":    n,
+						"storage": id,
+					})
+				}
+			}
+		}
+	}
+	if !seen["local"] {
+		opts = append([]map[string]any{{"id": "local", "type": "local", "name": "本地存储", "storage": "local"}}, opts...)
+		seen["local"] = true
 	}
 	if s.store != nil {
 		if accs, err := s.store.ListAccounts(r.Context()); err == nil {
 			for _, a := range accs {
 				if !a.Disabled {
+					sid := "cloud:" + a.ID
+					if seen[sid] {
+						continue
+					}
+					seen[sid] = true
 					opts = append(opts, map[string]any{
+						"id":      sid,
 						"type":    "cloud",
 						"name":    a.Name + " (" + a.Provider + ")",
-						"storage": "cloud:" + a.ID,
+						"storage": sid,
 					})
 				}
 			}
 		}
 	}
 	httpx.OK(w, opts)
+}
+
+func (s *Service) handleSaveInstances(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		httpx.Fail(w, http.StatusServiceUnavailable, "存储服务未初始化")
+		return
+	}
+	var incoming []struct {
+		ID   string `json:"id"`
+		Type string `json:"type"`
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&incoming); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, "无效的存储实例列表")
+		return
+	}
+
+	s.storageMu.Lock()
+	defer s.storageMu.Unlock()
+
+	existingByID := map[string]map[string]any{}
+	existingByType := map[string]map[string]any{}
+	if raw, ok, _ := s.store.GetSetting(r.Context(), "Storages"); ok && strings.TrimSpace(raw) != "" {
+		var saved []map[string]any
+		if json.Unmarshal([]byte(raw), &saved) == nil {
+			for _, item := range saved {
+				id, _ := item["id"].(string)
+				t, _ := item["type"].(string)
+				if strings.TrimSpace(id) != "" {
+					existingByID[strings.TrimSpace(id)] = item
+				}
+				if strings.TrimSpace(t) != "" {
+					if _, exists := existingByType[strings.TrimSpace(t)]; !exists {
+						existingByType[strings.TrimSpace(t)] = item
+					}
+				}
+			}
+		}
+	}
+
+	merged := make([]map[string]any, 0, len(incoming))
+	options := make([]map[string]any, 0, len(incoming))
+	usedIDs := make(map[string]bool, len(incoming))
+	for i, item := range incoming {
+		t := strings.TrimSpace(item.Type)
+		n := strings.TrimSpace(item.Name)
+		id := strings.TrimSpace(item.ID)
+		if t == "" || n == "" {
+			httpx.Fail(w, http.StatusBadRequest, "存储实例类型与名称不能为空")
+			return
+		}
+		if id == "" {
+			if t == "local" && !usedIDs["local"] {
+				id = "local"
+			} else {
+				id = fmt.Sprintf("%s-%d", t, i+1)
+				for suffix := i + 1; usedIDs[id]; suffix++ {
+					id = fmt.Sprintf("%s-%d", t, suffix)
+				}
+			}
+		}
+		if usedIDs[id] {
+			httpx.Fail(w, http.StatusBadRequest, "存在重复的存储实例 ID: "+id)
+			return
+		}
+		usedIDs[id] = true
+
+		cfg := map[string]any{}
+		if prev, ok := existingByID[id]; ok {
+			if c, cok := prev["config"].(map[string]any); cok {
+				cfg = c
+			}
+		} else if prev, ok := existingByType[t]; ok && id == t {
+			if c, cok := prev["config"].(map[string]any); cok {
+				cfg = c
+			}
+		}
+		merged = append(merged, map[string]any{
+			"id":     id,
+			"type":   t,
+			"name":   n,
+			"config": cfg,
+		})
+		options = append(options, map[string]any{
+			"id":   id,
+			"type": t,
+			"name": n,
+		})
+	}
+
+	b, err := json.Marshal(merged)
+	if err != nil {
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if err := s.store.SetSetting(r.Context(), "Storages", string(b)); err != nil {
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httpx.OK(w, options)
 }
 
 func (s *Service) handleListDirectories(w http.ResponseWriter, r *http.Request) {

@@ -2,6 +2,7 @@ package filemgr
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -117,5 +118,30 @@ func TestLocalFileManagerCRUDAndOptions(t *testing.T) {
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/storage/mkdir", bytes.NewReader(badMk)))
 	if rec.Code == http.StatusOK {
 		t.Fatalf("expected traversal mkdir rejected, got 200")
+	}
+}
+
+func TestSaveStorageInstancesPreservesConfig(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "yomuse.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+	_ = st.SetSetting(ctx, "Storages", `[{"id":"nas-1","type":"local","name":"旧名","config":{"token":"keep-me"}}]`)
+
+	svc := New(st, nil)
+	mux := http.NewServeMux()
+	svc.RegisterRoutes(mux)
+
+	payload := `[{"id":"nas-2","type":"115","name":"网盘"},{"id":"nas-1","type":"local","name":"本地媒体库"}]`
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/storage/instances", bytes.NewBufferString(payload)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save storage instances failed: %d %s", rec.Code, rec.Body.String())
+	}
+	raw, _, _ := st.GetSetting(ctx, "Storages")
+	if !strings.Contains(raw, `"token":"keep-me"`) || !strings.Contains(raw, `"name":"本地媒体库"`) {
+		t.Fatalf("expected existing config preserved and name updated, got %s", raw)
 	}
 }

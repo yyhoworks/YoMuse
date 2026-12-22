@@ -28,22 +28,31 @@ export function useSystemUpdateStatus() {
     schedulePolling()
   }
 
-  /** 立即检查更新并合并并发请求，成功后写入共享状态。 */
+  /** 刷新本地更新状态快照（容器部署统一通过镜像升级）。 */
   function checkStatus(): Promise<SystemUpdateStatus> {
     if (checkRequest) return checkRequest
 
     checking.value = true
-    checkRequest = api
-      .post<SystemUpdateStatus>('system/update/check', undefined, { feedback: 'silent' })
-      .then(nextStatus => {
-        setStatus(nextStatus)
-        return nextStatus
-      })
+    const req = loadStatus()
+      .then(
+        nextStatus =>
+          nextStatus ?? {
+            state: 'idle' as const,
+            current_version: '',
+            downloaded_bytes: 0,
+            total_bytes: 0,
+            progress: 0,
+            can_update: false,
+            can_install: false,
+            updates: [],
+          },
+      )
       .finally(() => {
         checking.value = false
         checkRequest = null
       })
-    return checkRequest
+    checkRequest = req
+    return req
   }
 
   function clearPollingTimer() {

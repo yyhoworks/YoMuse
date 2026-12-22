@@ -10,7 +10,6 @@ import ShortcutBar from './ShortcutBar.vue'
 import UserProfile from './UserProfile.vue'
 import HeaderTab from './HeaderTab.vue'
 import OfflinePage from './OfflinePage.vue'
-import SystemUpdatePrompt from '@/components/system/SystemUpdatePrompt.vue'
 import { useGlobalSettingsStore, useUserStore } from '@/stores'
 import { getNavMenus } from '@/router/i18n-menu'
 import { isStrmEnabled } from '@/utils/strmFeature'
@@ -184,7 +183,6 @@ watch([userPermissions, mediaSourceCatalog, moduleCatalog], () => undefined, { d
 </script>
 
 <template>
-  <SystemUpdatePrompt :enabled="canAdmin" :avoid-agent-assistant="false" />
   <OfflinePage />
 
   <VerticalNavLayout :style="{ '--navbar-tab-height': effectiveNavbarExtraHeight }">

@@ -284,6 +284,9 @@ func (s *Service) ListAllTorrents(ctx context.Context) ([]Torrent, error) {
 			k := strings.ToLower(strings.TrimSpace(tr.Hash))
 			if k == "" || !seen[k] {
 				seen[k] = true
+				if tr.Downloader == "" {
+					tr.Downloader = ep.Name
+				}
 				merged = append(merged, tr)
 			}
 		}

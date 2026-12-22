@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/yyhoworks/YoMuse/internal/httpx"
@@ -147,6 +148,14 @@ func (s *Service) handleTMDBRecommend(w http.ResponseWriter, r *http.Request) {
 func (s *Service) handleTMDBSeasonEpisodes(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
 	season := strings.TrimSpace(r.PathValue("season"))
+	if _, err := strconv.Atoi(id); err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if _, err := strconv.Atoi(season); err != nil {
+		http.NotFound(w, r)
+		return
+	}
 	raw, err := s.tmdbGet(r.Context(), fmt.Sprintf("/tv/%s/season/%s", url.PathEscape(id), url.PathEscape(season)), nil)
 	if err != nil {
 		httpx.OK(w, []any{})

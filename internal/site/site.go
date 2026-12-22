@@ -357,16 +357,17 @@ func (s *Service) Save(ctx context.Context, st *Site) error {
 
 // RegisterRoutes mounts /api/v1/site/* endpoints aligned with MoviePilot v3.
 func (s *Service) RegisterRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/site/", s.handleList)
-	mux.HandleFunc("POST /api/v1/site/", s.handleSave)
-	mux.HandleFunc("PUT /api/v1/site/", s.handleSave)
+	mux.HandleFunc("GET /api/v1/site/{$}", s.handleList)
+	mux.HandleFunc("GET /api/v1/site", s.handleList)
+	mux.HandleFunc("POST /api/v1/site/{$}", s.handleSave)
+	mux.HandleFunc("POST /api/v1/site", s.handleSave)
+	mux.HandleFunc("PUT /api/v1/site/{$}", s.handleSave)
+	mux.HandleFunc("PUT /api/v1/site", s.handleSave)
+	mux.HandleFunc("POST /api/v1/site/reset", s.handleResetSites)
 	mux.HandleFunc("GET /api/v1/site/media/{media_type}", s.handleListByMedia)
 	mux.HandleFunc("GET /api/v1/site/rss", s.handleListRSS)
 	mux.HandleFunc("GET /api/v1/site/mapping", s.handleSiteMapping)
 	mux.HandleFunc("GET /api/v1/site/supporting", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, map[string]any{})
-	})
-	mux.HandleFunc("GET /api/v1/site/auth", func(w http.ResponseWriter, _ *http.Request) {
 		httpx.OK(w, map[string]any{})
 	})
 	mux.HandleFunc("GET /api/v1/site/test/{id}", s.handleTest)
@@ -431,6 +432,26 @@ func (s *Service) handleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.OK(w, map[string]any{"deleted": true})
+}
+
+func (s *Service) handleResetSites(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		httpx.Fail(w, http.StatusServiceUnavailable, "站点存储未初始化")
+		return
+	}
+	db := s.store.DB()
+	for _, stmt := range []string{
+		`DELETE FROM sites`,
+		`DELETE FROM site_userdata`,
+		`DELETE FROM site_statistics`,
+		`DELETE FROM settings WHERE key LIKE 'site_meta:%' OR key LIKE 'SITE_COOKIE_%'`,
+	} {
+		if _, err := db.ExecContext(r.Context(), stmt); err != nil {
+			httpx.Fail(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	httpx.OKMessage(w, "站点数据已重置", map[string]any{"reset": true})
 }
 
 func (s *Service) handleTest(w http.ResponseWriter, r *http.Request) {

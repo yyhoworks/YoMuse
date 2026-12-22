@@ -15,26 +15,11 @@ export interface ManageRequest {
  * 目标标识、管理动作与表单参数原样透传给后端模块
  */
 function manageTarget<T = Record<string, unknown>>(
-  endpoint: 'notification/manage' | 'storage/manage' | 'llm/manage',
+  endpoint: 'storage/manage' | 'llm/manage',
   request: ManageRequest,
   config?: AxiosRequestConfig,
 ): Promise<T> {
   return api.post<T>(endpoint, { params: {}, ...request }, config)
-}
-
-/** 对指定通知渠道执行管理动作，返回响应中的业务数据。 */
-export function manageNotificationChannel<T = Record<string, unknown>>(
-  channel: string,
-  action: string,
-  params: Record<string, unknown> = {},
-  config?: AxiosRequestConfig,
-): Promise<T> {
-  return manageTarget<T>('notification/manage', { target: channel, action, params }, config)
-}
-
-/** 通过管理员专用入口轮换已保存渠道的自动接入凭据，不接收或返回密钥。 */
-export function rotateAppPushInstance(source: string): Promise<{ rotated: boolean }> {
-  return api.post('notification/app/instance', { action: 'rotate', source })
 }
 
 /** 对指定网盘存储执行管理动作，返回响应中的业务数据。 */

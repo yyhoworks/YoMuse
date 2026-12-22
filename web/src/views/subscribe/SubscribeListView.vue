@@ -704,18 +704,11 @@ function isCancelledRequest(error: unknown) {
   return !!error && typeof error === 'object' && 'code' in error && error.code === 'ERR_CANCELED'
 }
 
-// 只停止横幅所代表的完整批次，保留现有后端取消边界。
+// YoMuse 后端按单次请求直推，无需远端批次取消接口。
 async function cancelExecutionBatch() {
   const batch = visibleExecutionBatch.value
-  if (!batch?.can_cancel) return
-  try {
-    await api.put(`subscribe/execution/batches/${batch.batch_id}/cancel`, undefined, { feedback: 'silent' })
-    $toast.success(t('subscribe.execution.cancelRequested'))
-    await fetchData({ silent: true })
-  } catch (error) {
-    console.error(error)
-    $toast.error(t('subscribe.execution.cancelFailed'))
-  }
+  if (!batch) return
+  dismissExecutionBatch()
 }
 
 // 隐藏已经结束的搜索提示，不影响后台记录或后续搜索。
