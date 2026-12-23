@@ -156,15 +156,45 @@ func (s *Service) handleMediaServerClients(w http.ResponseWriter, r *http.Reques
 }
 
 var publicSettingAllowlist = map[string]bool{
-	"RECOGNIZE_SOURCE": true,
-	"SEARCH_SOURCE":    true,
-	"APP_NAME":         true,
+	"RECOGNIZE_SOURCE":            true,
+	"SEARCH_SOURCE":               true,
+	"APP_NAME":                    true,
+	"DefaultMovieSubscribeConfig": true,
+	"DefaultTvSubscribeConfig":    true,
+	"EpisodeFormatRuleTable":      true,
+	"UserCustomCSS":               true,
 }
 
 func (s *Service) handleGetPublicSetting(w http.ResponseWriter, r *http.Request) {
 	key := r.PathValue("key")
 	if key == "IndexerSites" {
+		if raw, ok, _ := s.store.GetSetting(r.Context(), "IndexerSites"); ok && strings.TrimSpace(raw) != "" {
+			var parsed any
+			if json.Unmarshal([]byte(raw), &parsed) == nil && parsed != nil {
+				httpx.OK(w, map[string]any{"value": parsed})
+				return
+			}
+		}
 		httpx.OK(w, map[string]any{"value": []any{}})
+		return
+	}
+	if key == "Storages" {
+		out := []map[string]any{}
+		if raw, ok, _ := s.store.GetSetting(r.Context(), "Storages"); ok && strings.TrimSpace(raw) != "" {
+			var list []map[string]any
+			if json.Unmarshal([]byte(raw), &list) == nil {
+				for _, item := range list {
+					// Never expose storage credentials via public setting endpoint.
+					out = append(out, map[string]any{
+						"id":      item["id"],
+						"name":    item["name"],
+						"type":    item["type"],
+						"enabled": item["enabled"],
+					})
+				}
+			}
+		}
+		httpx.OK(w, map[string]any{"value": out})
 		return
 	}
 	if !publicSettingAllowlist[key] {
@@ -248,11 +278,28 @@ func (s *Service) handlePutClassificationPolicy(w http.ResponseWriter, r *http.R
 	if _, ok := policy["rules"]; !ok || policy["rules"] == nil {
 		policy["rules"] = []any{}
 	}
+	if valid, issues := validatePolicyStruct(policy); !valid {
+		msg := "分类策略校验未通过"
+		if len(issues) > 0 {
+			if m, ok := issues[0]["message"].(string); ok && strings.TrimSpace(m) != "" {
+				msg = m
+			}
+		}
+		httpx.RawJSON(w, http.StatusBadRequest, map[string]any{
+			"success": false,
+			"message": msg,
+			"data": map[string]any{
+				"code":   "invalid_classification_policy",
+				"issues": issues,
+			},
+		})
+		return
+	}
 
 	s.rulesMu.Lock()
 	defer s.rulesMu.Unlock()
 
-	_, curRev, history := s.loadClassificationEnvelope(r.Context())
+	curActive, curRev, history := s.loadClassificationEnvelope(r.Context())
 	if hasExpected && expectedRev != curRev {
 		httpx.RawJSON(w, http.StatusConflict, map[string]any{
 			"success": false,
@@ -264,6 +311,15 @@ func (s *Service) handlePutClassificationPolicy(w http.ResponseWriter, r *http.R
 			},
 		})
 		return
+	}
+
+	// Preserve the baseline revision (e.g. rev #1) in history on first publish so rollback/1 always succeeds.
+	if len(history) == 0 && curActive != nil {
+		var baseSnap map[string]any
+		if rawBase, err := json.Marshal(curActive); err == nil && json.Unmarshal(rawBase, &baseSnap) == nil && baseSnap != nil {
+			baseSnap["revision"] = curRev
+			history = append(history, baseSnap)
+		}
 	}
 
 	nextRev := curRev + 1

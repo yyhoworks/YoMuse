@@ -397,12 +397,19 @@ func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	username = strings.TrimSpace(username)
-	ipKey := "ip:" + clientIP(r)
-	userKey := ""
-	if username != "" {
-		userKey = "user:" + strings.ToLower(username)
+	ip := clientIP(r)
+	lowerUser := strings.ToLower(username)
+	var limitKeys []rateKey
+	if lowerUser != "" {
+		limitKeys = append(limitKeys,
+			rateKey{key: "pair:" + ip + ":" + lowerUser, threshold: loginMaxFailures},
+			rateKey{key: "user:" + lowerUser, threshold: loginMaxUserFailures},
+			rateKey{key: "ip:" + ip, threshold: loginMaxIPSprayFailures},
+		)
+	} else {
+		limitKeys = append(limitKeys, rateKey{key: "ip:" + ip, threshold: loginMaxFailures})
 	}
-	if allowed, wait := s.limiter.Allow(ipKey, userKey); !allowed {
+	if allowed, wait := s.limiter.Allow(limitKeys...); !allowed {
 		secs := int(wait.Seconds()) + 1
 		w.Header().Set("Retry-After", strconv.Itoa(secs))
 		httpx.RawJSON(w, http.StatusTooManyRequests, map[string]any{"detail": fmt.Sprintf("登录失败次数过多，请在 %d 秒后重试", secs)})
@@ -411,17 +418,25 @@ func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	u, found, err := s.store.GetUserByName(r.Context(), username)
 	if err != nil || !found || !u.IsActive {
-		s.limiter.RecordFailure(ipKey, userKey)
+		s.limiter.RecordFailure(limitKeys...)
 		httpx.RawJSON(w, http.StatusUnauthorized, map[string]any{"detail": "用户名或密码错误"})
 		return
 	}
 	ok, needsRehash := verifyPassword(u.HashedPassword, password)
 	if !ok {
-		s.limiter.RecordFailure(ipKey, userKey)
+		s.limiter.RecordFailure(limitKeys...)
 		httpx.RawJSON(w, http.StatusUnauthorized, map[string]any{"detail": "用户名或密码错误"})
 		return
 	}
-	s.limiter.Reset(ipKey, userKey)
+	if lowerUser != "" {
+		// Reset the user's own buckets on success without clearing global IP spray counter.
+		s.limiter.Reset(
+			rateKey{key: "pair:" + ip + ":" + lowerUser},
+			rateKey{key: "user:" + lowerUser},
+		)
+	} else {
+		s.limiter.Reset(limitKeys...)
+	}
 	if needsRehash {
 		if upgraded, herr := hashPassword(password); herr == nil {
 			u.HashedPassword = upgraded

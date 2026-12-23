@@ -25,6 +25,14 @@ type TrackedTorrent struct {
 	State string
 }
 
+// ScheduleEpisode describes one TMDB season episode air date & title.
+type ScheduleEpisode struct {
+	EpisodeNumber int
+	Name          string
+	AirDate       string
+	Runtime       int
+}
+
 // MediaSchedule captures release/air dates & episode count from TMDB (decoupled from internal/discover).
 type MediaSchedule struct {
 	MediaType       string
@@ -36,6 +44,7 @@ type MediaSchedule struct {
 	TotalEpisodes   int
 	Status          string
 	EpisodeAirDates []string
+	Episodes        []ScheduleEpisode
 }
 
 // EvaluateAssistantGuards preserves the pure helper for idle sleep, wash full-season promotion, and stalled check.

@@ -129,16 +129,20 @@ func (s *Service) reconcileOneSubscription(ctx context.Context, sub Subscription
 	}
 
 	// TV subscription: recount distinct transferred episodes in transfer_history.
+	minEp := 1
+	if sub.StartEpisode > 1 {
+		minEp = sub.StartEpisode
+	}
 	var distinctEps int
 	if sub.TmdbID > 0 {
 		_ = s.store.DB().QueryRowContext(ctx,
-			`SELECT COUNT(DISTINCT episode) FROM transfer_history WHERE status = 1 AND episode > 0 AND tmdb_id = ? AND (? = 0 OR season = ?)`,
-			sub.TmdbID, sub.Season, sub.Season,
+			`SELECT COUNT(DISTINCT episode) FROM transfer_history WHERE status = 1 AND episode >= ? AND tmdb_id = ? AND (? = 0 OR season = ?)`,
+			minEp, sub.TmdbID, sub.Season, sub.Season,
 		).Scan(&distinctEps)
 	} else if strings.TrimSpace(sub.Name) != "" {
 		_ = s.store.DB().QueryRowContext(ctx,
-			`SELECT COUNT(DISTINCT episode) FROM transfer_history WHERE status = 1 AND episode > 0 AND lower(title) = lower(?) AND (? = 0 OR season = ?)`,
-			strings.TrimSpace(sub.Name), sub.Season, sub.Season,
+			`SELECT COUNT(DISTINCT episode) FROM transfer_history WHERE status = 1 AND episode >= ? AND lower(title) = lower(?) AND (? = 0 OR season = ?)`,
+			minEp, strings.TrimSpace(sub.Name), sub.Season, sub.Season,
 		).Scan(&distinctEps)
 	}
 
@@ -147,10 +151,11 @@ func (s *Service) reconcileOneSubscription(ctx context.Context, sub Subscription
 	if distinctEps <= 0 && justTransferredEp <= 0 {
 		return false
 	}
+	targetCount := sub.TargetEpisodeCount()
 	var newLack int
 	switch {
-	case sub.TotalEpisode > 0 && distinctEps > 0:
-		newLack = sub.TotalEpisode - distinctEps
+	case targetCount > 0 && distinctEps > 0:
+		newLack = targetCount - distinctEps
 		if newLack < 0 {
 			newLack = 0
 		}

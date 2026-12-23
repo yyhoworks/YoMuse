@@ -885,7 +885,7 @@ function handleCardClick() {
                     <div class="subscribe-card-mobile-title-text">
                       <span>{{ props.media?.name }}</span>
                       <span
-                        v-if="formatSeasonLabel(props.media?.season, t('media.specials'))"
+                        v-if="props.media?.type !== '电影' && formatSeasonLabel(props.media?.season, t('media.specials'))"
                         class="subscribe-card-mobile-season"
                       >
                         {{ formatSeasonLabel(props.media?.season, t('media.specials')) }}
@@ -998,7 +998,7 @@ function handleCardClick() {
                     <div class="text-sm font-medium text-white sm:pt-1">{{ props.media?.year }}</div>
                     <div class="mr-2 min-w-0 text-lg font-bold text-white text-ellipsis overflow-hidden line-clamp-2">
                       {{ props.media?.name }}
-                      {{ formatSeasonLabel(props.media?.season, t('media.specials')) }}
+                      {{ props.media?.type !== '电影' ? formatSeasonLabel(props.media?.season, t('media.specials')) : '' }}
                     </div>
                   </div>
                 </VCardText>

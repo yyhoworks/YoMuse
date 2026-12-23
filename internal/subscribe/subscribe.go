@@ -23,27 +23,45 @@ import (
 
 // Subscription represents one tracked movie or TV season subscription.
 type Subscription struct {
-	ID           string `json:"id"`
-	Type         string `json:"type"` // "电影" | "电视剧"
-	TmdbID       int    `json:"tmdbid"`
-	MediaSource  string `json:"media_source,omitempty"`
-	MediaID      string `json:"media_id,omitempty"`
-	Name         string `json:"name"`
-	Year         string `json:"year"`
-	Season       int    `json:"season"`
-	TotalEpisode int    `json:"total_episode"`
-	LackEpisode  int    `json:"lack_episode"`
-	BestVersion  int    `json:"best_version"` // 1 = wash-upgrade enabled
-	Promoted     bool   `json:"promoted,omitempty"`
-	Filter       string  `json:"filter"`
-	SavePath     string  `json:"save_path"`
-	State        string  `json:"state"` // "R" active, "S" sleeping, "P" paused
-	Poster       string  `json:"poster,omitempty"`
-	Backdrop     string  `json:"backdrop,omitempty"`
-	Vote         float64 `json:"vote,omitempty"`
-	Description  string  `json:"description,omitempty"`
-	Username     string  `json:"username,omitempty"`
-	UpdatedAt    string  `json:"last_update,omitempty"`
+	ID                 string   `json:"id"`
+	Type               string   `json:"type"` // "电影" | "电视剧"
+	TmdbID             int      `json:"tmdbid"`
+	MediaSource        string   `json:"media_source,omitempty"`
+	MediaID            string   `json:"media_id,omitempty"`
+	Name               string   `json:"name"`
+	Year               string   `json:"year"`
+	Season             int      `json:"season"`
+	TotalEpisode       int      `json:"total_episode"`
+	LackEpisode        int      `json:"lack_episode"`
+	BestVersion        int      `json:"best_version"` // 1 = wash-upgrade enabled
+	BestVersionFull    int      `json:"best_version_full,omitempty"`
+	Promoted           bool     `json:"promoted,omitempty"`
+	Filter             string   `json:"filter"`
+	Keyword            string   `json:"keyword,omitempty"`
+	Include            string   `json:"include,omitempty"`
+	Exclude            string   `json:"exclude,omitempty"`
+	Quality            string   `json:"quality,omitempty"`
+	Resolution         string   `json:"resolution,omitempty"`
+	Effect             string   `json:"effect,omitempty"`
+	Sites              []any    `json:"sites,omitempty"`
+	Downloader         string   `json:"downloader,omitempty"`
+	SearchIMDbID       int      `json:"search_imdbid,omitempty"`
+	CustomWords        string   `json:"custom_words,omitempty"`
+	MediaCategory      string   `json:"media_category,omitempty"`
+	FilterGroups       []string `json:"filter_groups,omitempty"`
+	EpisodeGroup       string   `json:"episode_group,omitempty"`
+	StartEpisode       int      `json:"start_episode,omitempty"`
+	ManualTotalEpisode int      `json:"manual_total_episode,omitempty"`
+	SearchInterval     *int     `json:"search_interval,omitempty"`
+	EpisodeFormat      string   `json:"episode_format,omitempty"`
+	SavePath           string   `json:"save_path"`
+	State              string   `json:"state"` // "R" active, "S" sleeping, "P" paused
+	Poster             string   `json:"poster,omitempty"`
+	Backdrop           string   `json:"backdrop,omitempty"`
+	Vote               float64  `json:"vote,omitempty"`
+	Description        string   `json:"description,omitempty"`
+	Username           string   `json:"username,omitempty"`
+	UpdatedAt          string   `json:"last_update,omitempty"`
 }
 
 // Service manages movie/TV subscriptions, calendar, RSS auto-match, active search, and assistant guards.
@@ -59,6 +77,8 @@ type Service struct {
 	cancel          context.CancelFunc
 	wg              sync.WaitGroup
 	guardMu         sync.Mutex
+	rssMu           sync.Mutex
+	rssRunning      atomic.Bool
 	searchSem       chan struct{}
 	pendingSearches atomic.Int32
 }
@@ -113,7 +133,7 @@ func (s *Service) Shutdown() {
 
 func (s *Service) List(ctx context.Context) ([]Subscription, error) {
 	rows, err := s.store.DB().QueryContext(ctx, `
-		SELECT id, media_type, tmdb_id, title, year, season, total_episode, lack_episode, best_version, promoted, filter_rule, save_path, state, poster, backdrop, vote, description, username, updated_at
+		SELECT id, media_type, tmdb_id, title, year, season, total_episode, lack_episode, best_version, promoted, filter_rule, save_path, state, poster, backdrop, vote, description, username, extra_json, updated_at
 		FROM subscriptions ORDER BY updated_at DESC, id ASC
 	`)
 	if err != nil {
@@ -124,10 +144,12 @@ func (s *Service) List(ctx context.Context) ([]Subscription, error) {
 	for rows.Next() {
 		var sub Subscription
 		var promoted int
-		if err := rows.Scan(&sub.ID, &sub.Type, &sub.TmdbID, &sub.Name, &sub.Year, &sub.Season, &sub.TotalEpisode, &sub.LackEpisode, &sub.BestVersion, &promoted, &sub.Filter, &sub.SavePath, &sub.State, &sub.Poster, &sub.Backdrop, &sub.Vote, &sub.Description, &sub.Username, &sub.UpdatedAt); err != nil {
+		var extraJSON string
+		if err := rows.Scan(&sub.ID, &sub.Type, &sub.TmdbID, &sub.Name, &sub.Year, &sub.Season, &sub.TotalEpisode, &sub.LackEpisode, &sub.BestVersion, &promoted, &sub.Filter, &sub.SavePath, &sub.State, &sub.Poster, &sub.Backdrop, &sub.Vote, &sub.Description, &sub.Username, &extraJSON, &sub.UpdatedAt); err != nil {
 			return nil, err
 		}
 		sub.Promoted = promoted == 1
+		sub.applyExtraJSON(extraJSON)
 		if sub.TmdbID > 0 {
 			sub.MediaSource = "themoviedb"
 			sub.MediaID = strconv.Itoa(sub.TmdbID)
@@ -140,12 +162,14 @@ func (s *Service) List(ctx context.Context) ([]Subscription, error) {
 func (s *Service) GetByID(ctx context.Context, id string) (Subscription, error) {
 	var sub Subscription
 	var promoted int
+	var extraJSON string
 	err := s.store.DB().QueryRowContext(ctx, `
-		SELECT id, media_type, tmdb_id, title, year, season, total_episode, lack_episode, best_version, promoted, filter_rule, save_path, state, poster, backdrop, vote, description, username, updated_at
+		SELECT id, media_type, tmdb_id, title, year, season, total_episode, lack_episode, best_version, promoted, filter_rule, save_path, state, poster, backdrop, vote, description, username, extra_json, updated_at
 		FROM subscriptions WHERE id = ?
-	`, id).Scan(&sub.ID, &sub.Type, &sub.TmdbID, &sub.Name, &sub.Year, &sub.Season, &sub.TotalEpisode, &sub.LackEpisode, &sub.BestVersion, &promoted, &sub.Filter, &sub.SavePath, &sub.State, &sub.Poster, &sub.Backdrop, &sub.Vote, &sub.Description, &sub.Username, &sub.UpdatedAt)
+	`, id).Scan(&sub.ID, &sub.Type, &sub.TmdbID, &sub.Name, &sub.Year, &sub.Season, &sub.TotalEpisode, &sub.LackEpisode, &sub.BestVersion, &promoted, &sub.Filter, &sub.SavePath, &sub.State, &sub.Poster, &sub.Backdrop, &sub.Vote, &sub.Description, &sub.Username, &extraJSON, &sub.UpdatedAt)
 	if err == nil {
 		sub.Promoted = promoted == 1
+		sub.applyExtraJSON(extraJSON)
 		if sub.TmdbID > 0 {
 			sub.MediaSource = "themoviedb"
 			sub.MediaID = strconv.Itoa(sub.TmdbID)
@@ -175,13 +199,20 @@ func (s *Service) saveWithCreated(ctx context.Context, sub Subscription) (Subscr
 	if sub.State == "" {
 		sub.State = "R"
 	}
+	if sub.Type == "电影" {
+		sub.Season = 0
+	}
+	if sub.ManualTotalEpisode > 1 && sub.TotalEpisode == 0 {
+		sub.TotalEpisode = sub.ManualTotalEpisode
+	}
 	promoted := 0
 	if sub.Promoted {
 		promoted = 1
 	}
+	extraJSON := sub.encodeExtra()
 	_, err := s.store.DB().ExecContext(ctx, `
-		INSERT INTO subscriptions(id, media_type, tmdb_id, title, year, season, total_episode, lack_episode, best_version, promoted, filter_rule, save_path, state, poster, backdrop, vote, description, username, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+		INSERT INTO subscriptions(id, media_type, tmdb_id, title, year, season, total_episode, lack_episode, best_version, promoted, filter_rule, save_path, state, poster, backdrop, vote, description, username, extra_json, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
 		ON CONFLICT(id) DO UPDATE SET
 			media_type = excluded.media_type, tmdb_id = excluded.tmdb_id, title = excluded.title,
 			year = excluded.year, season = excluded.season, total_episode = excluded.total_episode,
@@ -193,8 +224,9 @@ func (s *Service) saveWithCreated(ctx context.Context, sub Subscription) (Subscr
 			vote = CASE WHEN excluded.vote > 0 THEN excluded.vote ELSE subscriptions.vote END,
 			description = CASE WHEN excluded.description != '' THEN excluded.description ELSE subscriptions.description END,
 			username = CASE WHEN subscriptions.username != '' THEN subscriptions.username ELSE excluded.username END,
+			extra_json = excluded.extra_json,
 			updated_at = CURRENT_TIMESTAMP
-	`, sub.ID, sub.Type, sub.TmdbID, sub.Name, sub.Year, sub.Season, sub.TotalEpisode, sub.LackEpisode, sub.BestVersion, promoted, sub.Filter, sub.SavePath, sub.State, sub.Poster, sub.Backdrop, sub.Vote, sub.Description, sub.Username)
+	`, sub.ID, sub.Type, sub.TmdbID, sub.Name, sub.Year, sub.Season, sub.TotalEpisode, sub.LackEpisode, sub.BestVersion, promoted, sub.Filter, sub.SavePath, sub.State, sub.Poster, sub.Backdrop, sub.Vote, sub.Description, sub.Username, extraJSON)
 	return sub, isNew, err
 }
 
@@ -245,22 +277,55 @@ func (s *Service) SearchOne(ctx context.Context, sub Subscription) (matched int,
 		return n
 	}
 
-	queries := []string{formatQuery(sub.Name)}
-	seenQuery := map[string]bool{strings.ToLower(queries[0]): true}
-	if s.altTitleFn != nil && sub.TmdbID > 0 {
-		origTitle, imdbID := s.altTitleFn(ctx, sub.Type, sub.TmdbID)
-		for _, extra := range []string{formatQuery(origTitle), strings.TrimSpace(imdbID)} {
-			if extra == "" {
-				continue
-			}
-			k := strings.ToLower(extra)
-			if !seenQuery[k] {
-				seenQuery[k] = true
-				queries = append(queries, extra)
+	queries := make([]string, 0, 4)
+	seenQuery := map[string]bool{}
+	addQuery := func(q string) {
+		q = strings.TrimSpace(q)
+		if q == "" {
+			return
+		}
+		k := strings.ToLower(q)
+		if !seenQuery[k] {
+			seenQuery[k] = true
+			queries = append(queries, q)
+		}
+	}
+	if kw := strings.TrimSpace(sub.Keyword); kw != "" {
+		addQuery(formatQuery(kw))
+	}
+	addQuery(formatQuery(sub.Name))
+	searchStrategy := "smart"
+	if s.store != nil {
+		if rawStrat, ok, _ := s.store.GetSetting(ctx, "SubscribeSearchStrategy"); ok {
+			trimmed := strings.ToLower(strings.Trim(strings.TrimSpace(rawStrat), `"`))
+			if trimmed != "" {
+				searchStrategy = trimmed
 			}
 		}
 	}
+	if s.altTitleFn != nil && sub.TmdbID > 0 && searchStrategy != "single_page" {
+		origTitle, imdbID := s.altTitleFn(ctx, sub.Type, sub.TmdbID)
+		trimmedIMDb := strings.TrimSpace(imdbID)
+		if sub.SearchIMDbID == 1 && trimmedIMDb != "" {
+			// Prioritize IMDb ID query when explicitly requested by the subscription.
+			k := strings.ToLower(trimmedIMDb)
+			if !seenQuery[k] {
+				seenQuery[k] = true
+				queries = append([]string{trimmedIMDb}, queries...)
+			}
+		}
+		addQuery(formatQuery(origTitle))
+		addQuery(trimmedIMDb)
+		if searchStrategy == "full" && sub.Type == "电视剧" && sub.Season > 0 {
+			// Full strategy also queries unseasoned titles to capture complete-season packs without Sxx tags.
+			addQuery(sub.Name)
+			addQuery(origTitle)
+		}
+	} else if searchStrategy == "full" && sub.Type == "电视剧" && sub.Season > 0 {
+		addQuery(sub.Name)
+	}
 
+	sitesParam := strings.Join(sub.SiteIDStrings(), ",")
 	var merged []indexer.SearchResult
 	seenRes := map[string]bool{}
 	var firstErr error
@@ -269,7 +334,7 @@ func (s *Service) SearchOne(ctx context.Context, sub Subscription) (matched int,
 		if q == "" {
 			continue
 		}
-		res, serr := s.indexer.SearchAll(ctx, q, sub.Type, sub.TmdbID, "", nil)
+		res, serr := s.indexer.SearchAll(ctx, q, sub.Type, sub.TmdbID, sitesParam, nil)
 		if serr != nil {
 			if firstErr == nil {
 				firstErr = serr
@@ -298,6 +363,7 @@ func (s *Service) SearchOne(ctx context.Context, sub Subscription) (matched int,
 		return matched, 0, nil
 	}
 	batch := s.selectNonOverlappingBatch(ctx, sub, candidates, maxTVPushPerCycle)
+	pushCategory := firstNonEmpty(sub.MediaCategory, sub.Type)
 	for _, cand := range batch {
 		targetURL := firstNonEmpty(cand.Enclosure, cand.PageURL)
 		if targetURL == "" {
@@ -308,7 +374,8 @@ func (s *Service) SearchOne(ctx context.Context, sub Subscription) (matched int,
 			PageURL:    cand.PageURL,
 			Title:      cand.Title,
 			SavePath:   sub.SavePath,
-			Category:   sub.Type,
+			Category:   pushCategory,
+			Downloader: sub.Downloader,
 			SiteTag:    cand.SiteName,
 			MediaTag:   sub.Type,
 			IsHR:       cand.HitAndRun,
@@ -385,13 +452,17 @@ func (s *Service) filterBySeasonAndDuplicates(ctx context.Context, sub Subscript
 	if pool := s.indexer.Pool(); pool != nil {
 		items := make([]mpcore.MetaItem, len(results))
 		for i, r := range results {
-			items[i] = mpcore.MetaItem{Title: r.Title, Subtitle: r.Description}
+			items[i] = mpcore.MetaItem{
+				Title:    applySubscriptionCustomWords(r.Title, sub.CustomWords),
+				Subtitle: r.Description,
+			}
 		}
 		metas, _ = pool.ParseMetaBatch(ctx, items)
 	}
 
-	// Preserve incoming WASM/priority order while filtering blacklisted, duplicate, wrong-season, and non-full-season releases.
+	// Preserve incoming WASM/priority order while filtering blacklisted, duplicate, wrong-season, start_episode, and non-full-season releases.
 	blacklisted := s.activeBlacklistSet(ctx, time.Now())
+	effectiveTotal := sub.EffectiveTotalEpisode()
 	filtered := make([]indexer.SearchResult, 0, len(results))
 	for i, r := range results {
 		if activeNames[strings.ToLower(strings.TrimSpace(r.Title))] {
@@ -408,19 +479,32 @@ func (s *Service) filterBySeasonAndDuplicates(ctx context.Context, sub Subscript
 			}
 			eps := metaEpisodes(m)
 			if len(eps) > 0 {
-				coversWholeSeason := sub.TotalEpisode > 0 && len(eps) >= sub.TotalEpisode
+				if sub.StartEpisode > 1 && maxIntSlice(eps) < sub.StartEpisode {
+					continue
+				}
+				coversWholeSeason := effectiveTotal > 0 && len(eps) >= effectiveTotal
 				isFullSeason = coversWholeSeason
 				if sub.BestVersion == 0 && allEpisodesCollected(eps, collectedEps) {
 					continue
 				}
 			}
 		}
-		if sub.Promoted && sub.LackEpisode == 0 && !isFullSeason {
+		if ((sub.Promoted && sub.LackEpisode == 0) || (sub.BestVersion == 1 && sub.BestVersionFull == 1)) && sub.Type == "电视剧" && !isFullSeason {
 			continue
 		}
 		filtered = append(filtered, r)
 	}
 	return filtered
+}
+
+func maxIntSlice(vals []int) int {
+	m := 0
+	for _, v := range vals {
+		if v > m {
+			m = v
+		}
+	}
+	return m
 }
 
 func metaEpisodes(m mpcore.MetaResult) []int {
@@ -492,7 +576,11 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 
 func (s *Service) handleSave(w http.ResponseWriter, r *http.Request) {
 	var sub Subscription
-	if err := json.NewDecoder(r.Body).Decode(&sub); err != nil || strings.TrimSpace(sub.Name) == "" {
+	if err := json.NewDecoder(r.Body).Decode(&sub); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, fmt.Sprintf("订阅参数格式无效: %v", err))
+		return
+	}
+	if strings.TrimSpace(sub.Name) == "" {
 		httpx.Fail(w, http.StatusBadRequest, "订阅标题不能为空")
 		return
 	}

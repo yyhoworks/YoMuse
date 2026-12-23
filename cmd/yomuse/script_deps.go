@@ -357,6 +357,15 @@ func wireEventBridges(
 		if err != nil {
 			return subscribe.MediaSchedule{}, err
 		}
+		eps := make([]subscribe.ScheduleEpisode, 0, len(info.Episodes))
+		for _, ep := range info.Episodes {
+			eps = append(eps, subscribe.ScheduleEpisode{
+				EpisodeNumber: ep.EpisodeNumber,
+				Name:          ep.Name,
+				AirDate:       ep.AirDate,
+				Runtime:       ep.Runtime,
+			})
+		}
 		return subscribe.MediaSchedule{
 			MediaType:       info.MediaType,
 			TmdbID:          info.TmdbID,
@@ -367,6 +376,7 @@ func wireEventBridges(
 			TotalEpisodes:   info.TotalEpisodes,
 			Status:          info.Status,
 			EpisodeAirDates: info.EpisodeAirDates,
+			Episodes:        eps,
 		}, nil
 	})
 	subSvc.SetAltTitleProvider(discSvc.LookupAltTitles)

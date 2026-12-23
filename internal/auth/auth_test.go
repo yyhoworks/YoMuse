@@ -400,3 +400,77 @@ func TestHardenedRBACLogoutRevocationQueryTokenAndRateLimit(t *testing.T) {
 		t.Fatalf("expected 429 with Retry-After after max failures, got %d hdr=%q", rec.Code, rec.Header().Get("Retry-After"))
 	}
 }
+
+func TestRateLimitBehindReverseProxyDoesNotLockOtherUsers(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "yomuse.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	t.Setenv("YOMUSE_ADMIN_USER", "admin_a")
+	t.Setenv("YOMUSE_ADMIN_PASSWORD", "pass-a-123")
+	svc, err := New(ctx, st)
+	if err != nil {
+		t.Fatalf("auth.New: %v", err)
+	}
+	hashB, _ := hashPassword("pass-b-123")
+	if _, err := st.UpsertUser(ctx, store.User{Name: "user_b", HashedPassword: hashB, IsActive: true, PermissionsJSON: "{}", SettingsJSON: "{}"}); err != nil {
+		t.Fatalf("create user_b: %v", err)
+	}
+
+	mux := http.NewServeMux()
+	svc.RegisterRoutes(mux)
+	handler := svc.Middleware(mux)
+
+	// M4: User A fails login 10 times behind a reverse proxy (same RemoteAddr 127.0.0.1).
+	for i := 0; i < loginMaxFailures; i++ {
+		form := url.Values{"username": {"admin_a"}, "password": {"wrong"}}
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/login/access-token", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.RemoteAddr = "127.0.0.1:50000"
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d expected 401, got %d", i+1, rec.Code)
+		}
+	}
+
+	// User A from same proxy IP is locked (429).
+	formA := url.Values{"username": {"admin_a"}, "password": {"pass-a-123"}}
+	reqA := httptest.NewRequest(http.MethodPost, "/api/v1/login/access-token", strings.NewReader(formA.Encode()))
+	reqA.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqA.RemoteAddr = "127.0.0.1:50001"
+	recA := httptest.NewRecorder()
+	handler.ServeHTTP(recA, reqA)
+	if recA.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected admin_a locked (429), got %d", recA.Code)
+	}
+
+	// User B behind the exact same reverse proxy IP MUST STILL succeed (200).
+	formB := url.Values{"username": {"user_b"}, "password": {"pass-b-123"}}
+	reqB := httptest.NewRequest(http.MethodPost, "/api/v1/login/access-token", strings.NewReader(formB.Encode()))
+	reqB.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqB.RemoteAddr = "127.0.0.1:50002"
+	recB := httptest.NewRecorder()
+	handler.ServeHTTP(recB, reqB)
+	if recB.Code != http.StatusOK {
+		t.Fatalf("M4: expected user_b behind same reverse proxy to succeed (200), got %d: %s", recB.Code, recB.Body.String())
+	}
+
+	// Trusted proxy X-Forwarded-For extraction resolves real client IP for loopback proxy,
+	// while untrusted LAN peers cannot spoof X-Forwarded-For unless listed in YOMUSE_TRUSTED_PROXIES.
+	xffReq := httptest.NewRequest(http.MethodGet, "/", nil)
+	xffReq.RemoteAddr = "127.0.0.1:50003"
+	xffReq.Header.Set("X-Forwarded-For", "198.51.100.42")
+	if gotIP := clientIP(xffReq); gotIP != "198.51.100.42" {
+		t.Fatalf("M4: expected clientIP from trusted loopback proxy XFF to be 198.51.100.42, got %q", gotIP)
+	}
+	lanSpoofReq := httptest.NewRequest(http.MethodGet, "/", nil)
+	lanSpoofReq.RemoteAddr = "192.168.1.50:50004"
+	lanSpoofReq.Header.Set("X-Forwarded-For", "198.51.100.99")
+	if gotIP := clientIP(lanSpoofReq); gotIP != "192.168.1.50" {
+		t.Fatalf("M4: expected untrusted LAN peer XFF to be ignored, got %q", gotIP)
+	}
+}

@@ -208,6 +208,11 @@ func (s *Service) handleSearchTitle(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
+	res, err = s.ApplySearchRules(r.Context(), res)
+	if err != nil {
+		httpx.Fail(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
 	s.setLastWithParams(res, map[string]any{
 		"keyword":     kw,
 		"mtype":       mt,
@@ -231,6 +236,11 @@ func (s *Service) handleSearchMedia(w http.ResponseWriter, r *http.Request) {
 	res, err := s.SearchAll(r.Context(), title, mt, tmdbID, sites, nil)
 	if err != nil {
 		httpx.Fail(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	res, err = s.ApplySearchRules(r.Context(), res)
+	if err != nil {
+		httpx.Fail(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}
 	s.setLastWithParams(res, map[string]any{

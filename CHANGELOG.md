@@ -2,6 +2,27 @@
 
 All notable changes to **YoMuse** are documented in this file.
 
+## [v0.7.2] - 2026-12-23
+
+### Fixed
+- **订阅编辑保存、15+ 扩展字段完整持久化与电影季号契约修复**（`internal/store/store.go`、`internal/subscribe/{types,subscribe,rss_match,lack_sync,actions,contract_regression_test}.go`、`internal/downloader/qb.go`、`web/src/components/cards/SubscribeCard.vue`）：
+  - 新增 `schema_migrations` v4 迁移为既有数据库无损添加 `subscriptions.extra_json` 列；`Subscription` 反序列化全面兼容前端布尔/数字/空字符串混合开关（`best_version`、`best_version_full`、`search_imdbid` 等），并将参数解码错误与“订阅标题不能为空”分流报错。
+  - 完整持久化并接入 `keyword`、`include`/`exclude`、`quality`/`resolution`/`effect`、`sites`、`downloader`、`search_imdbid`、`custom_words`、`media_category`、`filter_groups`、`episode_group`、`start_episode`、`manual_total_episode`、`best_version_full` 与 `search_interval`；重置订阅与缺集对账统一按 `start_episode` 计算目标集数；推种支持按订阅指定下载器分派。
+  - 电影订阅序列化 `"season": null`（不再输出 `0`），前端卡片同步增加 `type !== '电影'` 守卫，彻底消除电影被标为「S00 / 特别篇」的问题。
+- **规则组键名全线对齐、手动搜索接入规则与核心设置真实生效**（`internal/subscribe/rss_match.go`、`internal/system/{rules_groups,compat}.go`、`internal/indexer/{indexer,http,stream}.go`、`internal/notify/notify.go`、`internal/transfer/{autotransfer,nfo,transfer,helpers_http}.go`）：
+  - 统一订阅/洗版/搜索规则组键名为前端标准 `SubscribeFilterRuleGroups` / `BestVersionFilterRuleGroups` / `SearchFilterRuleGroups`（兼容读取旧键并同步修复删组级联清理）；手动搜索（含 SSE 流式）接入 `ApplySearchRules`（含 `TorrentsPriority` 排序，已配置规则组且 WASM 不可用时 fail-closed）。
+  - 修正 `/api/v1/system/setting/public/{key}` 白名单与读取逻辑（放行 `DefaultMovieSubscribeConfig`/`DefaultTvSubscribeConfig`/`EpisodeFormatRuleTable`/`UserCustomCSS`，真实读取 `IndexerSites`，对公开 `Storages` 脱敏过滤密钥）；打通 `RssSites`、`TransferExcludeWords`、`NotificationSwitchs`、`NotificationSendTime`、`ScrapingSwitchs` 及 `SubscribeSearchStrategy`（`single_page`/`smart`/`full`）。
+- **追剧日历契约修复与 TMDB 分集日程并发拉取**（`internal/subscribe/{media_handlers,guards}.go`、`internal/discover/tmdb_query.go`、`cmd/yomuse/script_deps.go`）：
+  - 重构 `GET /api/v1/subscribe/calendar` 返回严格 `SubscribeCalendarPage`（`items[].{subscribe, date, episodes, runtime}` 与 `total`），采用 6 并发 + 12 秒总预算拉取 TMDB 真实分集播出日，无 TMDB 时返回合法空数组 `episodes: []` 杜绝前端 `TypeError`。
+- **订阅刷新防重入、反代登录限流、样本识别、qB 分类 409、分类策略校验回滚、存储挂载过滤与全量离线图标**：
+  - `POST /api/v1/subscribe/refresh` 改为非重入异步单飞（支持 `?sync=true`），消除并发刷新重复拉取与重复推种竞态。
+  - 登录限流支持 `YOMUSE_TRUSTED_PROXIES`（默认仅信回环代理）解析真实客户端 IP，改用 `(IP, user)` 组合桶 + 单账号桶 + 高阈值纯 IP 撞库桶，避免反代场景下一人输错锁死全员。
+  - 样本文件判断改用词边界正则并叠加 250 MiB 正片体积保护阈值，避免误杀 `-SAMPLEX` 等制作组资源。
+  - qBittorrent `setCategory`（单任务修改与批量设分类）遇 `409 Conflict` 自动调用 `createCategory` 后重试。
+  - 分类策略 `PUT` 前强制执行 `validatePolicyStruct` 拒绝无效配置，并在首次发布时留存第 1 版基线快照以支持 `rollback/1`。
+  - Linux 存储挂载扫描过滤只读（`ro`）、回环设备、`erofs`/`vfat`/泛 `fuse.*`、`/snap`/`/efi` 及 `<256 MiB` 非配置小卷；仪表盘订阅进度卡片忽略路由切换取消异常且未加载时不显示误导性 `0 / 0`。
+  - 前端 Iconify 全面切换 `@iconify/vue/offline` 并随 Vuetify 同步加载离线全量包，打包脚本扩展扫描 Vuetify 内置别名与 Go 后端动态图标，生产产物零 `api.iconify.design` 外联请求。
+
 ## [v0.7.1] - 2026-12-22
 
 ### Added

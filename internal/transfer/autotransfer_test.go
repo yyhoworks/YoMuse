@@ -254,3 +254,63 @@ func TestAutoTransferSkipsIncompleteStatesAndEmbyDeletedSources(t *testing.T) {
 		t.Fatalf("expected only completed tombstone torrent scanned & skipped, got %+v", rep)
 	}
 }
+
+func TestSampleFileBoundaryAndTransferExcludeWordsAndScrapingSwitchs(t *testing.T) {
+	// M5: Release group names starting with SAMPLE (e.g. -SAMPLEX) must NOT be skipped as sample files.
+	if isSampleMediaFile("Demo.Movie.2026.1080p.WEB-DL-SAMPLEX.mkv", "/downloads/Demo.Movie.2026.1080p.WEB-DL-SAMPLEX.mkv") {
+		t.Fatal("M5: falsely classified -SAMPLEX release group as sample")
+	}
+	if isSampleMediaFile("MySampleMovie.2026.mkv", "/downloads/MySampleMovie.2026.mkv") {
+		t.Fatal("M5: falsely classified MySampleMovie as sample")
+	}
+	for _, shouldSkip := range []struct{ name, path string }{
+		{"Demo.2026.sample.mkv", "/downloads/Demo.2026.sample.mkv"},
+		{"Demo.2026-sample.mkv", "/downloads/Demo.2026-sample.mkv"},
+		{"clip.mkv", "/downloads/Demo/Sample/clip.mkv"},
+		{"._Demo.2026.mkv", "/downloads/._Demo.2026.mkv"},
+	} {
+		if !isSampleMediaFile(shouldSkip.name, shouldSkip.path) {
+			t.Fatalf("expected %s (%s) to be classified as sample", shouldSkip.name, shouldSkip.path)
+		}
+	}
+
+	// H4: TransferExcludeWords skips matching files in AutoTransferCompleted; ScrapingSwitchs honors movie_nfo=skip.
+	ctx := context.Background()
+	tmp := t.TempDir()
+	st, err := store.Open(ctx, filepath.Join(tmp, "yomuse.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	dlDir := filepath.Join(tmp, "dl")
+	libDir := filepath.Join(tmp, "lib")
+	_ = os.MkdirAll(dlDir, 0o755)
+	_ = os.MkdirAll(libDir, 0o755)
+
+	excludedFile := filepath.Join(dlDir, "Promo.Trailer.2026.mkv")
+	keptFile := filepath.Join(dlDir, "RealMovie.2026.1080p-SAMPLEX.mkv")
+	_ = os.WriteFile(excludedFile, []byte("promo"), 0o644)
+	_ = os.WriteFile(keptFile, []byte("real"), 0o644)
+
+	dirsJSON, _ := json.Marshal([]map[string]any{{
+		"name": "目录监控", "media_type": "电影", "download_path": dlDir, "library_path": libDir,
+		"transfer_type": "copy", "monitor_type": "directory", "scraping": true,
+	}})
+	_ = st.SetSetting(ctx, "Directories", string(dirsJSON))
+	_ = st.SetSetting(ctx, "TransferExcludeWords", `["Trailer","预告"]`)
+	_ = st.SetSetting(ctx, "ScrapingSwitchs", `{"movie_nfo":"skip"}`)
+
+	svc := New(st, nil, nil, nil)
+	rep, err := svc.AutoTransferCompleted(ctx)
+	if err != nil {
+		t.Fatalf("AutoTransferCompleted: %v", err)
+	}
+	if rep.Transferred != 1 || rep.Skipped != 1 {
+		t.Fatalf("H4/M5: expected 1 transferred (-SAMPLEX kept) and 1 skipped (Trailer excluded), got %+v", rep)
+	}
+	nfoPath := strings.TrimSuffix(rep.Destinations[0], filepath.Ext(rep.Destinations[0])) + ".nfo"
+	if _, err := os.Stat(nfoPath); !os.IsNotExist(err) {
+		t.Fatalf("H4: expected ScrapingSwitchs movie_nfo=skip to suppress NFO, found %s", nfoPath)
+	}
+}

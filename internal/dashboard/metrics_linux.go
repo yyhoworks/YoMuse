@@ -17,6 +17,7 @@ type mountEntry struct {
 	device     string
 	mountPoint string
 	fsType     string
+	options    string
 }
 
 func readDiskUsage(p string) (totalBytes, usedBytes uint64) {
@@ -56,38 +57,6 @@ func probeDisk(p string) (fsKey string, totalBytes, usedBytes, freeBytes uint64,
 	return key, total, used, avail, true
 }
 
-func isVirtualFSType(fsType string) bool {
-	ft := strings.ToLower(strings.TrimSpace(fsType))
-	switch ft {
-	case "tmpfs", "devtmpfs", "proc", "sysfs", "cgroup", "cgroup2", "overlay",
-		"squashfs", "mqueue", "devpts", "shm", "nsfs", "autofs", "fuse", "fusectl",
-		"fuse.synodedup-fused", "fuse.lxcfs", "fuse.gvfsd-fuse", "fuse.portal",
-		"fuse.rclone", "fuse.clouddrive", "fuse.clouddrive2",
-		"configfs", "debugfs", "tracefs", "securityfs", "pstore", "bpf",
-		"ramfs", "rpc_pipefs", "hugetlbfs", "pipefs", "sockfs", "efivarfs",
-		"binfmt_misc", "iso9660":
-		return true
-	default:
-		return false
-	}
-}
-
-func isSystemMountPoint(mp string) bool {
-	if mp == "" || mp == "/" {
-		return true
-	}
-	sysPrefixes := []string{
-		"/dev", "/proc", "/sys", "/etc", "/run", "/var",
-		"/usr", "/lib", "/lib64", "/bin", "/sbin", "/tmp", "/boot",
-	}
-	for _, pref := range sysPrefixes {
-		if mp == pref || strings.HasPrefix(mp, pref+"/") {
-			return true
-		}
-	}
-	return false
-}
-
 func unescapeMountPath(s string) string {
 	r := strings.NewReplacer(
 		`\040`, " ",
@@ -109,10 +78,15 @@ func readProcMounts() []mountEntry {
 		if len(fields) < 3 {
 			continue
 		}
+		opts := ""
+		if len(fields) >= 4 {
+			opts = fields[3]
+		}
 		out = append(out, mountEntry{
 			device:     unescapeMountPath(fields[0]),
 			mountPoint: path.Clean(unescapeMountPath(fields[1])),
 			fsType:     fields[2],
+			options:    opts,
 		})
 	}
 	return out
@@ -180,11 +154,11 @@ func readStorageSummary(configuredPaths []string, fallbackPath string) StorageSu
 	var candidates []volumeCandidate
 
 	for _, m := range mounts {
-		if m.device == "none" || m.device == "overlay" || isVirtualFSType(m.fsType) || isSystemMountPoint(m.mountPoint) {
+		if isPseudoBlockDevice(m.device) || isVirtualFSType(m.fsType) || isReadOnlyMount(m.options) || isSystemMountPoint(m.mountPoint) {
 			continue
 		}
 		fk, total, used, free, ok := probeDisk(m.mountPoint)
-		if !ok || total == 0 {
+		if !ok || shouldSkipAutoMount(m.device, m.mountPoint, m.fsType, m.options, total) {
 			continue
 		}
 		key := fsKeyForMount(m, fk)

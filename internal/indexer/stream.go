@@ -53,13 +53,14 @@ func (s *Service) serveSearchStream(w http.ResponseWriter, r *http.Request, quer
 		}
 		writeMu.Lock()
 		defer writeMu.Unlock()
-		if len(batch) > 0 {
+		filteredBatch, ferr := s.ApplySearchRules(r.Context(), batch)
+		if ferr == nil && len(filteredBatch) > 0 {
 			writeSSE(w, flusher, map[string]any{
 				"type":   "append",
 				"value":  pct,
 				"enable": true,
 				"text":   fmt.Sprintf("已完成 %s（%d/%d）", siteName, doneCount, totalCount),
-				"items":  s.toContextCards(r.Context(), batch),
+				"items":  s.toContextCards(r.Context(), filteredBatch),
 			})
 		} else {
 			writeSSE(w, flusher, map[string]any{
@@ -70,6 +71,16 @@ func (s *Service) serveSearchStream(w http.ResponseWriter, r *http.Request, quer
 			})
 		}
 	})
+	if err != nil {
+		writeSSE(w, flusher, map[string]any{
+			"type":    "error",
+			"value":   100,
+			"enable":  false,
+			"message": err.Error(),
+		})
+		return
+	}
+	res, err = s.ApplySearchRules(r.Context(), res)
 	if err != nil {
 		writeSSE(w, flusher, map[string]any{
 			"type":    "error",

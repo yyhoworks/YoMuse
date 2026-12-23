@@ -5,8 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/yyhoworks/YoMuse/internal/auth"
 	"github.com/yyhoworks/YoMuse/internal/httpx"
@@ -74,6 +77,42 @@ func (s *Service) handleGetOne(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, sub)
 }
 
+type calendarEpisodeItem struct {
+	EpisodeNumber int    `json:"episode_number"`
+	Name          string `json:"name,omitempty"`
+}
+
+type calendarEventItem struct {
+	Subscribe Subscription          `json:"subscribe"`
+	Date      string                `json:"date"`
+	Episodes  []calendarEpisodeItem `json:"episodes"`
+	Runtime   *int                  `json:"runtime,omitempty"`
+}
+
+func normalizeDateDay(raw string) string {
+	s := strings.TrimSpace(raw)
+	if len(s) >= 10 {
+		day := s[:10]
+		if _, err := time.Parse("2006-01-02", day); err == nil {
+			return day
+		}
+	}
+	return ""
+}
+
+func dateInCalendarRange(day, startDay, endDay string) bool {
+	if day == "" {
+		return false
+	}
+	if startDay != "" && day < startDay {
+		return false
+	}
+	if endDay != "" && day > endDay {
+		return false
+	}
+	return true
+}
+
 func (s *Service) handleCalendar(w http.ResponseWriter, r *http.Request) {
 	subs, err := s.List(r.Context())
 	if err != nil {
@@ -81,21 +120,140 @@ func (s *Service) handleCalendar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	subs = filterVisibleSubscriptions(r.Context(), subs)
-	items := make([]map[string]any, 0, len(subs))
+
+	startDay := normalizeDateDay(r.URL.Query().Get("start"))
+	endDay := normalizeDateDay(r.URL.Query().Get("end"))
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	if page <= 0 {
+		page = 1
+	}
+	count, _ := strconv.Atoi(r.URL.Query().Get("count"))
+	if count <= 0 || count > 200 {
+		count = 50
+	}
+
+	activeSubs := make([]Subscription, 0, len(subs))
 	for _, sub := range subs {
-		if sub.State != "R" {
+		if sub.State == "R" {
+			activeSubs = append(activeSubs, sub)
+		}
+	}
+
+	// Fetch TMDB schedules with bounded concurrency (6 workers) and a shared 12s budget so
+	// large subscription lists never exceed the frontend calendar timeout.
+	type schedResult struct {
+		sched MediaSchedule
+		ok    bool
+	}
+	schedules := make([]schedResult, len(activeSubs))
+	if s.scheduleFn != nil && len(activeSubs) > 0 {
+		budgetCtx, budgetCancel := context.WithTimeout(r.Context(), 12*time.Second)
+		defer budgetCancel()
+		sem := make(chan struct{}, 6)
+		var wg sync.WaitGroup
+		for idx, sub := range activeSubs {
+			if sub.TmdbID <= 0 {
+				continue
+			}
+			wg.Add(1)
+			go func(i int, item Subscription) {
+				defer wg.Done()
+				select {
+				case sem <- struct{}{}:
+					defer func() { <-sem }()
+				case <-budgetCtx.Done():
+					return
+				}
+				callCtx, cancel := context.WithTimeout(budgetCtx, 4*time.Second)
+				sc, serr := s.scheduleFn(callCtx, item.Type, item.TmdbID, item.Season)
+				cancel()
+				if serr == nil {
+					schedules[i] = schedResult{sched: sc, ok: true}
+				}
+			}(idx, sub)
+		}
+		wg.Wait()
+	}
+
+	allEvents := make([]calendarEventItem, 0, len(activeSubs))
+	for idx, sub := range activeSubs {
+		sched := schedules[idx].sched
+		schedOK := schedules[idx].ok
+
+		if schedOK && sub.Type == "电视剧" && len(sched.Episodes) > 0 {
+			byDay := make(map[string][]calendarEpisodeItem)
+			runtimeByDay := make(map[string]int)
+			for _, ep := range sched.Episodes {
+				if sub.StartEpisode > 1 && ep.EpisodeNumber > 0 && ep.EpisodeNumber < sub.StartEpisode {
+					continue
+				}
+				day := normalizeDateDay(ep.AirDate)
+				if !dateInCalendarRange(day, startDay, endDay) {
+					continue
+				}
+				byDay[day] = append(byDay[day], calendarEpisodeItem{
+					EpisodeNumber: ep.EpisodeNumber,
+					Name:          ep.Name,
+				})
+				if ep.Runtime > 0 && runtimeByDay[day] == 0 {
+					runtimeByDay[day] = ep.Runtime
+				}
+			}
+			for day, eps := range byDay {
+				sort.Slice(eps, func(i, j int) bool { return eps[i].EpisodeNumber < eps[j].EpisodeNumber })
+				var rt *int
+				if v := runtimeByDay[day]; v > 0 {
+					rt = &v
+				}
+				allEvents = append(allEvents, calendarEventItem{
+					Subscribe: sub,
+					Date:      day,
+					Episodes:  eps,
+					Runtime:   rt,
+				})
+			}
 			continue
 		}
-		items = append(items, map[string]any{
-			"id":     sub.ID,
-			"title":  sub.Name,
-			"type":   sub.Type,
-			"season": sub.Season,
-			"tmdbid": sub.TmdbID,
-			"date":   sub.UpdatedAt,
+
+		// Movie release date, TV season air date, or offline fallback using subscription update date.
+		day := ""
+		if schedOK {
+			day = normalizeDateDay(sched.ReleaseDate)
+			if day == "" {
+				day = normalizeDateDay(sched.NextAirDate)
+			}
+		}
+		if day == "" {
+			day = normalizeDateDay(sub.UpdatedAt)
+		}
+		if day == "" {
+			day = time.Now().Format("2006-01-02")
+		}
+		if !dateInCalendarRange(day, startDay, endDay) {
+			continue
+		}
+		allEvents = append(allEvents, calendarEventItem{
+			Subscribe: sub,
+			Date:      day,
+			Episodes:  []calendarEpisodeItem{},
 		})
 	}
-	httpx.OK(w, map[string]any{"items": items, "total": len(items)})
+
+	sort.Slice(allEvents, func(i, j int) bool {
+		if allEvents[i].Date != allEvents[j].Date {
+			return allEvents[i].Date < allEvents[j].Date
+		}
+		return allEvents[i].Subscribe.Name < allEvents[j].Subscribe.Name
+	})
+
+	total := len(allEvents)
+	startIdx := (page - 1) * count
+	if startIdx >= total {
+		httpx.OK(w, map[string]any{"items": []calendarEventItem{}, "total": total})
+		return
+	}
+	endIdx := min(startIdx+count, total)
+	httpx.OK(w, map[string]any{"items": allEvents[startIdx:endIdx], "total": total})
 }
 
 func resolveSubscribeMediaTarget(rawID, querySource string) (source string, tmdbID int, cleanID string) {

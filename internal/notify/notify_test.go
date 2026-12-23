@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yyhoworks/YoMuse/internal/store"
 )
@@ -119,5 +120,55 @@ func TestSendFromNotificationsJSONTelegramAndWeChatApp(t *testing.T) {
 	}
 	if !strings.Contains(tgSrv.URL, "127.0.0.1") {
 		t.Fatalf("unexpected test server url: %s", tgSrv.URL)
+	}
+}
+
+func TestNotificationSwitchsAndSendTimeSuppression(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "yomuse.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	hits := 0
+	whSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits++
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer whSrv.Close()
+
+	_ = st.SetSetting(ctx, "WEBHOOK_URL", whSrv.URL)
+	svc := New(st)
+	svc.nowFn = func() time.Time { return time.Date(2026, 12, 23, 2, 30, 0, 0, time.Local) }
+
+	// 1. NotificationSwitchs action=off suppresses transfer.completed webhook.
+	_ = st.SetSetting(ctx, "NotificationSwitchs", `[{"type":"整理入库","action":"off","missing_user":"admin"}]`)
+	_ = svc.Send(ctx, Event{Type: "transfer.completed", Title: "整理", Text: "应被拦截"})
+	if hits != 0 {
+		t.Fatalf("H4: expected NotificationSwitchs action=off to block webhook, got hits=%d", hits)
+	}
+
+	// 2. action=user + missing_user=skip suppresses background event without actor.
+	_ = st.SetSetting(ctx, "NotificationSwitchs", `[{"type":"整理入库","action":"user","missing_user":"skip"}]`)
+	_ = svc.Send(ctx, Event{Type: "transfer.completed", Title: "整理", Text: "无用户跳过"})
+	if hits != 0 {
+		t.Fatalf("H4: expected missing_user=skip to block event without actor, got hits=%d", hits)
+	}
+
+	// 3. Re-enabling switch but outside NotificationSendTime (08:00-22:00 at 02:30) suppresses non-test event.
+	_ = st.SetSetting(ctx, "NotificationSwitchs", `[{"type":"整理入库","action":"all","missing_user":"admin"}]`)
+	_ = st.SetSetting(ctx, "NotificationSendTime", `{"start":"08:00","end":"22:00"}`)
+	_ = svc.Send(ctx, Event{Type: "transfer.completed", Title: "夜间静默", Text: "静默期"})
+	if hits != 0 {
+		t.Fatalf("H4: expected NotificationSendTime quiet window to block webhook, got hits=%d", hits)
+	}
+
+	// 4. Test event bypasses quiet window; daytime normal event delivers.
+	_ = svc.Send(ctx, Event{Type: "test", Title: "测试", Text: "应发送"})
+	svc.nowFn = func() time.Time { return time.Date(2026, 12, 23, 14, 0, 0, 0, time.Local) }
+	_ = svc.Send(ctx, Event{Type: "transfer.completed", Title: "白天正常", Text: "应发送"})
+	if hits != 2 {
+		t.Fatalf("expected 2 webhook hits (test + daytime), got %d", hits)
 	}
 }

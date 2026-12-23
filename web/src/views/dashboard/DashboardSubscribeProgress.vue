@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import api from '@/api'
+import api, { isApiRequestCancellation } from '@/api'
 import { useKeepAliveRefresh } from '@/composables/useKeepAliveRefresh'
 import { getProxyImageUrl } from '@/utils/imageUtils'
 import noImage from '@images/no-image.jpeg'
@@ -70,7 +70,8 @@ async function loadSubscribes() {
     items.value = Array.isArray(res) ? res : []
     hasLoaded.value = true
     loadFailed.value = false
-  } catch {
+  } catch (error) {
+    if (isApiRequestCancellation(error)) return
     loadFailed.value = true
   } finally {
     loading.value = false
@@ -87,7 +88,8 @@ onMounted(refresh)
     <div class="ym-sub-head">
       <div class="ym-sub-title-wrap">
         <span class="ym-sub-title">追剧订阅进度</span>
-        <span class="ym-sub-count tabular-nums">{{ activeCount }} / {{ items.length }}</span>
+        <span v-if="hasLoaded" class="ym-sub-count tabular-nums">{{ activeCount }} / {{ items.length }}</span>
+        <span v-else class="ym-sub-count tabular-nums">—</span>
       </div>
       <div class="d-flex align-center gap-2">
         <DashboardCardError

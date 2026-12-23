@@ -237,7 +237,15 @@ func (s *Service) updateFilterRuleGroupReferences(ctx context.Context, oldName, 
 	if s.store == nil || oldName == "" {
 		return
 	}
-	for _, key := range []string{"SubscribeFilterRules", "SearchFilterRules", "DefaultFilterRules", "BestVersionFilterRules"} {
+	for _, key := range []string{
+		"SubscribeFilterRuleGroups",
+		"BestVersionFilterRuleGroups",
+		"SearchFilterRuleGroups",
+		"SubscribeFilterRules",
+		"SearchFilterRules",
+		"DefaultFilterRules",
+		"BestVersionFilterRules",
+	} {
 		raw, ok, _ := s.store.GetSetting(ctx, key)
 		if !ok || strings.TrimSpace(raw) == "" {
 			continue

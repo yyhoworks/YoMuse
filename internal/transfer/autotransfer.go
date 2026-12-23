@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"io/fs"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -154,6 +156,10 @@ func isDirectoryMonitorType(mt string) bool {
 }
 
 func (s *Service) buildAutoRequest(ctx context.Context, rules []DirectoryRule, savePath, qbCategory, videoPath string) (ManualRequest, bool) {
+	if s.matchesTransferExcludeWords(ctx, videoPath) {
+		log.Printf("transfer exclude word matched, skipping: %s", filepath.Base(videoPath))
+		return ManualRequest{}, false
+	}
 	var mediaType, title, enTitle, year string
 	var videoFormat, videoCodec, audioCodec, resourceTeam string
 	var season, episode, hintTmdbID int
@@ -429,12 +435,73 @@ func collectVideoFiles(root string) ([]string, error) {
 	return files, err
 }
 
+var sampleTokenRe = regexp.MustCompile(`(?i)(?:^|[.\-_ \[\(])sample(?:[.\-_ \]\)]|$)`)
+
+const sampleMaxVideoBytes int64 = 250 << 20 // Real feature videos (>= 250 MiB) are never samples
+
 func isSampleMediaFile(name, fullPath string) bool {
-	low := strings.ToLower(name)
-	if strings.HasPrefix(low, "._") || strings.Contains(low, "sample.") || strings.Contains(low, "-sample") {
+	low := strings.ToLower(strings.TrimSpace(name))
+	if strings.HasPrefix(low, "._") {
 		return true
 	}
-	return strings.Contains(strings.ToLower(fullPath), string(filepath.Separator)+"sample"+string(filepath.Separator))
+	// Dedicated Sample/ subdirectories always hold release sample clips regardless of bitrate/size
+	// (matching collectVideoFiles SkipDir); size threshold applies only to filename-based matches.
+	normFull := strings.ToLower(strings.ReplaceAll(fullPath, "\\", "/"))
+	if strings.Contains(normFull, "/sample/") {
+		return true
+	}
+	stem := strings.TrimSuffix(low, filepath.Ext(low))
+	if !sampleTokenRe.MatchString(stem) {
+		return false
+	}
+	if fullPath != "" {
+		if info, err := os.Stat(fullPath); err == nil && info.Size() >= sampleMaxVideoBytes {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Service) matchesTransferExcludeWords(ctx context.Context, videoPath string) bool {
+	if s.store == nil || strings.TrimSpace(videoPath) == "" {
+		return false
+	}
+	raw, ok, _ := s.store.GetSetting(ctx, "TransferExcludeWords")
+	raw = strings.TrimSpace(raw)
+	if !ok || raw == "" || raw == "[]" || raw == "null" {
+		return false
+	}
+	var patterns []string
+	var list []string
+	if json.Unmarshal([]byte(raw), &list) == nil {
+		patterns = list
+	} else {
+		var single string
+		if json.Unmarshal([]byte(raw), &single) == nil {
+			raw = single
+		}
+		patterns = strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
+	}
+	base := filepath.Base(videoPath)
+	lowBase := strings.ToLower(base)
+	lowPath := strings.ToLower(videoPath)
+	for _, p := range patterns {
+		pat := strings.TrimSpace(p)
+		if pat == "" || strings.HasPrefix(pat, "#") {
+			continue
+		}
+		if re, err := regexp.Compile("(?i)" + pat); err == nil {
+			if re.MatchString(base) || re.MatchString(videoPath) {
+				return true
+			}
+			continue
+		}
+		lp := strings.ToLower(pat)
+		if strings.Contains(lowBase, lp) || strings.Contains(lowPath, lp) {
+			return true
+		}
+	}
+	return false
 }
 
 // isCompletedTorrent requires full download completion (progress >= 1.0) and a settled seeding/pausedUP state,

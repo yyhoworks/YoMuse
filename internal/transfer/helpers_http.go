@@ -422,7 +422,7 @@ func (s *Service) handleScrapeMedia(w http.ResponseWriter, r *http.Request) {
 	if req.Title == "" {
 		req.Title = strings.TrimSuffix(filepath.Base(mediaFile), filepath.Ext(mediaFile))
 	}
-	nfoWrote, posterWrote := writeMediaMetadata(r.Context(), s.client, s.seasonDetailFn, mediaFile, req)
+	nfoWrote, posterWrote := writeMediaMetadata(r.Context(), s.store, s.client, s.seasonDetailFn, mediaFile, req)
 	httpx.OKMessage(w, "刮削完成", map[string]any{
 		"nfo_wrote":    nfoWrote,
 		"poster_wrote": posterWrote,

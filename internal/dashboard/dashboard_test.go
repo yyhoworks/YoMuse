@@ -135,3 +135,25 @@ func TestDashboardTransferTrendReturnsChronologicalSevenDays(t *testing.T) {
 		t.Fatalf("expected [.., 1, 0, 2], got %v", env.Data)
 	}
 }
+
+func TestAutoMountFilterRejectsTinyReadOnlyAndVirtualMounts(t *testing.T) {
+	// M3: 4MB 100%-full mount, ro mounts, erofs/vfat/fuse.*, loop devices, /snap, /efi must all be skipped.
+	if !shouldSkipAutoMount("/dev/vdb", "/metadata", "ext4", "rw", 4<<20) {
+		t.Fatal("M3: expected 4MB auto-discovered mount to be skipped")
+	}
+	if !shouldSkipAutoMount("/dev/vdc", "/mnt/rodata", "ext4", "ro,relatime", 10<<30) {
+		t.Fatal("M3: expected read-only mount to be skipped")
+	}
+	if !shouldSkipAutoMount("/dev/sda1", "/efi", "vfat", "rw", 512<<20) {
+		t.Fatal("M3: expected vfat /efi mount to be skipped")
+	}
+	if !shouldSkipAutoMount("/dev/loop0", "/snap/core", "erofs", "ro", 512<<20) {
+		t.Fatal("M3: expected loop/erofs /snap mount to be skipped")
+	}
+	if !shouldSkipAutoMount("remote", "/mnt/cloud", "fuse.mycustomfs", "rw", 10<<40) {
+		t.Fatal("M3: expected generic fuse.* mount to be skipped")
+	}
+	if shouldSkipAutoMount("/dev/mapper/vg-vol1", "/volume1", "btrfs", "rw,relatime", 4<<40) {
+		t.Fatal("M3: expected real 4TB writable btrfs /volume1 to be kept")
+	}
+}

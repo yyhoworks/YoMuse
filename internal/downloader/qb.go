@@ -399,6 +399,7 @@ type TorrentAddInput struct {
 	Title      string
 	SavePath   string
 	Category   string
+	Downloader string
 	SiteTag    string
 	SiteDomain string
 	MediaTag   string
@@ -427,9 +428,23 @@ func (s *Service) AddTorrentWithMeta(ctx context.Context, in TorrentAddInput) er
 	}
 	pol := s.LoadAutoCleanPolicy(ctx)
 	tags, resolvedCategory := buildPushTorrentTags(pol, in.Category, in.SiteTag, in.MediaTag, hr)
-	if def, ok := s.DefaultDownloaderEndpoint(ctx); ok && def.Type == "transmission" {
+	var targetEP DownloaderEndpoint
+	var hasTarget bool
+	if reqDL := strings.TrimSpace(in.Downloader); reqDL != "" {
+		for _, ep := range s.ListConfiguredDownloaders(ctx) {
+			if strings.EqualFold(ep.Name, reqDL) || strings.EqualFold(ep.Type, reqDL) {
+				targetEP = ep
+				hasTarget = true
+				break
+			}
+		}
+	}
+	if !hasTarget {
+		targetEP, hasTarget = s.DefaultDownloaderEndpoint(ctx)
+	}
+	if hasTarget && targetEP.Type == "transmission" {
 		in.Category = resolvedCategory
-		return s.addTorrentToTransmission(ctx, def, in, tags, hr)
+		return s.addTorrentToTransmission(ctx, targetEP, in, tags, hr)
 	}
 	form := url.Values{
 		"urls": {in.TorrentURL},
@@ -443,7 +458,12 @@ func (s *Service) AddTorrentWithMeta(ctx context.Context, in TorrentAddInput) er
 	if resolvedCategory != "" {
 		form.Set("category", resolvedCategory)
 	}
-	_, _, err := s.postForm(ctx, "/api/v2/torrents/add", form)
+	var err error
+	if hasTarget && strings.TrimSpace(in.Downloader) != "" && targetEP.Host != "" {
+		_, err = s.postQBEndpointForm(ctx, targetEP, "/api/v2/torrents/add", form)
+	} else {
+		_, _, err = s.postForm(ctx, "/api/v2/torrents/add", form)
+	}
 	if err == nil {
 		if len(tags) > 0 {
 			s.tagOpsMu.Lock()

@@ -45,6 +45,7 @@ type Service struct {
 	store           *store.Store
 	client          *http.Client
 	telegramBaseURL string // overridable in tests; defaults to https://api.telegram.org
+	nowFn           func() time.Time
 
 	wxMu     sync.Mutex
 	wxTokens map[string]cachedWeChatToken
@@ -193,6 +194,118 @@ func sanitizeHTTPError(prefix string, err error) error {
 	return fmt.Errorf("%s: %v", prefix, err)
 }
 
+type notificationSwitchItem struct {
+	Type        string `json:"type"`
+	Action      string `json:"action"`
+	MissingUser string `json:"missing_user"`
+	Enabled     *bool  `json:"enabled,omitempty"`
+}
+
+func (s *Service) now() time.Time {
+	if s != nil && s.nowFn != nil {
+		return s.nowFn()
+	}
+	return time.Now()
+}
+
+func (s *Service) isAllowedBySwitchs(ctx context.Context, ev Event) bool {
+	if s.store == nil || ev.Type == "" || strings.EqualFold(ev.Type, "test") {
+		return true
+	}
+	raw, ok, _ := s.store.GetSetting(ctx, "NotificationSwitchs")
+	raw = strings.TrimSpace(raw)
+	if !ok || raw == "" || raw == "[]" || raw == "null" {
+		return true
+	}
+	var items []notificationSwitchItem
+	if json.Unmarshal([]byte(raw), &items) != nil || len(items) == 0 {
+		return true
+	}
+	cats := normalizeEventCategories(ev.Type)
+	hasActor := false
+	if ev.Payload != nil {
+		for _, k := range []string{"user", "username", "actor"} {
+			if v, ok := ev.Payload[k]; ok && strings.TrimSpace(fmt.Sprint(v)) != "" && fmt.Sprint(v) != "<nil>" {
+				hasActor = true
+				break
+			}
+		}
+	}
+	for _, item := range items {
+		it := strings.ToLower(strings.TrimSpace(item.Type))
+		matched := false
+		for _, c := range cats {
+			if it == c {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			continue
+		}
+		if item.Enabled != nil && !*item.Enabled {
+			return false
+		}
+		action := strings.ToLower(strings.TrimSpace(item.Action))
+		switch action {
+		case "", "none", "off", "false", "disabled":
+			return false
+		case "user":
+			if !hasActor && strings.EqualFold(strings.TrimSpace(item.MissingUser), "skip") {
+				return false
+			}
+		}
+		return true
+	}
+	return true
+}
+
+func parseHHMMMinutes(raw string) (int, bool) {
+	parts := strings.Split(strings.TrimSpace(raw), ":")
+	if len(parts) != 2 {
+		return 0, false
+	}
+	h, err1 := strconv.Atoi(strings.TrimSpace(parts[0]))
+	m, err2 := strconv.Atoi(strings.TrimSpace(parts[1]))
+	if err1 != nil || err2 != nil || h < 0 || h > 23 || m < 0 || m > 59 {
+		return 0, false
+	}
+	return h*60 + m, true
+}
+
+func (s *Service) isWithinSendTime(ctx context.Context, ev Event) bool {
+	if s.store == nil || strings.EqualFold(ev.Type, "test") {
+		return true
+	}
+	raw, ok, _ := s.store.GetSetting(ctx, "NotificationSendTime")
+	raw = strings.TrimSpace(raw)
+	if !ok || raw == "" || raw == "{}" || raw == "null" {
+		return true
+	}
+	var window struct {
+		Start string `json:"start"`
+		End   string `json:"end"`
+	}
+	if json.Unmarshal([]byte(raw), &window) != nil {
+		return true
+	}
+	startMin, ok1 := parseHHMMMinutes(window.Start)
+	endMin, ok2 := parseHHMMMinutes(window.End)
+	if !ok1 || !ok2 {
+		return true
+	}
+	if startMin == 0 && endMin == 23*60+59 {
+		return true
+	}
+	now := s.now()
+	curMin := now.Hour()*60 + now.Minute()
+	if startMin <= endMin {
+		return curMin >= startMin && curMin <= endMin
+	}
+	// Overnight window (e.g., 22:00 - 08:00).
+	return curMin >= startMin || curMin <= endMin
+}
+
 // Send dispatches an event to all enabled channels best-effort and returns the first error encountered.
 func (s *Service) Send(ctx context.Context, ev Event) error {
 	s.recordHistory(ctx, ev)
@@ -201,6 +314,9 @@ func (s *Service) Send(ctx context.Context, ev Event) error {
 	s.wxMu.Unlock()
 	if cb != nil {
 		cb(ev)
+	}
+	if !s.isAllowedBySwitchs(ctx, ev) || !s.isWithinSendTime(ctx, ev) {
+		return nil
 	}
 	var firstErr error
 	recordErr := func(err error) {

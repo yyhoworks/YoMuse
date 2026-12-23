@@ -326,3 +326,87 @@ func TestManualReviewsContractShape(t *testing.T) {
 		t.Fatalf("expected empty retry_wait list, got: %d %s", recRetry.Code, recRetry.Body.String())
 	}
 }
+
+func TestClassificationRejectsInvalidAndRollbacksToRev1(t *testing.T) {
+	_, mux, st := setupSystemTestMux(t)
+	_ = st.SetSetting(t.Context(), "category.yaml", "movie:\n  华语电影:\n    original_language: zh\n")
+
+	// M7-1: Invalid policy referencing unknown category must be rejected with 400.
+	badPol := map[string]any{
+		"expected_revision": 1,
+		"policy": map[string]any{
+			"categories": []map[string]any{{"id": "c-1", "media_type": "电影", "name": "华语", "path": []string{"华语"}, "enabled": true}},
+			"rules": []map[string]any{{
+				"id":     "r-bad",
+				"kind":   "classify",
+				"target": map[string]any{"category_id": "non-existent"},
+			}},
+		},
+	}
+	recBad := doJSONReq(t, mux, http.MethodPut, "/api/v1/media/classification/policy", badPol)
+	if recBad.Code != http.StatusBadRequest || !bytes.Contains(recBad.Body.Bytes(), []byte(`invalid_classification_policy`)) {
+		t.Fatalf("M7: expected 400 invalid_classification_policy, got %d: %s", recBad.Code, recBad.Body.String())
+	}
+
+	// M7-2: Valid publish rev 1 -> 2 must preserve rev 1 baseline so rollback/1 succeeds.
+	goodPol := map[string]any{
+		"expected_revision": 1,
+		"policy": map[string]any{
+			"categories": []map[string]any{{"id": "c-2", "media_type": "电影", "name": "新版分类", "path": []string{"新版分类"}, "enabled": true}},
+			"rules":      []any{},
+		},
+	}
+	recPub := doJSONReq(t, mux, http.MethodPut, "/api/v1/media/classification/policy", goodPol)
+	if recPub.Code != http.StatusOK {
+		t.Fatalf("publish rev 2 failed: %d %s", recPub.Code, recPub.Body.String())
+	}
+	recRB := doJSONReq(t, mux, http.MethodPost, "/api/v1/media/classification/rollback/1", map[string]any{"expected_revision": 2})
+	if recRB.Code != http.StatusOK || !bytes.Contains(recRB.Body.Bytes(), []byte(`"restored_from_revision":1`)) || !bytes.Contains(recRB.Body.Bytes(), []byte(`华语电影`)) {
+		t.Fatalf("M7: expected rollback to rev 1 restoring 华语电影, got %d: %s", recRB.Code, recRB.Body.String())
+	}
+}
+
+func TestPublicSettingsAllowlistAndRuleGroupCascade(t *testing.T) {
+	_, mux, st := setupSystemTestMux(t)
+
+	// H4: DefaultMovieSubscribeConfig & IndexerSites must round-trip through /public/{key},
+	// while Storages must strip secret config fields.
+	_ = st.SetSetting(t.Context(), "DefaultMovieSubscribeConfig", `{"quality":"WEB-DL","resolution":"2160p"}`)
+	_ = st.SetSetting(t.Context(), "IndexerSites", `["site-1","site-2"]`)
+	_ = st.SetSetting(t.Context(), "Storages", `[{"id":"s1","name":"Cloud","type":"115","enabled":true,"config":{"cookie":"secret-val"}}]`)
+
+	recDef := doJSONReq(t, mux, http.MethodGet, "/api/v1/system/setting/public/DefaultMovieSubscribeConfig", nil)
+	if recDef.Code != http.StatusOK || !bytes.Contains(recDef.Body.Bytes(), []byte(`2160p`)) {
+		t.Fatalf("H4: expected public DefaultMovieSubscribeConfig value, got %d: %s", recDef.Code, recDef.Body.String())
+	}
+	recIdx := doJSONReq(t, mux, http.MethodGet, "/api/v1/system/setting/public/IndexerSites", nil)
+	if recIdx.Code != http.StatusOK || !bytes.Contains(recIdx.Body.Bytes(), []byte(`site-1`)) {
+		t.Fatalf("H4: expected public IndexerSites value, got %d: %s", recIdx.Code, recIdx.Body.String())
+	}
+	recSt := doJSONReq(t, mux, http.MethodGet, "/api/v1/system/setting/public/Storages", nil)
+	if recSt.Code != http.StatusOK || !bytes.Contains(recSt.Body.Bytes(), []byte(`"Cloud"`)) || bytes.Contains(recSt.Body.Bytes(), []byte(`secret-val`)) {
+		t.Fatalf("H4: expected sanitized public Storages without secrets, got %d: %s", recSt.Code, recSt.Body.String())
+	}
+
+	// H3: Deleting a filter rule group cascades to frontend *FilterRuleGroups keys.
+	recAddGrp := doJSONReq(t, mux, http.MethodPost, "/api/v1/rule/groups", map[string]any{"name": "删组测试", "rule_string": "4K"})
+	if recAddGrp.Code != http.StatusOK {
+		t.Fatalf("create rule group failed: %d %s", recAddGrp.Code, recAddGrp.Body.String())
+	}
+	_ = st.SetSetting(t.Context(), "SubscribeFilterRuleGroups", `["删组测试","保留组"]`)
+	_ = st.SetSetting(t.Context(), "SearchFilterRuleGroups", `["删组测试"]`)
+	_ = st.SetSetting(t.Context(), "BestVersionFilterRuleGroups", `["删组测试"]`)
+	recDel := doJSONReq(t, mux, http.MethodDelete, "/api/v1/rule/groups/"+url.PathEscape("删组测试"), nil)
+	if recDel.Code != http.StatusOK {
+		t.Fatalf("delete rule group failed: %d %s", recDel.Code, recDel.Body.String())
+	}
+	if v, _, _ := st.GetSetting(t.Context(), "SubscribeFilterRuleGroups"); v != `["保留组"]` {
+		t.Fatalf("expected SubscribeFilterRuleGroups scrubbed, got %s", v)
+	}
+	if v, _, _ := st.GetSetting(t.Context(), "SearchFilterRuleGroups"); v != `[]` {
+		t.Fatalf("expected SearchFilterRuleGroups scrubbed, got %s", v)
+	}
+	if v, _, _ := st.GetSetting(t.Context(), "BestVersionFilterRuleGroups"); v != `[]` {
+		t.Fatalf("expected BestVersionFilterRuleGroups scrubbed, got %s", v)
+	}
+}

@@ -87,6 +87,9 @@ func (s *Service) handleSearchAll(w http.ResponseWriter, r *http.Request) {
 			case <-s.ctx.Done():
 				return
 			}
+			if s.indexer == nil {
+				return
+			}
 			ctx, cancel := context.WithTimeout(s.ctx, 90*time.Second)
 			defer cancel()
 			fresh, gerr := s.GetByID(ctx, subID)
@@ -115,12 +118,36 @@ func (s *Service) handleRefreshAll(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusForbidden, "仅管理员可执行全局订阅刷新")
 		return
 	}
-	pushed, err := s.RunRSSMatchCycle(r.Context())
-	if err != nil {
-		httpx.Fail(w, http.StatusBadGateway, err.Error())
+	syncMode := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("sync")), "true") ||
+		strings.TrimSpace(r.URL.Query().Get("sync")) == "1"
+	if syncMode {
+		pushed, skipped, err := s.RunRSSMatchCycleOnce(r.Context())
+		if skipped {
+			httpx.OKMessage(w, "订阅刷新正在进行中，已跳过重复执行", map[string]any{"pushed": 0, "skipped": true, "in_progress": true})
+			return
+		}
+		if err != nil {
+			httpx.Fail(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		httpx.OKMessage(w, fmt.Sprintf("订阅刷新完成，新增推送 %d 项", pushed), map[string]any{"pushed": pushed, "skipped": false, "in_progress": false})
 		return
 	}
-	httpx.OKMessage(w, fmt.Sprintf("订阅刷新完成，新增推送 %d 项", pushed), map[string]any{"pushed": pushed})
+	if !s.rssRunning.CompareAndSwap(false, true) {
+		httpx.OKMessage(w, "订阅刷新正在进行中，已跳过重复请求", map[string]any{"started": false, "skipped": true, "in_progress": true})
+		return
+	}
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		defer s.rssRunning.Store(false)
+		s.rssMu.Lock()
+		defer s.rssMu.Unlock()
+		ctx, cancel := context.WithTimeout(s.ctx, 3*time.Minute)
+		defer cancel()
+		_, _ = s.runRSSMatchCycleLocked(ctx)
+	}()
+	httpx.OKMessage(w, "已启动后台订阅刷新", map[string]any{"started": true, "skipped": false, "in_progress": true})
 }
 
 func (s *Service) handleCheckMetadata(w http.ResponseWriter, r *http.Request) {
@@ -142,7 +169,7 @@ func (s *Service) handleCheckMetadata(w http.ResponseWriter, r *http.Request) {
 		if typeFilter != "" && sub.Type != typeFilter {
 			continue
 		}
-		if s.scheduleFn != nil && sub.TmdbID > 0 {
+		if s.scheduleFn != nil && sub.TmdbID > 0 && sub.ManualTotalEpisode == 0 {
 			if sched, serr := s.scheduleFn(r.Context(), sub.Type, sub.TmdbID, sub.Season); serr == nil {
 				if sched.TotalEpisodes > 0 && sched.TotalEpisodes != sub.TotalEpisode {
 					_, _ = s.store.DB().ExecContext(
@@ -177,7 +204,7 @@ func (s *Service) handleResetSubscription(w http.ResponseWriter, r *http.Request
 		httpx.Fail(w, http.StatusForbidden, "仅订阅创建者或管理员可重置该订阅")
 		return
 	}
-	lack := sub.TotalEpisode
+	lack := sub.TargetEpisodeCount()
 	if sub.Type == "电影" && lack <= 0 {
 		lack = 1
 	}

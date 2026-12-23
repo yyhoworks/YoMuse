@@ -39,6 +39,67 @@ type volumeCandidate struct {
 	Configured bool
 }
 
+const minAutoDiscoveredVolumeBytes uint64 = 256 << 20 // 256 MiB: ignore tiny firmware/container metadata mounts
+
+func isVirtualFSType(fsType string) bool {
+	ft := strings.ToLower(strings.TrimSpace(fsType))
+	if strings.HasPrefix(ft, "fuse.") {
+		return true
+	}
+	switch ft {
+	case "tmpfs", "devtmpfs", "proc", "sysfs", "cgroup", "cgroup2", "overlay", "overlayfs",
+		"squashfs", "erofs", "cramfs", "romfs", "vfat", "msdos",
+		"mqueue", "devpts", "shm", "nsfs", "autofs", "fuse", "fusectl",
+		"configfs", "debugfs", "tracefs", "securityfs", "selinuxfs", "pstore", "bpf",
+		"ramfs", "rpc_pipefs", "sunrpc", "hugetlbfs", "pipefs", "sockfs", "efivarfs",
+		"binfmt_misc", "iso9660":
+		return true
+	default:
+		return false
+	}
+}
+
+func isReadOnlyMount(options string) bool {
+	for _, opt := range strings.Split(options, ",") {
+		if strings.TrimSpace(opt) == "ro" {
+			return true
+		}
+	}
+	return false
+}
+
+func isPseudoBlockDevice(device string) bool {
+	d := strings.ToLower(strings.TrimSpace(device))
+	return d == "" || d == "none" || d == "overlay" ||
+		strings.HasPrefix(d, "/dev/loop") ||
+		strings.HasPrefix(d, "/dev/ram") ||
+		strings.HasPrefix(d, "/dev/zram")
+}
+
+func isSystemMountPoint(mp string) bool {
+	if mp == "" || mp == "/" {
+		return true
+	}
+	sysPrefixes := []string{
+		"/dev", "/proc", "/sys", "/etc", "/run", "/var",
+		"/usr", "/lib", "/lib64", "/bin", "/sbin", "/tmp", "/boot",
+		"/snap", "/efi", "/firmware", "/rom", "/overlay", "/lost+found",
+	}
+	for _, pref := range sysPrefixes {
+		if mp == pref || strings.HasPrefix(mp, pref+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func shouldSkipAutoMount(device, mountPoint, fsType, options string, totalBytes uint64) bool {
+	if isPseudoBlockDevice(device) || isVirtualFSType(fsType) || isReadOnlyMount(options) || isSystemMountPoint(mountPoint) {
+		return true
+	}
+	return totalBytes < minAutoDiscoveredVolumeBytes
+}
+
 type directoryConfigEntry struct {
 	DownloadPath string `json:"download_path"`
 	LibraryPath  string `json:"library_path"`

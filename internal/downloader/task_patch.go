@@ -170,12 +170,15 @@ func (s *Service) patchQBitTask(ctx context.Context, ep DownloaderEndpoint, useD
 			results = append(results, taskPatchOpResult{Operation: op, Success: true})
 		}
 	}
-	post := func(path string, form url.Values) error {
+	postStatus := func(path string, form url.Values) (int, error) {
 		if useDefaultClient {
-			_, _, err := s.postForm(ctx, path, form)
-			return err
+			_, code, err := s.postForm(ctx, path, form)
+			return code, err
 		}
-		_, err := s.postQBEndpointForm(ctx, ep, path, form)
+		return s.postQBEndpointForm(ctx, ep, path, form)
+	}
+	post := func(path string, form url.Values) error {
+		_, err := postStatus(path, form)
 		return err
 	}
 
@@ -186,10 +189,21 @@ func (s *Service) patchQBitTask(ctx context.Context, ep DownloaderEndpoint, useD
 		}))
 	}
 	if body.Category != nil {
-		addRes("category", post("/api/v2/torrents/setCategory", url.Values{
+		cat := strings.TrimSpace(*body.Category)
+		form := url.Values{
 			"hashes":   {hash},
-			"category": {*body.Category},
-		}))
+			"category": {cat},
+		}
+		code, err := postStatus("/api/v2/torrents/setCategory", form)
+		if err != nil && code == http.StatusConflict && cat != "" {
+			// qBittorrent v2 returns 409 when setting a non-existent category; auto-create then retry.
+			_, _ = postStatus("/api/v2/torrents/createCategory", url.Values{
+				"category": {cat},
+				"savePath": {""},
+			})
+			_, err = postStatus("/api/v2/torrents/setCategory", form)
+		}
+		addRes("category", err)
 	}
 	if len(body.Tags) > 0 {
 		cleanTags := dedupStringsCI(body.Tags)

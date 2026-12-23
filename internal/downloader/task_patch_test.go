@@ -123,3 +123,50 @@ func TestPatchTaskDispatchesToTransmissionAndNeverHitsQB(t *testing.T) {
 		t.Fatalf("expected 502 when only unsupported Transmission category is edited, got %d: %s", catRec.Code, catRec.Body.String())
 	}
 }
+
+func TestPatchQBitCategoryAutoCreatesOn409(t *testing.T) {
+	createdCats := map[string]bool{}
+	setAttempts := 0
+	qbSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v2/auth/login":
+			_, _ = w.Write([]byte("Ok."))
+		case "/api/v2/torrents/createCategory":
+			_ = r.ParseForm()
+			createdCats[r.FormValue("category")] = true
+			w.WriteHeader(http.StatusOK)
+		case "/api/v2/torrents/setCategory":
+			_ = r.ParseForm()
+			setAttempts++
+			cat := r.FormValue("category")
+			if cat != "" && !createdCats[cat] {
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	defer qbSrv.Close()
+
+	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "yomuse.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+	_ = st.SetSetting(t.Context(), "QB_HOST", qbSrv.URL)
+
+	svc := New(st)
+	mux := http.NewServeMux()
+	svc.RegisterRoutes(mux)
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPatch, "/api/v1/download/hash99", bytes.NewBufferString(`{"category":"新分类4K"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("M6: expected 200 after auto-creating category on 409, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if !createdCats["新分类4K"] || setAttempts != 2 {
+		t.Fatalf("M6: expected createCategory + retry setCategory, created=%v attempts=%d", createdCats, setAttempts)
+	}
+}

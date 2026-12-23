@@ -18,6 +18,8 @@ import { createRequire } from 'node:module'
 // Get current directory
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const projectSrcDir = join(__dirname, '..')
+const webRootDir = join(projectSrcDir, '..')
+const repoRootDir = join(webRootDir, '..')
 
 // Create require function for importing JSON files in ESM
 const require = createRequire(import.meta.url)
@@ -165,6 +167,21 @@ const PLUGIN_COMPAT_MDI_ICONS: string[] = [
   'mdi:volume-high',
   'mdi:volume-medium',
   'mdi:volume-off',
+  'mdi:broom',
+  'mdi:calendar-check-outline',
+  'mdi:chart-box-outline',
+  'mdi:cloud-outline',
+  'mdi:delete-restore',
+  'mdi:folder-outline',
+  'mdi:folder-refresh-outline',
+  'mdi:script-text-outline',
+  'mdi:server-network',
+  'mdi:sort-alphabetical-ascending',
+  'mdi:speedometer-slow',
+  'mdi:swap-horizontal-circle-outline',
+  'mdi:tag-multiple-outline',
+  'mdi:tag-text-outline',
+  'mdi:view-dashboard-outline',
   'mdi:webhook',
 ]
 
@@ -188,8 +205,8 @@ const sources: BundleScriptConfig = {
 }
 
 // Iconify component (this changes import statement in generated file)
-// Available options: '@iconify/react' for React, '@iconify/vue' for Vue 3, '@iconify/vue2' for Vue 2, '@iconify/svelte' for Svelte
-const component = '@iconify/vue'
+// Offline-only Iconify Vue runtime: zero remote api.iconify.design requests on air-gapped NAS deployments.
+const component = '@iconify/vue/offline'
 
 // Set to true to use require() instead of import
 const commonJS = false
@@ -350,31 +367,44 @@ const target = join(__dirname, 'icons-bundle.js')
 
 async function collectUsedIcons(rootDir: string): Promise<string[]> {
   const icons = new Set<string>()
-  const files = await walkDirectory(rootDir)
-  const sourceFiles = files.filter(file => /\.(vue|ts|js|tsx|jsx)$/.test(file))
-
-  for (const file of sourceFiles) {
-    if (file.includes('/@iconify/')) {
-      continue
-    }
-
-    const content = await fs.readFile(file, 'utf8')
-
-    for (const match of content.matchAll(/\b(lucide|material-symbols|line-md|tabler):([a-z0-9-]+)\b/g)) {
+  const scanContent = (content: string) => {
+    for (const match of content.matchAll(/\b(lucide|material-symbols|line-md|tabler|mdi):([a-z0-9-]+)\b/g)) {
       icons.add(`${match[1]}:${match[2]}`)
     }
-
-    for (const match of content.matchAll(/\bmdi:([a-z0-9-]+)\b/g)) {
-      icons.add(`mdi:${match[1]}`)
+    for (const match of content.matchAll(/\b(tabler|mdi|lucide|line-md|material-symbols)-([a-z0-9-]+)\b/g)) {
+      icons.add(`${match[1]}:${match[2]}`)
     }
+  }
 
-    for (const match of content.matchAll(/\btabler-([a-z0-9-]+)\b/g)) {
-      icons.add(`tabler:${match[1]}`)
+  // 1. Frontend source files under web/src/
+  const files = await walkDirectory(rootDir)
+  const sourceFiles = files.filter(file => /\.(vue|ts|js|tsx|jsx)$/.test(file))
+  for (const file of sourceFiles) {
+    if (file.includes('/@iconify/') || file.includes('\\@iconify\\')) {
+      continue
     }
+    scanContent(await fs.readFile(file, 'utf8'))
+  }
 
-    for (const match of content.matchAll(/\bmdi-([a-z0-9-]+)\b/g)) {
-      icons.add(`mdi:${match[1]}`)
+  // 2. Vuetify built-in MDI aliases (checkbox, radio, dropdown, sort, pagination, clear, close, etc.)
+  const vuetifyMdiPath = join(webRootDir, 'node_modules', 'vuetify', 'lib', 'iconsets', 'mdi.mjs')
+  try {
+    scanContent(await fs.readFile(vuetifyMdiPath, 'utf8'))
+  } catch {
+    // Optional if node_modules layout differs
+  }
+
+  // 3. Go backend icon definitions (toolbox cards, script templates, storage catalog)
+  const goInternalDir = join(repoRootDir, 'internal')
+  try {
+    const goFiles = (await walkDirectory(goInternalDir)).filter(
+      file => file.endsWith('.go') && !file.endsWith('_test.go'),
+    )
+    for (const file of goFiles) {
+      scanContent(await fs.readFile(file, 'utf8'))
     }
+  } catch {
+    // Allow standalone frontend builds without parent Go tree
   }
 
   return Array.from(icons).sort()

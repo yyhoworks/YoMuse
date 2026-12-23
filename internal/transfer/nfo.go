@@ -2,6 +2,7 @@ package transfer
 
 import (
 	"context"
+	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"io"
@@ -10,6 +11,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/yyhoworks/YoMuse/internal/store"
 )
 
 // CreditPerson mirrors MP3 v3 TmdbScraper director/actor metadata.
@@ -172,10 +175,58 @@ func writeXMLFile(path string, doc any) bool {
 	return os.WriteFile(path, payload, 0o644) == nil
 }
 
+func loadScrapingPolicies(ctx context.Context, st *store.Store) map[string]string {
+	if st == nil {
+		return nil
+	}
+	raw, ok, _ := st.GetSetting(ctx, "ScrapingSwitchs")
+	raw = strings.TrimSpace(raw)
+	if !ok || raw == "" || raw == "{}" || raw == "null" {
+		return nil
+	}
+	var m map[string]any
+	if json.Unmarshal([]byte(raw), &m) != nil || len(m) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		switch tv := v.(type) {
+		case bool:
+			if tv {
+				out[k] = "missingOnly"
+			} else {
+				out[k] = "skip"
+			}
+		case string:
+			if s := strings.TrimSpace(tv); s != "" {
+				out[k] = s
+			}
+		}
+	}
+	return out
+}
+
+func shouldWriteScrapedAsset(policies map[string]string, key, destPath string) bool {
+	pol := ""
+	if policies != nil {
+		pol = strings.ToLower(strings.TrimSpace(policies[key]))
+	}
+	switch pol {
+	case "skip", "false", "off":
+		return false
+	case "overwrite", "upgrade":
+		return true
+	default: // missingOnly or unset
+		_, err := os.Stat(destPath)
+		return os.IsNotExist(err)
+	}
+}
+
 // writeMediaMetadata translates MP3 v3 TmdbScraper (scraper.py) 1:1:
 // writes movie.nfo / tvshow.nfo / season.nfo / episode.nfo (with episode's own TMDB ID when fetched)
-// and scrapes poster.jpg, backdrop.jpg, seasonXX-poster.jpg, and <episode>-thumb.jpg.
-func writeMediaMetadata(ctx context.Context, client *http.Client, seasonFn SeasonDetailFetcher, dest string, req ManualRequest) (nfoWrote bool, posterWrote bool) {
+// and scrapes poster.jpg, backdrop.jpg, seasonXX-poster.jpg, and <episode>-thumb.jpg, honoring ScrapingSwitchs.
+func writeMediaMetadata(ctx context.Context, st *store.Store, client *http.Client, seasonFn SeasonDetailFetcher, dest string, req ManualRequest) (nfoWrote bool, posterWrote bool) {
+	policies := loadScrapingPolicies(ctx, st)
 	nfoPath := strings.TrimSuffix(dest, filepath.Ext(dest)) + ".nfo"
 	year := sanitizeYear(req.Year)
 	uids := buildUniqueIDs(req.TmdbID, req.IMDbID)
@@ -202,21 +253,23 @@ func writeMediaMetadata(ctx context.Context, client *http.Client, seasonFn Seaso
 		}
 
 		// 1. Episode NFO (translated 1:1 from scraper.py::__gen_tv_episode_nfo_file).
-		epDoc := buildEpisodeNFO(epInfo, req, year, season, ep)
-		nfoWrote = writeXMLFile(nfoPath, epDoc)
+		if shouldWriteScrapedAsset(policies, "episode_nfo", nfoPath) {
+			epDoc := buildEpisodeNFO(epInfo, req, year, season, ep)
+			nfoWrote = writeXMLFile(nfoPath, epDoc)
+		}
 
 		// 2. Episode thumb image (<video>-thumb.jpg).
 		if still, _ := epInfo["still_path"].(string); still != "" {
 			stillURL := tmdbImgURL("w780", still)
 			thumbPath := strings.TrimSuffix(dest, filepath.Ext(dest)) + "-thumb" + imageExtOrJPG(still)
-			if _, err := os.Stat(thumbPath); os.IsNotExist(err) {
+			if shouldWriteScrapedAsset(policies, "episode_thumb", thumbPath) {
 				_ = downloadPosterImage(ctx, client, stillURL, thumbPath)
 			}
 		}
 
 		// 3. Season NFO & seasonXX-poster.jpg (translated 1:1 from scraper.py::get_season_poster & __gen_tv_season_nfo_file).
 		seasonNFOPath := filepath.Join(seasonDir, "season.nfo")
-		if _, err := os.Stat(seasonNFOPath); os.IsNotExist(err) {
+		if shouldWriteScrapedAsset(policies, "season_nfo", seasonNFOPath) {
 			sTitle, _ := seasonRaw["name"].(string)
 			if strings.TrimSpace(sTitle) == "" {
 				sTitle = fmt.Sprintf("季 %d", season)
@@ -245,14 +298,14 @@ func writeMediaMetadata(ctx context.Context, client *http.Client, seasonFn Seaso
 				sPosterName = fmt.Sprintf("season%02d-poster%s", season, imageExtOrJPG(sPoster))
 			}
 			sPosterPath := filepath.Join(showDir, sPosterName)
-			if _, err := os.Stat(sPosterPath); os.IsNotExist(err) {
+			if shouldWriteScrapedAsset(policies, "season_poster", sPosterPath) {
 				_ = downloadPosterImage(ctx, client, tmdbImgURL("w500", sPoster), sPosterPath)
 			}
 		}
 
 		// 4. tvshow.nfo in series root folder (translated 1:1 from scraper.py::__gen_tv_nfo_file).
 		tvshowPath := filepath.Join(showDir, "tvshow.nfo")
-		if _, err := os.Stat(tvshowPath); os.IsNotExist(err) {
+		if shouldWriteScrapedAsset(policies, "tv_nfo", tvshowPath) {
 			_ = writeXMLFile(tvshowPath, tvshowNFO{
 				TmdbID:        req.TmdbID,
 				IMDbID:        strings.TrimSpace(req.IMDbID),
@@ -276,38 +329,46 @@ func writeMediaMetadata(ctx context.Context, client *http.Client, seasonFn Seaso
 		}
 	} else {
 		mainArtDir = filepath.Dir(dest)
-		mDoc := movieNFO{
-			TmdbID:        req.TmdbID,
-			IMDbID:        strings.TrimSpace(req.IMDbID),
-			UniqueIDs:     uids,
-			Plot:          plot,
-			Outline:       plot,
-			Directors:     dirs,
-			Actors:        actors,
-			Genres:        req.Genres,
-			Rating:        req.VoteAverage,
-			Studios:       req.Studios,
-			Countries:     req.OriginCountries,
-			Runtime:       req.Runtime,
-			Title:         req.Title,
-			OriginalTitle: strings.TrimSpace(req.OriginalTitle),
-			Premiered:     req.ReleaseDate,
-			Year:          year,
+		if shouldWriteScrapedAsset(policies, "movie_nfo", nfoPath) {
+			mDoc := movieNFO{
+				TmdbID:        req.TmdbID,
+				IMDbID:        strings.TrimSpace(req.IMDbID),
+				UniqueIDs:     uids,
+				Plot:          plot,
+				Outline:       plot,
+				Directors:     dirs,
+				Actors:        actors,
+				Genres:        req.Genres,
+				Rating:        req.VoteAverage,
+				Studios:       req.Studios,
+				Countries:     req.OriginCountries,
+				Runtime:       req.Runtime,
+				Title:         req.Title,
+				OriginalTitle: strings.TrimSpace(req.OriginalTitle),
+				Premiered:     req.ReleaseDate,
+				Year:          year,
+			}
+			nfoWrote = writeXMLFile(nfoPath, mDoc)
 		}
-		nfoWrote = writeXMLFile(nfoPath, mDoc)
 	}
 
 	// 5. Main artwork: poster.jpg & backdrop.jpg (translated 1:1 from scraper.py::get_metadata_img).
 	if mainArtDir != "" {
+		posterKey := "movie_poster"
+		backdropKey := "movie_backdrop"
+		if isTV {
+			posterKey = "tv_poster"
+			backdropKey = "tv_backdrop"
+		}
 		if strings.HasPrefix(strings.TrimSpace(req.PosterPath), "http") {
 			posterFile := filepath.Join(mainArtDir, "poster"+imageExtOrJPG(req.PosterPath))
-			if _, err := os.Stat(posterFile); os.IsNotExist(err) {
+			if shouldWriteScrapedAsset(policies, posterKey, posterFile) {
 				posterWrote = downloadPosterImage(ctx, client, strings.TrimSpace(req.PosterPath), posterFile)
 			}
 		}
 		if strings.HasPrefix(strings.TrimSpace(req.BackdropPath), "http") {
 			backdropFile := filepath.Join(mainArtDir, "backdrop"+imageExtOrJPG(req.BackdropPath))
-			if _, err := os.Stat(backdropFile); os.IsNotExist(err) {
+			if shouldWriteScrapedAsset(policies, backdropKey, backdropFile) {
 				_ = downloadPosterImage(ctx, client, strings.TrimSpace(req.BackdropPath), backdropFile)
 			}
 		}

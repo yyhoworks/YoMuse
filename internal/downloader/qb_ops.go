@@ -98,16 +98,26 @@ func (s *Service) DeleteTorrents(ctx context.Context, hashes []string, deleteFil
 	return err
 }
 
-// SetTorrentCategory updates the qBittorrent category on one or more torrents.
+// SetTorrentCategory updates the qBittorrent category on one or more torrents,
+// automatically creating the category if qBittorrent responds with 409 Conflict.
 func (s *Service) SetTorrentCategory(ctx context.Context, hashes []string, category string) error {
 	clean := normalizeHashes(hashes)
 	if len(clean) == 0 {
 		return nil
 	}
-	_, _, err := s.postForm(ctx, "/api/v2/torrents/setCategory", url.Values{
+	cat := strings.TrimSpace(category)
+	form := url.Values{
 		"hashes":   {strings.Join(clean, "|")},
-		"category": {strings.TrimSpace(category)},
-	})
+		"category": {cat},
+	}
+	_, code, err := s.postForm(ctx, "/api/v2/torrents/setCategory", form)
+	if err != nil && code == http.StatusConflict && cat != "" {
+		_, _, _ = s.postForm(ctx, "/api/v2/torrents/createCategory", url.Values{
+			"category": {cat},
+			"savePath": {""},
+		})
+		_, _, err = s.postForm(ctx, "/api/v2/torrents/setCategory", form)
+	}
 	return err
 }
 

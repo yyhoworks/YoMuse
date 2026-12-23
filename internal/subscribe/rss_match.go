@@ -16,6 +16,26 @@ import (
 // RunRSSMatchCycle polls direct RSS feeds, parses metadata via WASM, matches against active
 // subscriptions with global priority/filter rules, deduplicates, and pushes matched torrents to qBittorrent.
 func (s *Service) RunRSSMatchCycle(ctx context.Context) (int, error) {
+	pushed, _, err := s.RunRSSMatchCycleOnce(ctx)
+	return pushed, err
+}
+
+// RunRSSMatchCycleOnce executes a single non-overlapping RSS match cycle.
+// Concurrent callers return skipped=true immediately instead of duplicating fetches and torrent pushes.
+func (s *Service) RunRSSMatchCycleOnce(ctx context.Context) (int, bool, error) {
+	if !s.rssRunning.CompareAndSwap(false, true) {
+		return 0, true, nil
+	}
+	defer s.rssRunning.Store(false)
+
+	s.rssMu.Lock()
+	defer s.rssMu.Unlock()
+
+	pushed, err := s.runRSSMatchCycleLocked(ctx)
+	return pushed, false, err
+}
+
+func (s *Service) runRSSMatchCycleLocked(ctx context.Context) (int, error) {
 	if s.indexer == nil {
 		return 0, nil
 	}
@@ -50,8 +70,12 @@ func (s *Service) RunRSSMatchCycle(ctx context.Context) (int, error) {
 	pushed := 0
 	var firstErr error
 	for _, sub := range activeSubs {
+		allowedSites := buildAllowedSiteSet(sub.SiteIDStrings())
 		var matched []indexer.SearchResult
 		for i, item := range items {
+			if len(allowedSites) > 0 && !siteMatchesAllowedSet(allowedSites, item.SiteID, item.SiteName) {
+				continue
+			}
 			var meta mpcore.MetaResult
 			hasMeta := i < len(metas)
 			if hasMeta {
@@ -84,6 +108,7 @@ func (s *Service) RunRSSMatchCycle(ctx context.Context) (int, error) {
 		}
 
 		batch := s.selectNonOverlappingBatch(ctx, sub, candidates, maxTVPushPerCycle)
+		pushCategory := firstNonEmpty(sub.MediaCategory, sub.Type)
 		for _, cand := range batch {
 			targetURL := firstNonEmpty(cand.Enclosure, cand.PageURL)
 			if targetURL == "" {
@@ -94,7 +119,8 @@ func (s *Service) RunRSSMatchCycle(ctx context.Context) (int, error) {
 				PageURL:    cand.PageURL,
 				Title:      cand.Title,
 				SavePath:   sub.SavePath,
-				Category:   sub.Type,
+				Category:   pushCategory,
+				Downloader: sub.Downloader,
 				SiteTag:    cand.SiteName,
 				MediaTag:   sub.Type,
 				IsHR:       cand.HitAndRun,
@@ -112,6 +138,39 @@ func (s *Service) RunRSSMatchCycle(ctx context.Context) (int, error) {
 	return pushed, firstErr
 }
 
+func buildAllowedSiteSet(ids []string) map[string]bool {
+	if len(ids) == 0 {
+		return nil
+	}
+	set := make(map[string]bool, len(ids)*2)
+	for _, raw := range ids {
+		low := strings.ToLower(strings.TrimSpace(raw))
+		if low == "" {
+			continue
+		}
+		set[low] = true
+		if strings.HasPrefix(low, "mp3-site-") {
+			set[strings.TrimPrefix(low, "mp3-site-")] = true
+		} else {
+			set["mp3-site-"+low] = true
+		}
+	}
+	return set
+}
+
+func siteMatchesAllowedSet(allowed map[string]bool, siteID, siteName string) bool {
+	if len(allowed) == 0 {
+		return true
+	}
+	if id := strings.ToLower(strings.TrimSpace(siteID)); id != "" && allowed[id] {
+		return true
+	}
+	if name := strings.ToLower(strings.TrimSpace(siteName)); name != "" && allowed[name] {
+		return true
+	}
+	return false
+}
+
 // isPrioritySortKey identifies UI TorrentsPriority ordering keys (which sort candidates
 // rather than acting as WASM filter rule expressions).
 func isPrioritySortKey(token string) bool {
@@ -124,14 +183,14 @@ func isPrioritySortKey(token string) bool {
 }
 
 func (s *Service) composePriorityRules(ctx context.Context, sub Subscription) (filterRules []string, sortKeys []string) {
-	appendSetting := func(key string) {
+	readRuleList := func(key string) (rules []string, sorts []string, found bool) {
 		if s.store == nil {
-			return
+			return nil, nil, false
 		}
 		raw, ok, _ := s.store.GetSetting(ctx, key)
 		raw = strings.TrimSpace(raw)
-		if !ok || raw == "" {
-			return
+		if !ok || raw == "" || raw == "[]" || raw == "null" {
+			return nil, nil, false
 		}
 		var list []string
 		if json.Unmarshal([]byte(raw), &list) == nil {
@@ -141,21 +200,45 @@ func (s *Service) composePriorityRules(ctx context.Context, sub Subscription) (f
 					continue
 				}
 				if isPrioritySortKey(t) {
-					sortKeys = append(sortKeys, strings.ToLower(t))
+					sorts = append(sorts, strings.ToLower(t))
 				} else {
-					filterRules = append(filterRules, t)
+					rules = append(rules, t)
 				}
 			}
-			return
+			return rules, sorts, len(rules) > 0 || len(sorts) > 0
 		}
 		if isPrioritySortKey(raw) {
-			sortKeys = append(sortKeys, strings.ToLower(raw))
-		} else {
-			filterRules = append(filterRules, raw)
+			return nil, []string{strings.ToLower(raw)}, true
 		}
+		return []string{raw}, nil, true
 	}
-	appendSetting("SubscribeFilterRules")
-	appendSetting("TorrentsPriority")
+	appendFirstNonEmpty := func(keys ...string) bool {
+		for _, key := range keys {
+			rules, sorts, found := readRuleList(key)
+			if found {
+				filterRules = append(filterRules, rules...)
+				sortKeys = append(sortKeys, sorts...)
+				return true
+			}
+		}
+		return false
+	}
+
+	if len(sub.FilterGroups) > 0 {
+		for _, g := range sub.FilterGroups {
+			if t := strings.TrimSpace(g); t != "" {
+				filterRules = append(filterRules, t)
+			}
+		}
+	} else if sub.BestVersion == 1 {
+		if !appendFirstNonEmpty("BestVersionFilterRuleGroups", "BestVersionFilterRules") {
+			appendFirstNonEmpty("SubscribeFilterRuleGroups", "SubscribeFilterRules")
+		}
+	} else {
+		appendFirstNonEmpty("SubscribeFilterRuleGroups", "SubscribeFilterRules")
+	}
+
+	appendFirstNonEmpty("TorrentsPriority")
 	if f := strings.TrimSpace(sub.Filter); f != "" {
 		filterRules = append([]string{f}, filterRules...)
 	}
@@ -163,10 +246,18 @@ func (s *Service) composePriorityRules(ctx context.Context, sub Subscription) (f
 }
 
 func (s *Service) filterAndSortCandidates(ctx context.Context, sub Subscription, items []indexer.SearchResult) ([]indexer.SearchResult, error) {
+	out := make([]indexer.SearchResult, 0, len(items))
+	for _, it := range items {
+		if matchesSubscriptionConstraints(sub, it.Title, it.Description) {
+			out = append(out, it)
+		}
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
 	filterRules, sortKeys := s.composePriorityRules(ctx, sub)
-	out := items
 	if len(filterRules) > 0 {
-		filtered, err := s.indexer.FilterWithWASM(ctx, items, filterRules)
+		filtered, err := s.indexer.FilterWithWASM(ctx, out, filterRules)
 		if err != nil {
 			return nil, err
 		}
@@ -207,8 +298,22 @@ func compareByPriorityKeys(a, b indexer.SearchResult, keys []string) bool {
 }
 
 func matchesSubscriptionRSS(sub Subscription, item indexer.SearchResult, meta mpcore.MetaResult, hasMeta bool) bool {
-	target := normalizeMatchKey(sub.Name)
-	if target == "" {
+	targets := make([]string, 0, 2)
+	if t := normalizeMatchKey(sub.Name); t != "" {
+		targets = append(targets, t)
+	}
+	if kw := normalizeMatchKey(sub.Keyword); kw != "" && (len(targets) == 0 || kw != targets[0]) {
+		targets = append(targets, kw)
+	}
+	if len(targets) == 0 {
+		return false
+	}
+	matchesTarget := func(norm string) bool {
+		for _, t := range targets {
+			if norm == t {
+				return true
+			}
+		}
 		return false
 	}
 	if hasMeta {
@@ -231,7 +336,7 @@ func matchesSubscriptionRSS(sub Subscription, item indexer.SearchResult, meta mp
 				continue
 			}
 			parsedAny = true
-			if norm == target {
+			if matchesTarget(norm) {
 				return true
 			}
 		}
@@ -240,12 +345,15 @@ func matchesSubscriptionRSS(sub Subscription, item indexer.SearchResult, meta mp
 			return false
 		}
 	}
-	if containsBoundedTitle(item.Title, sub.Name) {
+	cleanedTitle := applySubscriptionCustomWords(item.Title, sub.CustomWords)
+	if containsBoundedTitle(cleanedTitle, sub.Name) || (strings.TrimSpace(sub.Keyword) != "" && containsBoundedTitle(cleanedTitle, sub.Keyword)) {
 		return true
 	}
-	if len([]rune(target)) >= 4 {
-		titleNorm := normalizeMatchKey(item.Title)
-		return strings.Contains(titleNorm, target)
+	titleNorm := normalizeMatchKey(cleanedTitle)
+	for _, t := range targets {
+		if len([]rune(t)) >= 4 && strings.Contains(titleNorm, t) {
+			return true
+		}
 	}
 	return false
 }

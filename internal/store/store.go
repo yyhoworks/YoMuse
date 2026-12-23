@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS subscriptions (
 	vote REAL NOT NULL DEFAULT 0,
 	description TEXT NOT NULL DEFAULT '',
 	username TEXT NOT NULL DEFAULT '',
+	extra_json TEXT NOT NULL DEFAULT '{}',
 	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -345,6 +346,18 @@ func runSchemaMigrations(ctx context.Context, db *sql.DB, secretKey []byte) erro
 		{3, "seal_legacy_sensitive_settings", func(ctx context.Context, db *sql.DB) error {
 			return sealLegacySensitiveSettings(ctx, db, secretKey)
 		}},
+		{4, "subscription_extra_json", func(ctx context.Context, db *sql.DB) error {
+			has, err := tableHasColumn(ctx, db, "subscriptions", "extra_json")
+			if err != nil {
+				return err
+			}
+			if !has {
+				if _, err := db.ExecContext(ctx, `ALTER TABLE subscriptions ADD COLUMN extra_json TEXT NOT NULL DEFAULT '{}'`); err != nil {
+					return err
+				}
+			}
+			return nil
+		}},
 	}
 	for _, step := range steps {
 		var exists int
@@ -390,6 +403,7 @@ func migrateAdditiveColumns(ctx context.Context, db *sql.DB) error {
 		{"subscriptions", "vote", `ALTER TABLE subscriptions ADD COLUMN vote REAL NOT NULL DEFAULT 0`},
 		{"subscriptions", "description", `ALTER TABLE subscriptions ADD COLUMN description TEXT NOT NULL DEFAULT ''`},
 		{"subscriptions", "username", `ALTER TABLE subscriptions ADD COLUMN username TEXT NOT NULL DEFAULT ''`},
+		{"subscriptions", "extra_json", `ALTER TABLE subscriptions ADD COLUMN extra_json TEXT NOT NULL DEFAULT '{}'`},
 		{"transfer_history", "image", `ALTER TABLE transfer_history ADD COLUMN image TEXT NOT NULL DEFAULT ''`},
 		{"transfer_history", "src_storage", `ALTER TABLE transfer_history ADD COLUMN src_storage TEXT NOT NULL DEFAULT 'local'`},
 		{"transfer_history", "dest_storage", `ALTER TABLE transfer_history ADD COLUMN dest_storage TEXT NOT NULL DEFAULT 'local'`},

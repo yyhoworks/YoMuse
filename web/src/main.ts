@@ -1,4 +1,4 @@
-// 1. 配置、兼容性与本地字体（无外部 CDN）
+// 1. 配置、兼容性与本地字体（无外部 CDN / 无 Iconify 在线请求，离线图标集随 Vuetify 同步加载）
 import '@/@core/utils/compatibility'
 import '@fontsource/inter/400.css'
 import '@fontsource/inter/500.css'
@@ -48,22 +48,6 @@ import '@/styles/yomuse-overrides.css'
 import stateRestorePlugin from '@/plugins/stateRestore'
 
 type ToastFilterPayload = Parameters<NonNullable<PluginOptions['filterBeforeCreate']>>[0]
-
-function runWhenBrowserIdle(callback: () => void, timeout = 1500) {
-  const requestIdle = globalThis.requestIdleCallback
-  if (requestIdle) {
-    requestIdle(callback, { timeout })
-    return
-  }
-
-  globalThis.setTimeout(callback, 0)
-}
-
-function loadIconBundle() {
-  import('@/@iconify/icons-bundle').catch(error => {
-    console.error('Failed to load icon bundle', error)
-  })
-}
 
 function shouldUseAgentAssistantToastBubble() {
   const settings = pinia.state.value.globalSettings
@@ -184,6 +168,3 @@ app
 void initializeServiceWorker()
 
 app.mount('#app')
-
-// 图标全集很大，延后到首屏挂载后的空闲时间加载，避免阻塞登录页首次渲染。
-runWhenBrowserIdle(loadIconBundle)

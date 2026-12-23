@@ -97,3 +97,45 @@ func TestUpgradeFromInitialSchema(t *testing.T) {
 		t.Fatalf("SaveStrmRule on upgraded db: %v", err)
 	}
 }
+
+func TestUpgradeFromV3AddsSubscriptionExtraJSON(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "v071.db")
+
+	rawDB, err := sql.Open("sqlite", "file:"+filepath.ToSlash(dbPath))
+	if err != nil {
+		t.Fatalf("open v3 db: %v", err)
+	}
+	_, err = rawDB.ExecContext(ctx, `
+		CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at DATETIME DEFAULT CURRENT_TIMESTAMP);
+		INSERT INTO schema_migrations(version, name) VALUES (1,'additive_columns_baseline'),(2,'auth_revocation_and_subscription_owner'),(3,'seal_legacy_sensitive_settings');
+		CREATE TABLE subscriptions (
+			id TEXT PRIMARY KEY, media_type TEXT NOT NULL, tmdb_id INTEGER NOT NULL, title TEXT NOT NULL,
+			year TEXT NOT NULL DEFAULT '', season INTEGER NOT NULL DEFAULT 0, total_episode INTEGER NOT NULL DEFAULT 0,
+			lack_episode INTEGER NOT NULL DEFAULT 0, best_version INTEGER NOT NULL DEFAULT 0, filter_rule TEXT NOT NULL DEFAULT '',
+			save_path TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'R', promoted INTEGER NOT NULL DEFAULT 0,
+			poster TEXT NOT NULL DEFAULT '', backdrop TEXT NOT NULL DEFAULT '', vote REAL NOT NULL DEFAULT 0,
+			description TEXT NOT NULL DEFAULT '', username TEXT NOT NULL DEFAULT '', updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+		);
+		INSERT INTO subscriptions(id, media_type, tmdb_id, title) VALUES ('sub-old', '电影', 100, 'OldMovie');
+	`)
+	_ = rawDB.Close()
+	if err != nil {
+		t.Fatalf("seed v3 db: %v", err)
+	}
+
+	st, err := Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("Open v3 db: %v", err)
+	}
+	defer st.Close()
+
+	ver, err := st.SchemaVersion(ctx)
+	if err != nil || ver != 4 {
+		t.Fatalf("expected upgraded schema version 4, got %d err=%v", ver, err)
+	}
+	var extra string
+	if err := st.DB().QueryRowContext(ctx, `SELECT extra_json FROM subscriptions WHERE id = 'sub-old'`).Scan(&extra); err != nil || extra != "{}" {
+		t.Fatalf("expected extra_json='{}' on upgraded v0.7.1 row, got %q err=%v", extra, err)
+	}
+}

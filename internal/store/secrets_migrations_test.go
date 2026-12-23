@@ -128,22 +128,22 @@ func TestSchemaVersionIdempotencyAndTypedQueries(t *testing.T) {
 		t.Fatalf("Open #1: %v", err)
 	}
 	ver, err := st.SchemaVersion(ctx)
-	if err != nil || ver != 3 {
-		t.Fatalf("SchemaVersion #1: got=%d err=%v want=3", ver, err)
+	if err != nil || ver != 4 {
+		t.Fatalf("SchemaVersion #1: got=%d err=%v want=4", ver, err)
 	}
 	if err := st.Close(); err != nil {
 		t.Fatalf("Close #1: %v", err)
 	}
 
-	// Reopening must be idempotent and retain schema version 3.
+	// Reopening must be idempotent and retain schema version 4.
 	st, err = Open(ctx, dbPath)
 	if err != nil {
 		t.Fatalf("Open #2: %v", err)
 	}
 	defer st.Close()
 	ver, err = st.SchemaVersion(ctx)
-	if err != nil || ver != 3 {
-		t.Fatalf("SchemaVersion #2: got=%d err=%v want=3", ver, err)
+	if err != nil || ver != 4 {
+		t.Fatalf("SchemaVersion #2: got=%d err=%v want=4", ver, err)
 	}
 
 	// Seed transfer_history, subscriptions, directories, and user_configs.

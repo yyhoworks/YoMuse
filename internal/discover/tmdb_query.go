@@ -8,17 +8,26 @@ import (
 	"strings"
 )
 
-// MediaScheduleInfo holds TMDB release/air dates and episode counts used by Subscribe Guard v2.
+// ScheduleEpisode describes one TMDB season episode air date & title for calendar views.
+type ScheduleEpisode struct {
+	EpisodeNumber int    `json:"episode_number"`
+	Name          string `json:"name,omitempty"`
+	AirDate       string `json:"air_date,omitempty"`
+	Runtime       int    `json:"runtime,omitempty"`
+}
+
+// MediaScheduleInfo holds TMDB release/air dates and episode counts used by Subscribe Guard v2 and calendar.
 type MediaScheduleInfo struct {
-	MediaType       string   `json:"media_type"`
-	TmdbID          int      `json:"tmdb_id"`
-	Season          int      `json:"season"`
-	ReleaseDate     string   `json:"release_date"`
-	NextAirDate     string   `json:"next_air_date"`
-	LastAirDate     string   `json:"last_air_date"`
-	TotalEpisodes   int      `json:"total_episodes"`
-	Status          string   `json:"status"`
-	EpisodeAirDates []string `json:"episode_air_dates"`
+	MediaType       string            `json:"media_type"`
+	TmdbID          int               `json:"tmdb_id"`
+	Season          int               `json:"season"`
+	ReleaseDate     string            `json:"release_date"`
+	NextAirDate     string            `json:"next_air_date"`
+	LastAirDate     string            `json:"last_air_date"`
+	TotalEpisodes   int               `json:"total_episodes"`
+	Status          string            `json:"status"`
+	EpisodeAirDates []string          `json:"episode_air_dates"`
+	Episodes        []ScheduleEpisode `json:"episodes,omitempty"`
 }
 
 // QueryTMDB executes a validated relative TMDB v3 GET request for internal callers and sandboxed scripts.
@@ -101,17 +110,36 @@ func (s *Service) FetchMediaSchedule(ctx context.Context, mediaType string, tmdb
 		if eps, ok := seasonRaw["episodes"].([]any); ok {
 			info.TotalEpisodes = len(eps)
 			dates := make([]string, 0, len(eps))
-			for _, item := range eps {
+			epList := make([]ScheduleEpisode, 0, len(eps))
+			for idx, item := range eps {
 				m, ok := item.(map[string]any)
 				if !ok {
 					continue
 				}
-				if ad, _ := m["air_date"].(string); len(strings.TrimSpace(ad)) >= 10 {
-					dates = append(dates, strings.TrimSpace(ad)[:10])
+				epNum := idx + 1
+				if rawNum, ok := m["episode_number"].(float64); ok && int(rawNum) > 0 {
+					epNum = int(rawNum)
 				}
+				epName, _ := m["name"].(string)
+				runtime := 0
+				if rawRT, ok := m["runtime"].(float64); ok && int(rawRT) > 0 {
+					runtime = int(rawRT)
+				}
+				airDate := ""
+				if ad, _ := m["air_date"].(string); len(strings.TrimSpace(ad)) >= 10 {
+					airDate = strings.TrimSpace(ad)[:10]
+					dates = append(dates, airDate)
+				}
+				epList = append(epList, ScheduleEpisode{
+					EpisodeNumber: epNum,
+					Name:          strings.TrimSpace(epName),
+					AirDate:       airDate,
+					Runtime:       runtime,
+				})
 			}
 			sort.Strings(dates)
 			info.EpisodeAirDates = dates
+			info.Episodes = epList
 		}
 	}
 	return info, nil

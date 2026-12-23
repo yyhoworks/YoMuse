@@ -456,7 +456,7 @@ func (s *Service) Organize(ctx context.Context, req ManualRequest) (Result, erro
 	}
 	nfoWrote, posterWrote := false, false
 	if req.WriteNFO {
-		nfoWrote, posterWrote = writeMediaMetadata(taskCtx, s.client, s.seasonDetailFn, dest, req)
+		nfoWrote, posterWrote = writeMediaMetadata(taskCtx, s.store, s.client, s.seasonDetailFn, dest, req)
 	}
 	if err := taskCtx.Err(); err != nil {
 		s.recordHistory(context.Background(), req, dest, srcInfo.Size(), 0, err.Error())

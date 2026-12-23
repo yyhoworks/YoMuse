@@ -21,6 +21,7 @@ import (
 // SearchResult represents one torrent candidate returned by Prowlarr or direct RSS.
 type SearchResult struct {
 	Site           int     `json:"site,omitempty"`
+	SiteID         string  `json:"site_id,omitempty"`
 	SiteName       string  `json:"site_name"`
 	Title          string  `json:"title"`
 	Description    string  `json:"description,omitempty"`
@@ -255,14 +256,15 @@ func (s *Service) searchTorznabXML(ctx context.Context, endpoint, key, query, me
 	return out, nil
 }
 
-// FetchDirectRSS fetches enabled RSS sites from SQLite and parses them using mpcore WASM ParseRSS.
+// FetchDirectRSS fetches enabled RSS sites from SQLite (filtered by RssSites when configured)
+// and parses them using mpcore WASM ParseRSS.
 func (s *Service) FetchDirectRSS(ctx context.Context) ([]SearchResult, error) {
-	rows, err := s.store.DB().QueryContext(ctx, `SELECT name, rss_url, hr_hours FROM sites WHERE enabled = 1 AND rss_url != ''`)
+	rows, err := s.store.DB().QueryContext(ctx, `SELECT id, name, rss_url, hr_hours FROM sites WHERE enabled = 1 AND rss_url != ''`)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	type rssSite struct {
+		id   string
 		name string
 		url  string
 		hr   int
@@ -270,12 +272,20 @@ func (s *Service) FetchDirectRSS(ctx context.Context) ([]SearchResult, error) {
 	var sites []rssSite
 	for rows.Next() {
 		var rs rssSite
-		if err := rows.Scan(&rs.name, &rs.url, &rs.hr); err == nil {
+		if err := rows.Scan(&rs.id, &rs.name, &rs.url, &rs.hr); err == nil {
 			sites = append(sites, rs)
 		}
 	}
+	_ = rows.Close()
+
+	// Honor RssSites setting when non-empty (closes rows first to avoid single-connection SQLite deadlock).
+	rssFilter := s.parseSettingSiteFilter(ctx, "RssSites")
+
 	var all []SearchResult
 	for _, rs := range sites {
+		if len(rssFilter) > 0 && !rssFilter[strings.ToLower(rs.id)] && !rssFilter[numericSiteID(rs.id)] && !rssFilter[strings.ToLower(rs.name)] {
+			continue
+		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rs.url, nil)
 		if err != nil {
 			continue
@@ -295,6 +305,7 @@ func (s *Service) FetchDirectRSS(ctx context.Context) ([]SearchResult, error) {
 		}
 		for _, it := range items {
 			all = append(all, SearchResult{
+				SiteID:         rs.id,
 				SiteName:       rs.name,
 				Title:          it.Title,
 				Description:    it.Description,
@@ -309,6 +320,110 @@ func (s *Service) FetchDirectRSS(ctx context.Context) ([]SearchResult, error) {
 		}
 	}
 	return all, nil
+}
+
+func (s *Service) parseSettingSiteFilter(ctx context.Context, settingKey string) map[string]bool {
+	if s.store == nil {
+		return nil
+	}
+	raw, ok, _ := s.store.GetSetting(ctx, settingKey)
+	raw = strings.TrimSpace(raw)
+	if !ok || raw == "" || raw == "[]" || raw == "null" {
+		return nil
+	}
+	want := map[string]bool{}
+	add := func(v string) {
+		t := strings.TrimSpace(v)
+		if t == "" {
+			return
+		}
+		want[strings.ToLower(t)] = true
+		if n := numericSiteID(t); n != "" {
+			want[n] = true
+			want["mp3-site-"+n] = true
+		}
+	}
+	var list []any
+	if json.Unmarshal([]byte(raw), &list) == nil {
+		for _, item := range list {
+			switch tv := item.(type) {
+			case float64:
+				add(strconv.Itoa(int(tv)))
+			case string:
+				add(tv)
+			}
+		}
+	}
+	return want
+}
+
+// ApplySearchRules filters and sorts manual search candidates using SearchFilterRuleGroups
+// (with legacy SearchFilterRules fallback) and TorrentsPriority.
+// When search rules are configured, WASM filtering fails closed rather than leaking unfiltered results.
+func (s *Service) ApplySearchRules(ctx context.Context, results []SearchResult) ([]SearchResult, error) {
+	if len(results) == 0 || s.store == nil {
+		return results, nil
+	}
+	readList := func(key string) []string {
+		raw, ok, _ := s.store.GetSetting(ctx, key)
+		raw = strings.TrimSpace(raw)
+		if !ok || raw == "" || raw == "[]" || raw == "null" {
+			return nil
+		}
+		var list []string
+		if json.Unmarshal([]byte(raw), &list) == nil {
+			out := make([]string, 0, len(list))
+			for _, item := range list {
+				if t := strings.TrimSpace(item); t != "" {
+					out = append(out, t)
+				}
+			}
+			return out
+		}
+		return []string{raw}
+	}
+
+	rules := readList("SearchFilterRuleGroups")
+	if len(rules) == 0 {
+		rules = readList("SearchFilterRules")
+	}
+	out := results
+	if len(rules) > 0 {
+		filtered, err := s.FilterWithWASM(ctx, out, rules)
+		if err != nil {
+			return nil, err
+		}
+		out = filtered
+	}
+	sortKeys := readList("TorrentsPriority")
+	if len(sortKeys) > 0 && len(out) > 1 {
+		sorted := append([]SearchResult(nil), out...)
+		sort.SliceStable(sorted, func(i, j int) bool {
+			for _, rawKey := range sortKeys {
+				switch strings.ToLower(strings.TrimSpace(rawKey)) {
+				case "seeder":
+					if sorted[i].Seeders != sorted[j].Seeders {
+						return sorted[i].Seeders > sorted[j].Seeders
+					}
+				case "upload":
+					if sorted[i].DownloadVolume != sorted[j].DownloadVolume {
+						return sorted[i].DownloadVolume < sorted[j].DownloadVolume
+					}
+				case "size", "torrent":
+					if sorted[i].Size != sorted[j].Size {
+						return sorted[i].Size > sorted[j].Size
+					}
+				case "site":
+					if sorted[i].SiteName != sorted[j].SiteName {
+						return sorted[i].SiteName < sorted[j].SiteName
+					}
+				}
+			}
+			return false
+		})
+		out = sorted
+	}
+	return out, nil
 }
 
 // FilterWithWASM applies priority/filter rules via mpcore WASM and fails closed on errors or zero matches.
