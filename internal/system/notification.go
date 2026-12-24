@@ -324,8 +324,46 @@ func (s *Service) handleDeleteChannelConnection(w http.ResponseWriter, r *http.R
 	httpx.OK(w, toChannelConnectionDTO(*removed))
 }
 
-func (s *Service) handleGetChannelReferences(w http.ResponseWriter, _ *http.Request) {
-	httpx.OK(w, map[string]any{"member_count": 0, "task_count": 0})
+func (s *Service) handleGetChannelReferences(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	memberCount := 0
+	taskCount := 0
+	if s.store != nil && id != "" {
+		var provider string
+		for _, rec := range s.loadNotificationRecords(r.Context()) {
+			if rec.ID == id {
+				provider = strings.ToLower(strings.TrimSpace(rec.Type))
+				if rec.Enabled {
+					taskCount = len(rec.Switchs)
+				}
+				break
+			}
+		}
+		if provider != "" {
+			if users, err := s.store.ListUsers(r.Context()); err == nil {
+				for _, u := range users {
+					if !u.IsActive || strings.TrimSpace(u.SettingsJSON) == "" {
+						continue
+					}
+					var settings map[string]any
+					if json.Unmarshal([]byte(u.SettingsJSON), &settings) != nil {
+						continue
+					}
+					switch provider {
+					case "telegram":
+						if v, _ := settings["telegram_userid"].(string); strings.TrimSpace(v) != "" {
+							memberCount++
+						}
+					case "wechat":
+						if v, _ := settings["wechat_userid"].(string); strings.TrimSpace(v) != "" {
+							memberCount++
+						}
+					}
+				}
+			}
+		}
+	}
+	httpx.OK(w, map[string]any{"member_count": memberCount, "task_count": taskCount})
 }
 
 func (s *Service) handleUpdateNotificationRoute(w http.ResponseWriter, r *http.Request) {

@@ -196,21 +196,10 @@ useSilentSettingRefresh(() => loadSiteSettings(true), {
           <VForm>
             <VRow>
               <VCol cols="12" md="6">
-                <VCheckbox
-                  v-model="siteSetting.CookieCloud.COOKIECLOUD_ENABLE_LOCAL"
-                  :label="t('setting.site.enableLocalCookieCloud')"
-                  :hint="t('setting.site.enableLocalCookieCloudHint')"
-                  persistent-hint
-                />
-              </VCol>
-            </VRow>
-            <VRow>
-              <VCol cols="12" md="6">
                 <VTextField
                   v-model="siteSetting.CookieCloud.COOKIECLOUD_HOST"
                   :label="t('setting.site.serviceAddress')"
                   :placeholder="t('setting.site.serviceAddressPlaceholder')"
-                  :disabled="siteSetting.CookieCloud.COOKIECLOUD_ENABLE_LOCAL"
                   :hint="t('setting.site.serviceAddressHint')"
                   persistent-hint
                   prepend-inner-icon="mdi-server"

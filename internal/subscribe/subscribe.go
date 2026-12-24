@@ -623,6 +623,27 @@ func (s *Service) handleSave(w http.ResponseWriter, r *http.Request) {
 	if actor != "" && (!auth.IsSuperuserFromContext(r.Context()) || strings.TrimSpace(sub.Username) == "") {
 		sub.Username = actor
 	}
+	// Auto-backfill total_episode & lack_episode for brand-new standard TV season subscriptions when omitted by caller.
+	if sub.ID == "" && sub.Type == "电视剧" && sub.Season > 0 && strings.TrimSpace(sub.EpisodeGroup) == "" && sub.TotalEpisode == 0 && sub.ManualTotalEpisode == 0 && s.scheduleFn != nil {
+		tmdbID := sub.TmdbID
+		if tmdbID == 0 && sub.MediaID != "" {
+			tmdbID, _ = strconv.Atoi(strings.TrimPrefix(sub.MediaID, "tmdb:"))
+		}
+		if tmdbID > 0 {
+			schedCtx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+			if sched, serr := s.scheduleFn(schedCtx, sub.Type, tmdbID, sub.Season); serr == nil && sched.TotalEpisodes > 0 {
+				sub.TotalEpisode = sched.TotalEpisodes
+				if sub.LackEpisode == 0 {
+					target := sub.TargetEpisodeCount()
+					if target <= 0 {
+						target = sched.TotalEpisodes
+					}
+					sub.LackEpisode = target
+				}
+			}
+			cancel()
+		}
+	}
 	saved, isNew, err := s.saveWithCreated(r.Context(), sub)
 	if err != nil {
 		httpx.Fail(w, http.StatusInternalServerError, err.Error())

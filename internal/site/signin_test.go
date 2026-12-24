@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -128,5 +129,30 @@ func TestAutoSignInAdaptersCookieExpiryDailyCacheAndLoginMode(t *testing.T) {
 	}
 	if len(bothRes) != 2 {
 		t.Fatalf("expected 2 results (signin + login) for overlapping site selection, got %d: %#v", len(bothRes), bothRes)
+	}
+}
+
+func TestParseSignedInMessageHTMLAndPlainStreak(t *testing.T) {
+	cases := []struct {
+		body      string
+		wantSub   string
+		wantBonus string
+	}{
+		{"签到成功，这是您的第 18 次签到，获得 50 魔力值", "第 18 次/天", "魔力 +50"},
+		{"<html><body>签到成功，这是您的第 <b>24</b> 次签到，获得 <b>120</b> 魔力值</body></html>", "第 24 次/天", "魔力 +120"},
+		{"<div>打卡成功，这是您的第 <span>7</span> 次签到</div>", "第 7 次/天", ""},
+		{"<p>签到成功，您已连续签到 <b>15</b> 天，签到已得 <b>35.5</b> 魔力</p>", "第 15 次/天", "魔力 +35.5"},
+	}
+	for _, tc := range cases {
+		msg, ok := parseSignedInMessage(tc.body)
+		if !ok {
+			t.Fatalf("expected ok for %q", tc.body)
+		}
+		if !strings.Contains(msg, tc.wantSub) {
+			t.Fatalf("body %q: expected %q in %q", tc.body, tc.wantSub, msg)
+		}
+		if tc.wantBonus != "" && !strings.Contains(msg, tc.wantBonus) {
+			t.Fatalf("body %q: expected bonus %q in %q", tc.body, tc.wantBonus, msg)
+		}
 	}
 }

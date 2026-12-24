@@ -1081,69 +1081,6 @@ async function copyValue(value: string) {
   }
 }
 
-// 登录首页壁纸来源
-const wallpaperItems = [
-  { title: t('setting.system.wallpaperItems.tmdb'), value: 'tmdb' },
-  { title: t('setting.system.wallpaperItems.bing'), value: 'bing' },
-  { title: t('setting.system.wallpaperItems.mediaserver'), value: 'mediaserver' },
-  { title: t('setting.system.wallpaperItems.static'), value: 'static' },
-  { title: t('setting.system.wallpaperItems.customize'), value: 'customize' },
-  { title: t('setting.system.wallpaperItems.none'), value: '' },
-]
-
-// 壁纸轮换间隔统一以秒提交给后端，0 表示保持当前壁纸。
-const wallpaperRotationIntervalItems = [
-  { title: t('setting.system.wallpaperRotationItems.never'), value: 0 },
-  { title: t('setting.system.wallpaperRotationItems.seconds15'), value: 15 },
-  { title: t('setting.system.wallpaperRotationItems.minute1'), value: 60 },
-  { title: t('setting.system.wallpaperRotationItems.minutes5'), value: 300 },
-  { title: t('setting.system.wallpaperRotationItems.minutes10'), value: 600 },
-  { title: t('setting.system.wallpaperRotationItems.minutes30'), value: 1800 },
-  { title: t('setting.system.wallpaperRotationItems.hour1'), value: 3600 },
-  { title: t('setting.system.wallpaperRotationItems.hours6'), value: 21600 },
-  { title: t('setting.system.wallpaperRotationItems.hours12'), value: 43200 },
-  { title: t('setting.system.wallpaperRotationItems.day1'), value: 86400 },
-]
-
-// 预设部分Github加速站
-const githubMirrorsItems: string[] = [
-  // str: 'https://mirror.ghproxy.com/', // GitHub Proxy
-  // str: 'https://ghp.ci/', // GitHub Proxy 子站
-]
-
-// 预设部分PIP镜像站
-const pipMirrorsItems = [
-  'https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple', // 清华大学
-  'https://pypi.mirrors.ustc.edu.cn/simple', // 中国科技大学
-  'https://mirrors.pku.edu.cn/pypi/web/simple', // 北京大学
-  'https://mirrors.aliyun.com/pypi/simple', // 阿里云
-  'https://mirrors.cloud.tencent.com/pypi/simple', // 腾讯云
-  'https://mirrors.163.com/pypi/simple', // 网易云
-  'https://pypi.doubanio.com/simple', // 豆瓣
-  'https://mirrors.hust.edu.cn/pypi/web/simple', // 华中理工大学
-  'https://mirrors.bfsu.edu.cn/pypi/web/simple', // 北京外国语大学
-]
-
-// Github加速代理显示处理
-const githubProxyDisplay = computed({
-  get: () => {
-    return SystemSettings.value.Advanced.GITHUB_PROXY || null
-  },
-  set: val => {
-    SystemSettings.value.Advanced.GITHUB_PROXY = val === null ? '' : val
-  },
-})
-
-// PIP加速代理显示处理
-const pipProxyDisplay = computed({
-  get: () => {
-    return SystemSettings.value.Advanced.PIP_PROXY || null
-  },
-  set: val => {
-    SystemSettings.value.Advanced.PIP_PROXY = val === null ? '' : val
-  },
-})
-
 // 创建随机字符串
 function createRandomString() {
   const charset = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_'
@@ -1421,62 +1358,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
         <VCardText>
           <VForm @submit.prevent="() => {}">
             <VRow>
-              <VCol cols="12" md="6">
-                <VTextField
-                  v-model="SystemSettings.Basic.APP_DOMAIN"
-                  :label="t('setting.system.appDomain')"
-                  :hint="t('setting.system.appDomainHint')"
-                  placeholder="http://localhost:3000"
-                  persistent-hint
-                  prepend-inner-icon="mdi-web"
-                />
-              </VCol>
-
-              <VCol cols="12" md="6">
-                <VSelect
-                  v-model="SystemSettings.Basic.WALLPAPER"
-                  :label="t('setting.system.wallpaper')"
-                  :hint="t('setting.system.wallpaperHint')"
-                  persistent-hint
-                  :items="wallpaperItems"
-                  prepend-inner-icon="mdi-image"
-                />
-              </VCol>
-
-              <VCol v-if="SystemSettings.Basic.WALLPAPER === 'customize'" cols="12" md="6">
-                <VTextField
-                  v-model="SystemSettings.Basic.CUSTOMIZE_WALLPAPER_API_URL"
-                  :label="t('setting.system.customizeWallpaperApi')"
-                  :hint="t('setting.system.customizeWallpaperApiHint')"
-                  :placeholder="t('setting.system.customizeWallpaperApi')"
-                  persistent-hint
-                  :rules="[v => !!v || t('setting.system.customizeWallpaperApiRequired')]"
-                  prepend-inner-icon="mdi-api"
-                />
-              </VCol>
-
-              <VCol v-if="SystemSettings.Basic.WALLPAPER === 'static'" cols="12" md="6">
-                <VTextField
-                  v-model="SystemSettings.Basic.WALLPAPER_IMAGE_URL"
-                  :label="t('setting.system.wallpaperImageUrl')"
-                  :hint="t('setting.system.wallpaperImageUrlHint')"
-                  :placeholder="t('setting.system.wallpaperImageUrlPlaceholder')"
-                  persistent-hint
-                  :rules="[v => !!v || t('setting.system.wallpaperImageUrlRequired')]"
-                  prepend-inner-icon="mdi-image-outline"
-                />
-              </VCol>
-
-              <VCol v-if="!['static', ''].includes(SystemSettings.Basic.WALLPAPER)" cols="12" md="6">
-                <VSelect
-                  v-model="SystemSettings.Basic.WALLPAPER_ROTATION_INTERVAL"
-                  :label="t('setting.system.wallpaperRotationInterval')"
-                  :hint="t('setting.system.wallpaperRotationIntervalHint')"
-                  persistent-hint
-                  :items="wallpaperRotationIntervalItems"
-                  prepend-inner-icon="mdi-timer-outline"
-                />
-              </VCol>
               <VCol cols="12" md="6">
                 <VTextField
                   v-model="SystemSettings.Basic.API_TOKEN"
@@ -2095,14 +1976,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                   </VCol>
                   <VCol v-if="isModuleEnabled('TheMovieDbModule')" cols="12" md="6">
                     <VSwitch
-                      v-model="SystemSettings.Advanced.SCRAP_FOLLOW_TMDB"
-                      :label="t('setting.system.scrapFollowTmdb')"
-                      :hint="t('setting.system.scrapFollowTmdbHint')"
-                      persistent-hint
-                    />
-                  </VCol>
-                  <VCol v-if="isModuleEnabled('TheMovieDbModule')" cols="12" md="6">
-                    <VSwitch
                       v-model="SystemSettings.Advanced.TMDB_SCRAP_ORIGINAL_IMAGE"
                       :label="t('setting.system.scrapOriginalImage')"
                       :hint="t('setting.system.scrapOriginalImageHint')"
@@ -2460,60 +2333,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     :hint="t('setting.system.proxyHostHint')"
                     persistent-hint
                     prepend-inner-icon="mdi-server-network"
-                  />
-                </VCol>
-                <VCol cols="12" md="6">
-                  <VCombobox
-                    v-model="githubProxyDisplay"
-                    :label="t('setting.system.githubProxy')"
-                    :placeholder="t('setting.system.githubProxyPlaceholder')"
-                    :hint="t('setting.system.githubProxyHint')"
-                    persistent-hint
-                    :items="githubMirrorsItems"
-                    clearable
-                    prepend-inner-icon="mdi-github"
-                  />
-                </VCol>
-                <VCol cols="12">
-                  <VCombobox
-                    v-model="pipProxyDisplay"
-                    :label="t('setting.system.pipProxy')"
-                    :placeholder="t('setting.system.pipProxyPlaceholder')"
-                    :hint="t('setting.system.pipProxyHint')"
-                    persistent-hint
-                    :items="pipMirrorsItems"
-                    clearable
-                    prepend-inner-icon="mdi-package"
-                  />
-                </VCol>
-              </VRow>
-              <VRow>
-                <VCol cols="12" md="6">
-                  <VSwitch
-                    v-model="SystemSettings.Advanced.DOH_ENABLE"
-                    :label="t('setting.system.dohEnable')"
-                    :hint="t('setting.system.dohEnableHint')"
-                    persistent-hint
-                  />
-                </VCol>
-                <VCol cols="12" v-show="SystemSettings.Advanced.DOH_ENABLE">
-                  <VTextarea
-                    v-model="SystemSettings.Advanced.DOH_RESOLVERS"
-                    :label="t('setting.system.dohResolvers')"
-                    :placeholder="t('setting.system.dohResolversPlaceholder')"
-                    :hint="t('setting.system.dohResolversHint')"
-                    persistent-hint
-                    prepend-inner-icon="mdi-dns"
-                  />
-                </VCol>
-                <VCol cols="12" v-show="SystemSettings.Advanced.DOH_ENABLE">
-                  <VTextarea
-                    v-model="SystemSettings.Advanced.DOH_DOMAINS"
-                    :label="t('setting.system.dohDomains')"
-                    :placeholder="t('setting.system.dohDomainsPlaceholder')"
-                    :hint="t('setting.system.dohDomainsHint')"
-                    persistent-hint
-                    prepend-inner-icon="mdi-domain"
                   />
                 </VCol>
               </VRow>

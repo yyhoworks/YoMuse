@@ -422,3 +422,32 @@ func TestSubscribeScheduleIntervalsAndLocalExistsSearch(t *testing.T) {
 		t.Fatalf("expected local TV S01E01 detected, got %+v", eps)
 	}
 }
+
+func TestNewTVSubscriptionAutoBackfillsTotalEpisode(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "yomuse.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	svc := New(st, nil, nil)
+	svc.SetScheduleProvider(func(_ context.Context, mediaType string, tmdbID, season int) (MediaSchedule, error) {
+		if mediaType == "电视剧" && tmdbID == 4242 && season == 1 {
+			return MediaSchedule{TotalEpisodes: 16}, nil
+		}
+		return MediaSchedule{}, nil
+	})
+	mux := http.NewServeMux()
+	svc.RegisterRoutes(mux)
+
+	body := `{"name":"AutoFillShow","type":"电视剧","tmdbid":4242,"season":1}`
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/subscribe/", strings.NewReader(body)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST subscribe failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"total_episode":16`) || !strings.Contains(rec.Body.String(), `"lack_episode":16`) {
+		t.Fatalf("expected auto-backfilled total_episode=16 & lack_episode=16, got %s", rec.Body.String())
+	}
+}

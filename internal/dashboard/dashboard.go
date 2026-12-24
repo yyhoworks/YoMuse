@@ -158,6 +158,22 @@ func (s *Service) handleProcesses(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Service) handleScheduleProgress(w http.ResponseWriter, _ *http.Request) {
+	if s.sys != nil {
+		for _, job := range s.sys.ListJobs() {
+			if st, _ := job["status"].(string); st == "正在运行" || strings.EqualFold(st, "running") {
+				name, _ := job["name"].(string)
+				if strings.TrimSpace(name) == "" {
+					name = "后台任务"
+				}
+				httpx.OK(w, map[string]any{
+					"enable": true,
+					"value":  50,
+					"text":   name + " 运行中",
+				})
+				return
+			}
+		}
+	}
 	httpx.OK(w, map[string]any{
 		"enable": false,
 		"value":  0,
@@ -172,7 +188,7 @@ func (s *Service) handleSystemInfo(w http.ResponseWriter, _ *http.Request) {
 	if strings.TrimSpace(hostname) == "" {
 		hostname = "yomuse"
 	}
-	ver := "v0.2.3"
+	ver := "dev"
 	if s.sys != nil && strings.TrimSpace(s.sys.Version()) != "" {
 		ver = strings.TrimSpace(s.sys.Version())
 	}

@@ -473,4 +473,13 @@ func TestDiagnosticsCacheNotificationsAndEmbyExists(t *testing.T) {
 	if recRefOK.Code != http.StatusOK || !strings.Contains(recRefOK.Body.String(), `"fetched":7`) {
 		t.Fatalf("expected real torrent cache refresh result, got %d: %s", recRefOK.Code, recRefOK.Body.String())
 	}
+
+	// 9. Channel references return real bound member count & enabled route task count.
+	_, _ = st.UpsertUser(ctx, store.User{Name: "notify_u", HashedPassword: "x", IsActive: true, PermissionsJSON: "{}", SettingsJSON: `{"wechat_userid":"wx_demo"}`})
+	_ = st.SetSetting(ctx, "Notifications", `[{"id":"ch-ref","name":"WX","type":"wechat","enabled":true,"switchs":["资源下载","订阅添加"],"config":{}}]`)
+	recRefs := httptest.NewRecorder()
+	mux.ServeHTTP(recRefs, httptest.NewRequest(http.MethodGet, "/api/v1/notification/channels/ch-ref/references", nil))
+	if recRefs.Code != http.StatusOK || !strings.Contains(recRefs.Body.String(), `"member_count":1`) || !strings.Contains(recRefs.Body.String(), `"task_count":2`) {
+		t.Fatalf("expected real channel references member_count=1 task_count=2, got %d %s", recRefs.Code, recRefs.Body.String())
+	}
 }

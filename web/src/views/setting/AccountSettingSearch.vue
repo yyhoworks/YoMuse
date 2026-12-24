@@ -283,14 +283,6 @@ useSilentSettingRefresh(() => loadPageData(true), {
                 persistent-hint
               />
             </VCol>
-            <VCol cols="12" md="6">
-              <VSwitch
-                v-model="SystemSettings.Basic.DOWNLOAD_SUBTITLE"
-                :label="t('setting.search.downloadSubtitle')"
-                :hint="t('setting.search.downloadSubtitleHint')"
-                persistent-hint
-              />
-            </VCol>
           </VRow>
         </VCardText>
         <VCardText>

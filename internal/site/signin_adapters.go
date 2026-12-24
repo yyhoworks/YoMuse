@@ -21,7 +21,8 @@ type signInOutcome struct {
 }
 
 var (
-	reSignStreak = regexp.MustCompile(`这是您的第\s*<b>?(\d+)</b>?\s*次签到|连续签到[^\d]*(\d+)\s*天`)
+	reHTMLTags   = regexp.MustCompile(`<[^>]+>`)
+	reSignStreak = regexp.MustCompile(`这是您的第\s*(\d+)\s*次签到|连续签到[^\d]*(\d+)\s*天`)
 	reSignBonus  = regexp.MustCompile(`获得[^\d]*(\d+(?:\.\d+)?)\s*(?:个)?(?:魔力值?|积分|灵石|魔力)|签到已得[^\d]*(\d+(?:\.\d+)?)`)
 )
 
@@ -148,8 +149,9 @@ func parseSignedInMessage(body string) (string, bool) {
 		return "", false
 	}
 
+	plain := reHTMLTags.ReplaceAllString(body, " ")
 	var parts []string
-	if m := reSignStreak.FindStringSubmatch(body); len(m) > 2 {
+	if m := reSignStreak.FindStringSubmatch(plain); len(m) > 2 {
 		days := m[1]
 		if days == "" {
 			days = m[2]
@@ -158,7 +160,7 @@ func parseSignedInMessage(body string) (string, bool) {
 			parts = append(parts, fmt.Sprintf("第 %s 次/天", days))
 		}
 	}
-	if m := reSignBonus.FindStringSubmatch(body); len(m) > 2 {
+	if m := reSignBonus.FindStringSubmatch(plain); len(m) > 2 {
 		bonus := m[1]
 		if bonus == "" {
 			bonus = m[2]

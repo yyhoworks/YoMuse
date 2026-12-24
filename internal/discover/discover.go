@@ -351,6 +351,10 @@ func (s *Service) handleRecommend(w http.ResponseWriter, r *http.Request) {
 		page = 1
 	}
 	switch {
+	case strings.Contains(source, "music"):
+		// Music module is intentionally retired (MUSIC_ENABLE=false); return empty instead of misrouting to Douban movies.
+		httpx.OK(w, []MediaCard{})
+		return
 	case strings.Contains(source, "bangumi"):
 		httpx.OK(w, s.fetchBangumiCalendar(r.Context(), page))
 		return

@@ -99,4 +99,13 @@ func TestDiscoverTMDBSearchDetailAndMediaStatus(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"subscribed":true`) {
 		t.Fatalf("media status failed: %d %s", rec.Code, rec.Body.String())
 	}
+
+	// 6. Disabled music recommendation sources return empty list instead of falling back to Douban movies.
+	for _, ep := range []string{"/api/v1/recommend/music_weekly", "/api/v1/recommend/music_douban"} {
+		rec = httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, ep, nil))
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"data":[]`) {
+			t.Fatalf("expected empty data for disabled music recommend %s, got %d %s", ep, rec.Code, rec.Body.String())
+		}
+	}
 }
