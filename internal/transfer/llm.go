@@ -22,12 +22,32 @@ type LLMResult struct {
 	Episode int    `json:"episode"`
 }
 
+func defaultLLMBaseURL(provider string) string {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "openai":
+		return "https://api.openai.com/v1"
+	case "deepseek":
+		return "https://api.deepseek.com/v1"
+	case "google":
+		return "https://generativelanguage.googleapis.com/v1beta/openai"
+	case "anthropic":
+		return "https://api.anthropic.com/v1"
+	default:
+		return ""
+	}
+}
+
 // FallbackRecognize invokes a single OpenAI-compatible JSON completion ONLY when WASM + custom words + TMDB all fail.
 func FallbackRecognize(ctx context.Context, st *store.Store, rawName string) (title, year string, season int, err error) {
-	baseURL, ok1, _ := st.GetSetting(ctx, "LLM_BASE_URL")
+	baseURL, _, _ := st.GetSetting(ctx, "LLM_BASE_URL")
+	baseURL = strings.TrimSpace(baseURL)
+	if baseURL == "" {
+		provider, _, _ := st.GetSetting(ctx, "LLM_PROVIDER")
+		baseURL = defaultLLMBaseURL(provider)
+	}
 	apiKey, ok2, _ := st.GetSetting(ctx, "LLM_API_KEY")
 	model, _, _ := st.GetSetting(ctx, "LLM_MODEL")
-	if !ok1 || !ok2 || strings.TrimSpace(baseURL) == "" || strings.TrimSpace(apiKey) == "" {
+	if baseURL == "" || !ok2 || strings.TrimSpace(apiKey) == "" {
 		return "", "", 0, errors.New("LLM 兜底未配置")
 	}
 	if strings.TrimSpace(model) == "" {

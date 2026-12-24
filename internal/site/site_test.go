@@ -1,11 +1,17 @@
 package site
 
 import (
+	"bytes"
+	"crypto/aes"
+	"crypto/cipher"
+	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yyhoworks/YoMuse/internal/store"
 )
@@ -196,5 +202,82 @@ func TestAutoSignIn404AndExcludedSites(t *testing.T) {
 	}
 	if byName["DemoOK"] != "ok" || byName["DemoNoPage"] != "no_page" || byName["DemoIgnored"] != "ignored" {
 		t.Fatalf("unexpected signin statuses: %+v", byName)
+	}
+}
+
+func encryptCookieCloudForTest(uuid, password string, plain []byte) string {
+	pass := md5Hex(uuid + "-" + password)
+	if len(pass) > 16 {
+		pass = pass[:16]
+	}
+	salt := []byte("12345678")
+	key, iv := evpBytesToKey([]byte(pass), salt, 32, 16)
+	padLen := aes.BlockSize - (len(plain) % aes.BlockSize)
+	padded := append(append([]byte(nil), plain...), bytes.Repeat([]byte{byte(padLen)}, padLen)...)
+	ct := make([]byte, len(padded))
+	block, _ := aes.NewCipher(key)
+	cipher.NewCBCEncrypter(block, iv).CryptBlocks(ct, padded)
+	out := append([]byte("Salted__"), salt...)
+	out = append(out, ct...)
+	return base64.StdEncoding.EncodeToString(out)
+}
+
+func TestCookieCloudAuthHeaderBlacklistAndSchedule(t *testing.T) {
+	ctx := t.Context()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "yomuse.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	const uuid = "demo-uuid"
+	const pass = "demo-pass"
+	payload := `{"cookie_data":{"good.example.test":[{"name":"uid","value":"1"}],"blocked.example.test":[{"name":"uid","value":"2"}]}}`
+	encrypted := encryptCookieCloudForTest(uuid, pass, []byte(payload))
+
+	var gotHeader string
+	ccSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotHeader = r.Header.Get("X-CC-Auth")
+		if gotHeader != "secret-cc-token" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"encrypted": encrypted})
+	}))
+	defer ccSrv.Close()
+
+	svc := New(st)
+	for _, entry := range []struct{ id, name, domain string }{
+		{"site-good", "DemoGood", "good.example.test"},
+		{"site-blocked", "DemoBlocked", "blocked.example.test"},
+	} {
+		s := Site{ID: FlexID(entry.id), Name: entry.name, Domain: entry.domain, Kind: "rss", IsActive: true}
+		if err := svc.Save(ctx, &s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = st.SetSetting(ctx, "COOKIECLOUD_HOST", ccSrv.URL)
+	_ = st.SetSetting(ctx, "COOKIECLOUD_KEY", uuid)
+	_ = st.SetSetting(ctx, "COOKIECLOUD_PASSWORD", pass)
+	_ = st.SetSetting(ctx, "COOKIECLOUD_AUTH_HEADER", "X-CC-Auth: secret-cc-token")
+	_ = st.SetSetting(ctx, "COOKIECLOUD_BLACKLIST", "blocked.example.test")
+	_ = st.SetSetting(ctx, "COOKIECLOUD_INTERVAL", "60")
+
+	synced, skipped, err := svc.SyncCookieCloud(ctx)
+	if err != nil {
+		t.Fatalf("SyncCookieCloud failed: %v", err)
+	}
+	if synced != 1 || skipped != 1 || gotHeader != "secret-cc-token" {
+		t.Fatalf("expected synced=1 skipped=1 header=secret-cc-token, got synced=%d skipped=%d hdr=%q", synced, skipped, gotHeader)
+	}
+	if c, _, _ := st.GetSetting(ctx, "SITE_COOKIE_site-good"); c != "uid=1" {
+		t.Fatalf("expected good site cookie synced, got %q", c)
+	}
+	if c, _, _ := st.GetSetting(ctx, "SITE_COOKIE_site-blocked"); c != "" {
+		t.Fatalf("expected blacklisted site skipped, got %q", c)
+	}
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	if next := svc.NextCookieCloudSyncRun(ctx, now); !next.Equal(now.Add(60 * time.Minute)) {
+		t.Fatalf("expected 60m CookieCloud sync schedule, got %v", next.Sub(now))
 	}
 }

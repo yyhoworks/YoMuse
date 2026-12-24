@@ -202,6 +202,31 @@ func main() {
 	})
 	subSvc := subscribe.New(st, idxSvc, dlSvc)
 	subSvc.SetLogger(logs.Add)
+	sysSvc.SetTorrentCacheRefresher(func(c context.Context) (int, error) {
+		items, err := idxSvc.FetchDirectRSS(c)
+		if err != nil {
+			return 0, err
+		}
+		now := time.Now().Unix()
+		saved := 0
+		for _, it := range items {
+			key := strings.TrimSpace(it.Enclosure)
+			if key == "" {
+				key = strings.TrimSpace(it.PageURL)
+			}
+			if key == "" {
+				key = strings.TrimSpace(it.Title)
+			}
+			if key == "" {
+				continue
+			}
+			if _, werr := st.DB().ExecContext(c, `INSERT OR REPLACE INTO rss_seen(item_key, sub_id, seen_at) VALUES (?, ?, ?)`, key, it.SiteName, now); werr != nil {
+				return saved, fmt.Errorf("写入种子缓存失败: %w", werr)
+			}
+			saved++
+		}
+		return saved, nil
+	})
 	trSvc := transfer.New(st, pool, notifySvc, sysSvc.CacheKey)
 	trSvc.SetTorrentLister(dlSvc)
 	sysSvc.SetOnSettingSaved(func(key string) {
@@ -240,8 +265,19 @@ func main() {
 
 	// Register built-in scheduled jobs replacing MP3 plugins & cron services.
 	sysSvc.RegisterJob(system.JobSpec{
-		ID: "rss_poll", Name: "直连 RSS 订阅轮询与自动推种", Provider: "YOMUSE", Interval: 15 * time.Minute,
-		Run: func(c context.Context) error { _, err := subSvc.RunRSSMatchCycle(c); return err },
+		ID: "rss_poll", Name: "直连 RSS 订阅轮询与自动推种", Provider: "YOMUSE",
+		NextRun: subSvc.NextRSSPollRun,
+		Run:     func(c context.Context) error { _, err := subSvc.RunRSSMatchCycle(c); return err },
+	})
+	sysSvc.RegisterJob(system.JobSpec{
+		ID: "subscribe_search", Name: "订阅定时全站补搜", Provider: "YOMUSE",
+		NextRun: subSvc.NextSubscribeSearchRun,
+		Run:     subSvc.RunScheduledSearchAll,
+	})
+	sysSvc.RegisterJob(system.JobSpec{
+		ID: "cookiecloud_sync", Name: "CookieCloud 站点 Cookie 自动同步", Provider: "YOMUSE",
+		NextRun: siteSvc.NextCookieCloudSyncRun,
+		Run:     func(c context.Context) error { _, _, err := siteSvc.SyncCookieCloud(c); return err },
 	})
 	sysSvc.RegisterJob(system.JobSpec{
 		ID: "auto_transfer", Name: "下载完成自动整理与 Emby 刷新", Provider: "YOMUSE", Interval: 2 * time.Minute,

@@ -1,7 +1,5 @@
 <script lang="ts" setup>
 import { useTheme } from 'vuetify'
-import { useToast } from 'vue-toastification'
-import { BROWSER_PUSH_REVOKE_WARNING_EVENT } from '@/utils/browserPush'
 import { ensureRenderComplete, removeEl } from './@core/utils/dom'
 import api from '@/api'
 import { useAuthStore, useGlobalSettingsStore } from '@/stores'
@@ -83,12 +81,6 @@ setI18nLanguage(localeValue as SupportedLocale)
 
 const authStore = useAuthStore()
 const isLogin = computed(() => authStore.token)
-const browserPushToast = useToast()
-const { t: translateBrowserPush } = useI18n()
-function showBrowserPushRevocationWarning() {
-  browserPushToast.warning(translateBrowserPush('notification.webpush.revocationUnconfirmed'))
-}
-window.addEventListener(BROWSER_PUSH_REVOKE_WARNING_EVENT, showBrowserPushRevocationWarning)
 
 const router = useRouter()
 const { initializePWA } = usePWA()
@@ -278,7 +270,6 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
-  window.removeEventListener(BROWSER_PUSH_REVOKE_WARNING_EVENT, showBrowserPushRevocationWarning)
   if (authenticatedStateTimer) {
     window.clearTimeout(authenticatedStateTimer)
     authenticatedStateTimer = null

@@ -553,3 +553,73 @@ func TestNonAdminReadOnlyMediaAndPublicSettingAllowlist(t *testing.T) {
 	check(http.MethodPost, "/api/v1/storage/list", http.StatusForbidden)
 	check(http.MethodPost, "/api/v1/storage/delete", http.StatusForbidden)
 }
+
+func TestAPITokenHeaderAuthAndInitializationEndpoint(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "yomuse.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	svc, err := New(ctx, st)
+	if err != nil {
+		t.Fatalf("auth.New: %v", err)
+	}
+	const validToken = "demo_api_token_1234567890_abcdef"
+	if err := st.SetSetting(ctx, "API_TOKEN", validToken); err != nil {
+		t.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+	svc.RegisterRoutes(mux)
+	mux.HandleFunc("GET /api/v1/system/env", func(w http.ResponseWriter, r *http.Request) {
+		if !IsSuperuserFromContext(r.Context()) || UserFromContext(r.Context()) == "" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"success":true}`))
+	})
+	handler := svc.Middleware(mux)
+
+	// 1. Unauthenticated /api/v1/login/initialization succeeds and reports initialized=true.
+	recInit := httptest.NewRecorder()
+	handler.ServeHTTP(recInit, httptest.NewRequest(http.MethodGet, "/api/v1/login/initialization", nil))
+	if recInit.Code != http.StatusOK || !strings.Contains(recInit.Body.String(), `"initialized":true`) {
+		t.Fatalf("expected 200 initialized=true, got %d %s", recInit.Code, recInit.Body.String())
+	}
+
+	// 2. X-API-KEY header authenticates as active superuser.
+	reqKey := httptest.NewRequest(http.MethodGet, "/api/v1/system/env", nil)
+	reqKey.Header.Set("X-API-KEY", validToken)
+	recKey := httptest.NewRecorder()
+	handler.ServeHTTP(recKey, reqKey)
+	if recKey.Code != http.StatusOK {
+		t.Fatalf("expected X-API-KEY auth 200, got %d %s", recKey.Code, recKey.Body.String())
+	}
+
+	// 3. Authorization: Bearer <API_TOKEN> also authenticates.
+	reqBearer := httptest.NewRequest(http.MethodGet, "/api/v1/system/env", nil)
+	reqBearer.Header.Set("Authorization", "Bearer "+validToken)
+	recBearer := httptest.NewRecorder()
+	handler.ServeHTTP(recBearer, reqBearer)
+	if recBearer.Code != http.StatusOK {
+		t.Fatalf("expected Bearer API_TOKEN auth 200, got %d %s", recBearer.Code, recBearer.Body.String())
+	}
+
+	// 4. Wrong token and query-param ?token=<API_TOKEN> must be rejected (401).
+	reqWrong := httptest.NewRequest(http.MethodGet, "/api/v1/system/env", nil)
+	reqWrong.Header.Set("X-API-KEY", "wrong_token_1234567890_abcdef")
+	recWrong := httptest.NewRecorder()
+	handler.ServeHTTP(recWrong, reqWrong)
+	if recWrong.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for wrong API_TOKEN, got %d", recWrong.Code)
+	}
+	reqQuery := httptest.NewRequest(http.MethodGet, "/api/v1/system/env?token="+validToken, nil)
+	recQuery := httptest.NewRecorder()
+	handler.ServeHTTP(recQuery, reqQuery)
+	if recQuery.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for query-param API_TOKEN, got %d", recQuery.Code)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -338,4 +339,86 @@ func TestSubscribeRefreshNonOverlappingSingleFlight(t *testing.T) {
 		t.Fatalf("M1: expected exactly 1 RSS fetch across 6 concurrent refreshes, got %d", rssHits.Load())
 	}
 	_ = time.Second
+}
+
+func TestSubscribeScheduleIntervalsAndLocalExistsSearch(t *testing.T) {
+	ctx := context.Background()
+	tmp := t.TempDir()
+	st, err := store.Open(ctx, filepath.Join(tmp, "yomuse.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	svc := New(st, nil, nil)
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+
+	// 1. SUBSCRIBE_RSS_INTERVAL & SUBSCRIBE_MODE control NextRSSPollRun.
+	_ = st.SetSetting(ctx, "SUBSCRIBE_MODE", "rss")
+	_ = st.SetSetting(ctx, "SUBSCRIBE_RSS_INTERVAL", "45")
+	if got := svc.NextRSSPollRun(ctx, now); !got.Equal(now.Add(45 * time.Minute)) {
+		t.Fatalf("expected 45m RSS interval, got %v", got.Sub(now))
+	}
+	_ = st.SetSetting(ctx, "SUBSCRIBE_MODE", "off")
+	if got := svc.NextRSSPollRun(ctx, now); !got.IsZero() {
+		t.Fatalf("expected disabled RSS poll when SUBSCRIBE_MODE=off, got %v", got)
+	}
+
+	// 2. SUBSCRIBE_SEARCH & SUBSCRIBE_SEARCH_INTERVAL control NextSubscribeSearchRun.
+	if got := svc.NextSubscribeSearchRun(ctx, now); !got.IsZero() {
+		t.Fatalf("expected subscribe_search disabled by default, got %v", got)
+	}
+	_ = st.SetSetting(ctx, "SUBSCRIBE_SEARCH", "true")
+	_ = st.SetSetting(ctx, "SUBSCRIBE_SEARCH_INTERVAL", "72")
+	if got := svc.NextSubscribeSearchRun(ctx, now); !got.Equal(now.Add(72 * time.Hour)) {
+		t.Fatalf("expected 72h search interval, got %v", got.Sub(now))
+	}
+
+	// 3. LOCAL_EXISTS_SEARCH detects existing local movies and TV episodes.
+	libDir := filepath.Join(tmp, "library")
+	tvDir := filepath.Join(libDir, "三体 (2024)", "Season 01")
+	movieDir := filepath.Join(libDir, "流浪地球 (2019)")
+	if err := os.MkdirAll(tvDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(movieDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tvDir, "三体.S01E01.2160p.mkv"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(movieDir, "流浪地球.2019.2160p.mkv"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dirsJSON, _ := json.Marshal([]map[string]any{
+		{"name": "Lib", "storage": "local", "library_storage": "local", "library_path": libDir},
+	})
+	_ = st.SetSetting(ctx, "Directories", string(dirsJSON))
+
+	// When disabled, scan returns nothing.
+	if mExists, eps := svc.scanLocalExistingMedia(ctx, Subscription{Type: "电影", Name: "流浪地球", Year: "2019"}); mExists || len(eps) != 0 {
+		t.Fatalf("expected scan skipped when LOCAL_EXISTS_SEARCH=false")
+	}
+	// When enabled, detects both movie and TV S01E01, and does NOT confuse "Alien" with "Alien 3".
+	alien3Dir := filepath.Join(libDir, "Alien 3 (1992)")
+	if err := os.MkdirAll(alien3Dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(alien3Dir, "Alien.3.1992.2160p.mkv"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	localScanMu.Lock()
+	localScanCache = map[string]localScanSnapshot{}
+	localScanMu.Unlock()
+
+	_ = st.SetSetting(ctx, "LOCAL_EXISTS_SEARCH", "true")
+	if mExists, _ := svc.scanLocalExistingMedia(ctx, Subscription{Type: "电影", Name: "流浪地球", Year: "2019"}); !mExists {
+		t.Fatalf("expected local movie detected when LOCAL_EXISTS_SEARCH=true")
+	}
+	if mExists, _ := svc.scanLocalExistingMedia(ctx, Subscription{Type: "电影", Name: "Alien", Year: ""}); mExists {
+		t.Fatalf("expected Alien NOT falsely matched by Alien 3")
+	}
+	if _, eps := svc.scanLocalExistingMedia(ctx, Subscription{Type: "电视剧", Name: "三体", Season: 1}); !eps[1] {
+		t.Fatalf("expected local TV S01E01 detected, got %+v", eps)
+	}
 }

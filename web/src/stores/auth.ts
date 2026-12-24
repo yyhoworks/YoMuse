@@ -4,13 +4,7 @@ import type { authState } from '@/stores/types'
 import { useUserStore } from '@/stores/user'
 import { clearCachedMediaSubscribeStatuses } from '@/utils/mediaStatusCache'
 import { invalidateSharedData } from '@/utils/sharedDataCache'
-import { revokeNativeNotificationBinding } from '@/native/notifications'
 import { endNativeWidgetSession } from '@/native/widgets'
-import {
-  BROWSER_PUSH_REVOKE_WARNING_EVENT,
-  notifyBrowserPushLogin,
-  revokeBrowserPushBinding,
-} from '@/utils/browserPush'
 
 export const useAuthStore = defineStore('auth', {
   state: (): authState => ({
@@ -47,7 +41,6 @@ export const useAuthStore = defineStore('auth', {
     },
     /** 接受既有认证接口结果，不创建另一套容器认证。 */
     login(payload: authState) {
-      notifyBrowserPushLogin()
       this.setToken(payload.token)
       this.setRemember(payload.remember)
     },
@@ -61,14 +54,9 @@ export const useAuthStore = defineStore('auth', {
       userStore.reset()
       clearCachedMediaSubscribeStatuses()
     },
-    /** 用户主动退出时先撤销本机及配对网页通知、清除服务端认证 Cookie 并吊销当前 Token，再清理当前登录会话。 */
+    /** 用户主动退出时清除服务端认证 Cookie 并吊销当前 Token，再清理当前登录会话。 */
     logout() {
       const currentToken = this.token
-      // 撤销需要当前认证；重启和认证失效只调用 resetSession，不能借此解绑设备。
-      revokeNativeNotificationBinding(currentToken)
-      void revokeBrowserPushBinding(currentToken, String(useUserStore().userID)).then(confirmed => {
-        if (!confirmed) window.dispatchEvent(new Event(BROWSER_PUSH_REVOKE_WARNING_EVENT))
-      })
       if (typeof fetch === 'function') {
         void fetch('/api/v1/login/logout', {
           method: 'POST',

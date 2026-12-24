@@ -430,6 +430,15 @@ func (s *Service) filterBySeasonAndDuplicates(ctx context.Context, sub Subscript
 			}
 		}
 	}
+	if sub.BestVersion == 0 {
+		localMovieExists, localEps := s.scanLocalExistingMedia(ctx, sub)
+		if sub.Type == "电影" && localMovieExists {
+			return nil
+		}
+		for ep := range localEps {
+			collectedEps[ep] = true
+		}
+	}
 	if rows, err := s.store.DB().QueryContext(ctx, `SELECT title FROM sub_torrents WHERE sub_id = ? AND state = 'active'`, sub.ID); err == nil {
 		var submittedTitles []string
 		for rows.Next() {

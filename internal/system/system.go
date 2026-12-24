@@ -52,10 +52,18 @@ type Service struct {
 	customList []string
 	jobs            map[string]*jobState
 	jobOrder        []string
-	onSettingSaved  func(key string)
-	onStrmToggled   func(enabled bool)
-	jobEnabledCheck func(ctx context.Context, jobID string) bool
-	wg              sync.WaitGroup
+	onSettingSaved        func(key string)
+	onStrmToggled         func(enabled bool)
+	jobEnabledCheck       func(ctx context.Context, jobID string) bool
+	torrentCacheRefresher func(ctx context.Context) (int, error)
+	wg                    sync.WaitGroup
+}
+
+// SetTorrentCacheRefresher wires a real RSS/torrent cache refresh callback for POST /api/v1/torrent/cache/refresh.
+func (s *Service) SetTorrentCacheRefresher(fn func(ctx context.Context) (int, error)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.torrentCacheRefresher = fn
 }
 
 // SetOnSettingSaved registers a callback invoked after a system setting key is persisted.
@@ -178,7 +186,7 @@ func (s *Service) ReloadIdentifiers(ctx context.Context) int {
 
 	opts := mpcore.MetaOptions{
 		CustomWords:           words,
-		ReleaseGroups:         strings.Join(groups, "|"),
+		ReleaseGroups:         mpcore.BuildEffectiveReleaseGroups(groups),
 		CustomizationPatterns: customs,
 	}
 	b, _ := json.Marshal(opts)
@@ -368,6 +376,14 @@ func (s *Service) handleSetEnv(w http.ResponseWriter, r *http.Request) {
 		if k == "ENABLE_STRM" {
 			enabled := !(strings.EqualFold(strings.TrimSpace(strVal), "false") || strings.TrimSpace(strVal) == "0")
 			s.notifyStrmToggled(enabled)
+		}
+		switch k {
+		case "SUBSCRIBE_MODE", "SUBSCRIBE_RSS_INTERVAL":
+			s.RescheduleJob("rss_poll")
+		case "SUBSCRIBE_SEARCH", "SUBSCRIBE_SEARCH_INTERVAL":
+			s.RescheduleJob("subscribe_search")
+		case "COOKIECLOUD_INTERVAL", "COOKIECLOUD_HOST", "COOKIECLOUD_KEY", "COOKIECLOUD_PASSWORD":
+			s.RescheduleJob("cookiecloud_sync")
 		}
 		saved++
 	}

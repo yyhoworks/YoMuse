@@ -56,11 +56,27 @@ func paramString(m map[string]any, key string) string {
 	return strings.TrimSpace(fmt.Sprint(v))
 }
 
+func defaultBaseURLForLLMProvider(provider string) string {
+	p := strings.ToLower(strings.TrimSpace(provider))
+	for _, item := range builtInLLMProviders() {
+		if id, _ := item["id"].(string); strings.EqualFold(id, p) {
+			if u, _ := item["default_base_url"].(string); strings.TrimSpace(u) != "" {
+				return strings.TrimRight(strings.TrimSpace(u), "/")
+			}
+		}
+	}
+	return "https://api.openai.com/v1"
+}
+
 func (s *Service) resolveLLMCredentials(ctx context.Context, params map[string]any) (baseURL, apiKey, model string) {
 	savedBase, _, _ := s.store.GetSetting(ctx, "LLM_BASE_URL")
 	savedBase = strings.TrimRight(strings.TrimSpace(savedBase), "/")
 	if savedBase == "" {
-		savedBase = "https://api.openai.com/v1"
+		provider := paramString(params, "provider")
+		if provider == "" {
+			provider, _, _ = s.store.GetSetting(ctx, "LLM_PROVIDER")
+		}
+		savedBase = defaultBaseURLForLLMProvider(provider)
 	}
 
 	reqBase := strings.TrimRight(paramString(params, "base_url"), "/")
@@ -97,7 +113,13 @@ func (s *Service) handleLLMManage(w http.ResponseWriter, r *http.Request) {
 	case "", "list", "list_providers", "status", "get":
 		httpx.OK(w, map[string]any{"providers": builtInLLMProviders()})
 	case "disconnect":
-		httpx.OK(w, map[string]any{"disconnected": true})
+		if s.store != nil {
+			if err := s.store.SetSetting(r.Context(), "LLM_API_KEY", ""); err != nil {
+				httpx.Fail(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+		}
+		httpx.OKMessage(w, "已断开 LLM 连接并清除 API Key", map[string]any{"disconnected": true})
 	case "list_models":
 		baseURL, apiKey, configuredModel := s.resolveLLMCredentials(r.Context(), req.Params)
 		models := s.fetchOpenAIModels(r.Context(), baseURL, apiKey, configuredModel)

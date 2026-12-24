@@ -308,6 +308,7 @@ func (s *Service) VerifyToken(token string) (string, error) {
 
 // RegisterRoutes mounts login, current user, multi-user CRUD, and user-config routes.
 func (s *Service) RegisterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/login/initialization", s.handleInitializationStatus)
 	mux.HandleFunc("POST /api/v1/login/access-token", s.handleLogin)
 	mux.HandleFunc("POST /api/v1/login/logout", s.handleLogout)
 	mux.HandleFunc("GET /api/v1/auth/providers", s.handleAuthProviders)
@@ -323,6 +324,19 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/user/name/{name}", s.handleDeleteUserByName)
 	mux.HandleFunc("GET /api/v1/user/config/{key}", s.handleGetUserConfig)
 	mux.HandleFunc("POST /api/v1/user/config/{key}", s.handleSetUserConfig)
+}
+
+func (s *Service) handleInitializationStatus(w http.ResponseWriter, r *http.Request) {
+	initialized := true
+	if s.store != nil {
+		if n, err := s.store.CountUsers(r.Context()); err == nil {
+			initialized = n > 0
+		}
+	}
+	httpx.OK(w, map[string]any{
+		"initialized":         initialized,
+		"configured_username": nil,
+	})
 }
 
 func (s *Service) handleAuthProviders(w http.ResponseWriter, _ *http.Request) {

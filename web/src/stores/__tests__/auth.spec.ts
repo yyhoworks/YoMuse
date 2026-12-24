@@ -2,8 +2,6 @@ import { useAuthStore } from '@/stores/auth'
 import { useUserStore } from '@/stores/user'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises } from '@vue/test-utils'
-import { BROWSER_PUSH_REVOKE_WARNING_EVENT, claimBrowserPushOwner } from '@/utils/browserPush'
 
 describe('auth store', () => {
   beforeEach(() => {
@@ -70,14 +68,9 @@ describe('auth store', () => {
     })
   })
 
-  it('重启或认证失效后重新登录保留通知绑定，主动退出仍撤销当前安装', () => {
+  it('resetSession 不触发登出请求，主动 logout 调用 /api/v1/login/logout 并吊销当前 Token', () => {
     const fetch = vi.fn().mockResolvedValue({ ok: true })
     vi.stubGlobal('fetch', fetch)
-    window.MoviePilotNative = {
-      transportVersion: 1,
-      postMessage: vi.fn(),
-      notificationInstallation: 'installation-0001',
-    }
     const authStore = useAuthStore()
     authStore.login({ token: 'before-restart', remember: true })
 
@@ -86,24 +79,17 @@ describe('auth store', () => {
     expect(fetch).not.toHaveBeenCalled()
 
     authStore.login({ token: 'after-restart', remember: true })
-    expect(fetch).not.toHaveBeenCalled()
     authStore.logout()
 
-    const revokeCall = fetch.mock.calls.find(call => String(call[0]) !== '/api/v1/login/logout')
-    const logoutCall = fetch.mock.calls.find(call => String(call[0]) === '/api/v1/login/logout')
-    expect(revokeCall).toBeDefined()
-    expect(revokeCall?.[1].headers.Authorization).toBe('Bearer after-restart')
-    expect(JSON.parse(revokeCall?.[1].body)).toEqual({
-      action: 'unregister',
-      installation: 'installation-0001',
-      origin: location.origin,
-    })
-    expect(logoutCall).toBeDefined()
-    expect(logoutCall?.[1]).toMatchObject({
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { Authorization: 'Bearer after-restart' },
-    })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/v1/login/logout',
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { Authorization: 'Bearer after-restart' },
+      }),
+    )
     expect(authStore.token).toBeNull()
   })
 
@@ -123,48 +109,6 @@ describe('auth store', () => {
     } finally {
       window.removeEventListener('moviepilot:widget-logout', listener)
       delete window.MoviePilotNative
-    }
-  })
-
-  it('浏览器撤销失败不会阻塞退出，并发送不含认证信息的可见警告信号', async () => {
-    const unsubscribe = vi.fn().mockResolvedValue(true)
-    const fetch = vi.fn().mockRejectedValue(new Error('offline'))
-    vi.stubGlobal('fetch', fetch)
-    vi.stubGlobal('navigator', {
-      serviceWorker: {
-        getRegistration: async () => ({
-          pushManager: {
-            getSubscription: async () => ({
-              toJSON: () => ({ endpoint: 'https://push.invalid/device', keys: { p256dh: 'key', auth: 'auth' } }),
-              unsubscribe,
-            }),
-          },
-        }),
-      },
-    })
-    const auth = useAuthStore()
-    auth.setToken('old-token')
-    useUserStore().setUserID(42)
-    claimBrowserPushOwner('42')
-    const warning = vi.fn((event: Event) => {
-      expect(auth.token).toBeNull()
-      expect(event).not.toBeInstanceOf(CustomEvent)
-    })
-    window.addEventListener(BROWSER_PUSH_REVOKE_WARNING_EVENT, warning)
-    try {
-      auth.logout()
-      expect(auth.token).toBeNull()
-      await flushPromises()
-      expect(unsubscribe).toHaveBeenCalledOnce()
-      expect(warning).toHaveBeenCalledOnce()
-      const pushRevokeCall = fetch.mock.calls.find(call => String(call[0]) !== '/api/v1/login/logout')
-      expect(pushRevokeCall?.[1].headers.Authorization).toBe('Bearer old-token')
-      expect(fetch).toHaveBeenCalledWith(
-        '/api/v1/login/logout',
-        expect.objectContaining({ method: 'POST', credentials: 'same-origin' }),
-      )
-    } finally {
-      window.removeEventListener(BROWSER_PUSH_REVOKE_WARNING_EVENT, warning)
     }
   })
 })

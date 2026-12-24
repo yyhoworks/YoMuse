@@ -45,6 +45,11 @@ const ALLOWED_DYNAMIC_CALLS = new Set([
   'src/views/toolbox/useToolboxState.ts:POST', // toolbox dynamic action endpoint
 ])
 
+// Native fetch() calls targeting arbitrary external/image URLs rather than YoMuse backend API routes.
+const ALLOWED_DYNAMIC_FETCH_CALLS = new Set([
+  'src/@core/utils/corsImage.ts:GET', // external poster/backdrop CORS image proxy check
+])
+
 // Explicit virtual route aliases for Go dispatchers that branch on {action} path values.
 const EXTRA_GO_ROUTES = [
   { method: 'GET', path: '/api/v1/subscribe/{id}/activity', file: 'internal/subscribe/actions.go:dispatcher' },
@@ -305,6 +310,42 @@ function normalizeUrl(raw) {
   return '/api/v1/' + noQuery
 }
 
+function evalFetchUrlExpr(node, consts) {
+  if (!node) return null
+  if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'URL' && node.arguments?.length > 0) {
+    return evalStringExpr(node.arguments[0], consts)
+  }
+  const direct = evalStringExpr(node, consts)
+  if (direct) return direct
+  // Handle `baseUrl + '/login/initialization'` where baseUrl comes from import.meta.env.VITE_API_BASE_URL.
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    const right = evalStringExpr(node.right, consts)
+    if (right && right.length > 0 && right.every(r => r.startsWith('/'))) {
+      return right
+    }
+  }
+  return null
+}
+
+function extractFetchMethod(initArg) {
+  if (!initArg || !ts.isObjectLiteralExpression(initArg)) return 'GET'
+  for (const prop of initArg.properties) {
+    if (ts.isPropertyAssignment(prop)) {
+      const propName = ts.isIdentifier(prop.name)
+        ? prop.name.text
+        : ts.isStringLiteral(prop.name)
+          ? prop.name.text
+          : null
+      if (propName === 'method') {
+        if (ts.isStringLiteral(prop.initializer) || ts.isNoSubstitutionTemplateLiteral(prop.initializer)) {
+          return prop.initializer.text.toUpperCase()
+        }
+      }
+    }
+  }
+  return 'GET'
+}
+
 function scanFrontendCalls(files) {
   const calls = []
   const dynamicUnresolved = []
@@ -316,12 +357,42 @@ function scanFrontendCalls(files) {
       const sf = ts.createSourceFile(file, block.code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
       const consts = collectStringConsts(sf)
 
+      // Also track local `const x = baseUrl + '/path'` / `const x = new URL('path', base)` for fetch().
+      function collectFetchConsts(node) {
+        if (
+          ts.isVariableDeclaration(node) &&
+          ts.isIdentifier(node.name) &&
+          node.initializer &&
+          node.parent &&
+          ts.isVariableDeclarationList(node.parent) &&
+          Boolean(node.parent.flags & ts.NodeFlags.Const) &&
+          !consts.has(node.name.text)
+        ) {
+          const val = evalFetchUrlExpr(node.initializer, consts)
+          if (val && val.length === 1 && val[0].trim() !== '' && !val[0].includes('{param}')) {
+            consts.set(node.name.text, val[0])
+          }
+        }
+        ts.forEachChild(node, collectFetchConsts)
+      }
+      collectFetchConsts(sf)
+
       function visit(node) {
-        if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
-          const obj = node.expression.expression
-          const prop = node.expression.name.text
-          if (ts.isIdentifier(obj) && obj.text === 'api' && apiMethods.has(prop) && node.arguments.length > 0) {
-            const method = prop.toUpperCase()
+        if (ts.isCallExpression(node) && node.arguments.length > 0) {
+          const isApiCall =
+            ts.isPropertyAccessExpression(node.expression) &&
+            ts.isIdentifier(node.expression.expression) &&
+            node.expression.expression.text === 'api' &&
+            apiMethods.has(node.expression.name.text)
+          const isGlobalFetch =
+            (ts.isIdentifier(node.expression) && node.expression.text === 'fetch') ||
+            (ts.isPropertyAccessExpression(node.expression) &&
+              ts.isIdentifier(node.expression.expression) &&
+              (node.expression.expression.text === 'window' || node.expression.expression.text === 'globalThis') &&
+              node.expression.name.text === 'fetch')
+
+          if (isApiCall) {
+            const method = node.expression.name.text.toUpperCase()
             const pos = sf.getLineAndCharacterOfPosition(node.getStart(sf))
             const line = pos.line + 1 + block.lineOffset
             const urls = evalStringExpr(node.arguments[0], consts)
@@ -333,6 +404,22 @@ function scanFrontendCalls(files) {
               const key = `${rel}:${method}`
               if (!ALLOWED_DYNAMIC_CALLS.has(key)) {
                 dynamicUnresolved.push({ file: `${rel}:${line}`, method, expr: node.arguments[0].getText(sf) })
+              }
+            }
+          } else if (isGlobalFetch) {
+            const method = extractFetchMethod(node.arguments[1])
+            const pos = sf.getLineAndCharacterOfPosition(node.getStart(sf))
+            const line = pos.line + 1 + block.lineOffset
+            const urls = evalFetchUrlExpr(node.arguments[0], consts)
+            if (urls && urls.length > 0) {
+              for (const raw of urls) {
+                if (/^https?:\/\//i.test(raw)) continue
+                calls.push({ file: `${rel}:${line}`, method, raw, norm: normalizeUrl(raw) })
+              }
+            } else {
+              const key = `${rel}:${method}`
+              if (!ALLOWED_DYNAMIC_FETCH_CALLS.has(key)) {
+                dynamicUnresolved.push({ file: `${rel}:${line}`, method, expr: `fetch(${node.arguments[0].getText(sf)})` })
               }
             }
           }

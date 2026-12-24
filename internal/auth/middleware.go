@@ -91,6 +91,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
 		if !strings.HasPrefix(p, "/api/v1/") ||
+			p == "/api/v1/login/initialization" ||
 			p == "/api/v1/login/access-token" ||
 			p == "/api/v1/login/logout" ||
 			p == "/api/v1/auth/providers" ||
@@ -112,6 +113,13 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 		tok := extractBearer(r)
 		claims, err := s.VerifyClaims(tok)
 		if err != nil {
+			if apiUser, ok := s.authenticateAPIToken(r); ok {
+				ctx := context.WithValue(r.Context(), ctxUserKey, apiUser.Name)
+				ctx = context.WithValue(ctx, ctxUserIDKey, apiUser.ID)
+				ctx = context.WithValue(ctx, ctxSuperuserKey, apiUser.IsSuperuser)
+				next.ServeHTTP(w, r.WithContext(ctx))
+				return
+			}
 			httpx.Fail(w, http.StatusUnauthorized, "认证已失效，请重新登录")
 			return
 		}
@@ -188,6 +196,52 @@ func extractScriptWebhookID(p string) (string, bool) {
 		return "", false
 	}
 	return id, true
+}
+
+// authenticateAPIToken validates external API calls carrying API_TOKEN strictly via request headers
+// (X-API-KEY or Authorization: Bearer), never URL query params, using constant-time comparison.
+func (s *Service) authenticateAPIToken(r *http.Request) (store.User, bool) {
+	if s.store == nil {
+		return store.User{}, false
+	}
+	expected, ok, err := s.store.GetSetting(r.Context(), "API_TOKEN")
+	if err != nil || !ok {
+		return store.User{}, false
+	}
+	expected = strings.TrimSpace(expected)
+	if len(expected) < 16 {
+		return store.User{}, false
+	}
+	var candidates []string
+	if h := strings.TrimSpace(r.Header.Get("X-API-KEY")); h != "" {
+		candidates = append(candidates, h)
+	}
+	authz := strings.TrimSpace(r.Header.Get("Authorization"))
+	if strings.HasPrefix(strings.ToLower(authz), "bearer ") {
+		if b := strings.TrimSpace(authz[7:]); b != "" {
+			candidates = append(candidates, b)
+		}
+	}
+	matched := false
+	for _, cand := range candidates {
+		if len(cand) == len(expected) && subtle.ConstantTimeCompare([]byte(cand), []byte(expected)) == 1 {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		return store.User{}, false
+	}
+	users, uerr := s.store.ListUsers(r.Context())
+	if uerr != nil {
+		return store.User{}, false
+	}
+	for _, u := range users {
+		if u.IsActive && u.IsSuperuser {
+			return u, true
+		}
+	}
+	return store.User{}, false
 }
 
 func extractBearer(r *http.Request) string {

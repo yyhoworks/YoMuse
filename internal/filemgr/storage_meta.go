@@ -11,13 +11,13 @@ import (
 )
 
 func (s *Service) handleStorageCatalog(w http.ResponseWriter, _ *http.Request) {
-	// Translated 1:1 from MP3 v3 app/api/endpoints/storage.py::storage_catalog.
+	// Aligned strictly with implemented local and pkg/cloud drivers (115, quark, 139, ali).
 	httpx.OK(w, []map[string]any{
 		{"type": "local", "name": "本地存储", "name_i18n": "本地存储", "icon": "mdi-folder-outline", "remote": false},
 		{"type": "115", "name": "115 网盘", "name_i18n": "115 网盘", "icon": "mdi-cloud-outline", "remote": true},
-		{"type": "123", "name": "123 云盘", "name_i18n": "123 云盘", "icon": "mdi-cloud-outline", "remote": true},
 		{"type": "quark", "name": "夸克网盘", "name_i18n": "夸克网盘", "icon": "mdi-cloud-outline", "remote": true},
-		{"type": "openlist", "name": "OpenList / AList", "name_i18n": "OpenList / AList", "icon": "mdi-server-network", "remote": true},
+		{"type": "139", "name": "中国移动云盘", "name_i18n": "中国移动云盘", "icon": "mdi-cloud-outline", "remote": true},
+		{"type": "ali", "name": "阿里云盘", "name_i18n": "阿里云盘", "icon": "mdi-cloud-outline", "remote": true},
 	})
 }
 

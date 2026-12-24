@@ -76,6 +76,19 @@ func TestLocalFileManagerCRUDAndOptions(t *testing.T) {
 		if ep == "/api/v1/download/paths" && !strings.Contains(rec.Body.String(), `"download_path"`) {
 			t.Fatalf("GET /api/v1/download/paths must return DownloadDirectory objects, got %s", rec.Body.String())
 		}
+		if ep == "/api/v1/storage/catalog" {
+			body := rec.Body.String()
+			for _, want := range []string{`"local"`, `"115"`, `"quark"`, `"139"`, `"ali"`} {
+				if !strings.Contains(body, want) {
+					t.Fatalf("storage catalog missing implemented driver %s: %s", want, body)
+				}
+			}
+			for _, unwanted := range []string{`"123"`, `"openlist"`} {
+				if strings.Contains(body, unwanted) {
+					t.Fatalf("storage catalog must not list unimplemented driver %s: %s", unwanted, body)
+				}
+			}
+		}
 	}
 
 	// 2. Mkdir -> List -> Rename -> Delete lifecycle on local storage.

@@ -1,6 +1,7 @@
 package system
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -449,5 +450,27 @@ func TestDiagnosticsCacheNotificationsAndEmbyExists(t *testing.T) {
 	mux.ServeHTTP(recForm, httptest.NewRequest(http.MethodGet, "/api/v1/notification/channels/ch-alias/connection", nil))
 	if recForm.Code != http.StatusOK || strings.Contains(recForm.Body.String(), "secret_alias_val") || strings.Contains(recForm.Body.String(), "tok_alias_val") {
 		t.Fatalf("lowercase secret alias leaked in form response: %s", recForm.Body.String())
+	}
+
+	// 8. Real LLM disconnect clears stored LLM_API_KEY, and torrent cache refresh executes wired callback.
+	recDisc := httptest.NewRecorder()
+	mux.ServeHTTP(recDisc, httptest.NewRequest(http.MethodPost, "/api/v1/llm/manage", strings.NewReader(`{"action":"disconnect"}`)))
+	if recDisc.Code != http.StatusOK {
+		t.Fatalf("LLM disconnect failed: %d %s", recDisc.Code, recDisc.Body.String())
+	}
+	if gotKey, _, _ := st.GetSetting(ctx, "LLM_API_KEY"); gotKey != "" {
+		t.Fatalf("expected LLM_API_KEY cleared after disconnect, got %q", gotKey)
+	}
+
+	recRefNoCb := httptest.NewRecorder()
+	mux.ServeHTTP(recRefNoCb, httptest.NewRequest(http.MethodPost, "/api/v1/torrent/cache/refresh", nil))
+	if recRefNoCb.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 when torrent cache refresher is unwired, got %d", recRefNoCb.Code)
+	}
+	svc.SetTorrentCacheRefresher(func(_ context.Context) (int, error) { return 7, nil })
+	recRefOK := httptest.NewRecorder()
+	mux.ServeHTTP(recRefOK, httptest.NewRequest(http.MethodPost, "/api/v1/torrent/cache/refresh", nil))
+	if recRefOK.Code != http.StatusOK || !strings.Contains(recRefOK.Body.String(), `"fetched":7`) {
+		t.Fatalf("expected real torrent cache refresh result, got %d: %s", recRefOK.Code, recRefOK.Body.String())
 	}
 }

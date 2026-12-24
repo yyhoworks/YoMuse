@@ -126,3 +126,46 @@ func TestBuiltinRulesEvaluateAccuratelyInWASM(t *testing.T) {
 		}
 	}
 }
+
+func TestDefaultReleaseGroupsRecognizeCommonTeamsInWASM(t *testing.T) {
+	ctx := context.Background()
+	wasmPath := filepath.Join("..", "..", "dist", "mp_core_wasm.wasm")
+	pool, err := NewPoolFromFile(ctx, wasmPath, 1)
+	if err != nil {
+		t.Skipf("wasm unavailable: %v", err)
+	}
+	defer pool.Close(ctx)
+
+	opts := MetaOptions{
+		ReleaseGroups: BuildEffectiveReleaseGroups(nil),
+	}
+	if err := pool.WarmupOptions(ctx, "default-groups-test", opts); err != nil {
+		t.Fatalf("WarmupOptions: %v", err)
+	}
+
+	samples := []struct {
+		title string
+		want  string
+	}{
+		{"Special.Ops.Lioness.S01E01.2160p.WEB-DL.DDP5.1.H.265-NTb.mkv", "NTb"},
+		{"Demo.Movie.2025.2160p.WEB-DL.H265.AAC-CMCTV.mkv", "CMCTV"},
+		{"Demo.Movie.2024.1080p.BluRay.x264-WiKi.mkv", "WiKi"},
+		{"Demo.Movie.2024.1080p.BluRay.x265.10bit-FRDS.mkv", "FRDS"},
+		{"Demo.Show.S02E03.1080p.WEB-DL.DDP5.1.H.264-FLUX.mkv", "FLUX"},
+		{"Demo.Show.S01E05.2160p.WEB-DL.H265-ADWeb.mkv", "ADWeb"},
+		{"Demo.Movie.2025.2160p.WEB-DL.H265-HHWEB.mkv", "HHWEB"},
+	}
+	items := make([]MetaItem, len(samples))
+	for i, s := range samples {
+		items[i] = MetaItem{Title: s.title, IsFile: true}
+	}
+	metas, err := pool.ParseMetaBatch(ctx, items)
+	if err != nil {
+		t.Fatalf("ParseMetaBatch: %v", err)
+	}
+	for i, s := range samples {
+		if !strings.EqualFold(metas[i].ResourceTeam, s.want) {
+			t.Errorf("sample %q: expected ResourceTeam=%q, got %q", s.title, s.want, metas[i].ResourceTeam)
+		}
+	}
+}

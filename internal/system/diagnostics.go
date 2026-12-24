@@ -349,8 +349,23 @@ func (s *Service) handleClearTorrentCache(w http.ResponseWriter, r *http.Request
 	httpx.OKMessage(w, "种子缓存已清空", map[string]any{"cleared": true})
 }
 
-func (s *Service) handleRefreshTorrentCache(w http.ResponseWriter, _ *http.Request) {
-	httpx.OKMessage(w, "种子缓存已刷新", map[string]any{"refreshed": true})
+func (s *Service) handleRefreshTorrentCache(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	fn := s.torrentCacheRefresher
+	s.mu.Unlock()
+	if fn == nil {
+		httpx.Fail(w, http.StatusServiceUnavailable, "种子缓存刷新服务未初始化")
+		return
+	}
+	fetched, err := fn(r.Context())
+	if err != nil {
+		httpx.Fail(w, http.StatusBadGateway, "种子缓存刷新失败: "+err.Error())
+		return
+	}
+	httpx.OKMessage(w, fmt.Sprintf("种子缓存已刷新，拉取 %d 条 RSS 资源", fetched), map[string]any{
+		"refreshed": true,
+		"fetched":   fetched,
+	})
 }
 
 func (s *Service) handleDeleteTorrentCacheItem(w http.ResponseWriter, r *http.Request) {
