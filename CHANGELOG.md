@@ -2,6 +2,35 @@
 
 All notable changes to **YoMuse** are documented in this file.
 
+## [v0.7.3] - 2026-12-24
+
+### Security
+- **本地文件管理三层沙箱与内核级防穿越加固**（`internal/filemgr/{path_guard,storage_meta,filemgr,filemgr_test}.go`）：
+  - 新增严格三层路径访问策略：第一层绝对封禁 `YOMUSE_DATA_DIR`（含 `secret.key`、`auth.key`、`play.key`、`yomuse.db*` 及祖先目录）与 `/proc`/`/sys`/`/dev`；第二层允许已配置的 `Directories` 与 `YOMUSE_FILEMGR_ROOTS`（优先于系统目录黑名单）；第三层默认拦截 `/etc`、`/bin`、`/sbin`、`/usr`、`/lib*`、`/boot`、`/root`、`/run`、`/var`、`/tmp`。
+  - 全部 `list`/`mkdir`/`rename`/`delete` 操作在 `EvalSymlinks` 真实路径校验后改由 Go 标准库 `os.OpenRoot` + 互斥锁执行，从内核层阻断符号链接越界与 TOCTOU 竞态。
+  - 修复 `GET /api/v1/download/paths` 返回严格 `DownloadDirectory[]` 对象，避免前端文件管理页因结构不匹配回退打开宿主机 `/`。
+- **补全非管理员只读 RBAC 白名单与 `API_TOKEN` 恒定时间鉴权**（`internal/auth/{auth,middleware,auth_test}.go`）：
+  - 为普通用户补充 `GET /api/v1/recommend/*`、`/api/v1/tmdb/*`、`/api/v1/douban/*`、`/api/v1/bangumi/*`、`/api/v1/system/setting/public/*` 及 `/api/v1/system/global/user` 只读放行，解决普通用户推荐探索页空白问题。
+  - 接通 `API_TOKEN` 独立脚本鉴权通道：仅接受 `X-API-KEY` 与 `Authorization: Bearer` 请求头、强制最小长度 16 且使用 `subtle.ConstantTimeCompare` 恒定时间比对，显式拒绝 `?token=` URL 查询串。
+
+### Fixed
+- **统一 35 项内置过滤规则与未知规则 fail-closed 拦截**（`internal/mpcore/{builtin_rules,rules_test}.go`、`internal/indexer/{indexer,rules_eval_test}.go`、`internal/system/{test_tools,rules_groups,rules_custom,system,rules_backups_test}.go`、`internal/subscribe/{subscribe,rss_match}.go`、`web/src/components/cards/{FilterRuleCard,FilterRuleGroupCard}.vue`）：
+  - 建立前后端契约一致的 `BuiltinRuleSpecs`（完整覆盖 35 项 MP3 v3 内置规则并兼容 `2160P`/`DV`/`CHINESE`/`FULLSEASON` 别名），`indexer` 与 `rule_test` 统一共用，并补充契约单测防止新增规则漂移。
+  - 实现 `ValidateRuleExpression` 校验内置规则与 `CustomFilterRules` 合法性及布尔表达式语法：彻底杜绝 `!UNKNOWN` 等未定义规则被取反静默放行的隐患；新建/编辑规则组及 `rule_test` 直接返回 400，搜索命中异常规则组时 fail-closed 返回 0 条并写明告警日志，启动自动巡检历史规则组并在前端卡片标出无效规则。
+- **补齐内置制作组基线词典并打通订阅调度、本地查重与 CookieCloud 同步**（`internal/mpcore/release_groups.go`、`internal/subscribe/{schedule,subscribe,contract_regression_test}.go`、`internal/site/{cookiecloud,site_test}.go`、`cmd/yomuse/main.go`）：
+  - 内置对齐 MP3 v3 `ReleaseGroupsMatcher` 的默认制作组词典（覆盖 `NTb`、`CMCTV`、`WiKi`、`FRDS`、`FLUX`、`ADWeb`、`HHWEB` 及常见字幕组），自动与用户自定义 `CustomReleaseGroups` 合并预热至 WASM 池。
+  - 真实接通 `SUBSCRIBE_MODE`、`SUBSCRIBE_RSS_INTERVAL`、`SUBSCRIBE_SEARCH`、`SUBSCRIBE_SEARCH_INTERVAL`、`LOCAL_EXISTS_SEARCH`（60 秒缓存 + 词边界精确查重）与 `COOKIECLOUD_AUTH_HEADER` / `COOKIECLOUD_BLACKLIST` / `COOKIECLOUD_INTERVAL`，保存设置即自动重调度任务。
+- **修复签到连签解析、剧集总集数自动回填、假动作接口与推荐兜底**（`internal/site/{signin_adapters,signin_test}.go`、`internal/subscribe/subscribe.go`、`internal/dashboard/dashboard.go`、`internal/system/{diagnostics,manage,notification,compat_test}.go`、`internal/transfer/llm.go`、`internal/discover/{discover,discover_test}.go`、`internal/filemgr/storage_meta.go`）：
+  - 签到解析先剥离 HTML 标签再提取连续天数与魔力值，修复纯文本响应匹配失败问题。
+  - 新建标准电视剧季订阅在未手填总集数且无自定义剧集组时自动并发回填 TMDB `total_episode`/`lack_episode`。
+  - 打通 `POST /api/v1/torrent/cache/refresh`（触发真实 RSS 抓取入缓存）、`POST /api/v1/llm/manage` `disconnect`（清空 `LLM_API_KEY`）及 `LLM_PROVIDER` 默认地址回退；`GET /api/v1/dashboard/schedule/{id}/progress` 真实读取调度运行态、版本号兜底由 `v0.2.3` 改为 `dev`；通知渠道引用数改为真实统计绑定用户与启用路由；关闭的音乐推荐不再静默回退豆瓣电影。
+  - `GET /api/v1/storage/catalog` 收口对齐真实驱动（`local`/`115`/`quark`/`139`/`ali`），移除未实现的 `123` 与 `openlist`。
+
+### Removed
+- **退役前端死 fetch 调用与空壳设置开关，升级 API 契约门禁扫描原生 `fetch()`**（`web/scripts/check-api-contract.mjs`、`web/src/stores/auth.ts`、`web/src/App.vue`、`web/src/views/setting/{AccountSettingSystem,AccountSettingSearch,AccountSettingSite}.vue`）：
+  - 新增 `GET /api/v1/login/initialization` 真实接口；彻底移除未接入后端的 `web/src/utils/browserPush.ts`、`web/src/native/notifications.ts` 及其测试文件，升级 `check:api` 门禁同步拦截原生 `fetch()` 死调用（314 路由 / 371 处前端调用 100% 匹配）。
+  - 清理后端移除的 `ANIME_GENREIDS` 与前端无对应后端实现的冗余设置项（`APP_DOMAIN`、`WALLPAPER*`、`SCRAP_FOLLOW_TMDB`、`GITHUB_PROXY`、`PIP_PROXY`、`DOH_ENABLE*`、`DOWNLOAD_SUBTITLE`、`COOKIECLOUD_ENABLE_LOCAL`）。
+
 ## [v0.7.2] - 2026-12-23
 
 ### Fixed
