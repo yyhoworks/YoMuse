@@ -506,7 +506,6 @@ const nativeAddStorageMenu = computed<NativeStandaloneMenuBinding>(() => ({
       <VCard>
         <VCardItem>
           <VCardTitle>{{ t('setting.directory.directory') }}</VCardTitle>
-          <VCardSubtitle>{{ t('setting.directory.directoryDesc') }}</VCardSubtitle>
         </VCardItem>
         <VCardText>
           <VAlert
@@ -572,7 +571,6 @@ const nativeAddStorageMenu = computed<NativeStandaloneMenuBinding>(() => ({
       <VCard>
         <VCardItem>
           <VCardTitle>{{ t('setting.directory.organizeAndScrap') }}</VCardTitle>
-          <VCardSubtitle>{{ t('setting.directory.organizeAndScrapDesc') }}</VCardSubtitle>
         </VCardItem>
         <VCardText>
           <VRow>
@@ -582,7 +580,6 @@ const nativeAddStorageMenu = computed<NativeStandaloneMenuBinding>(() => ({
                 :items="sourceItems"
                 :label="t('setting.directory.scrapSource')"
                 :hint="t('setting.directory.scrapSourceHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-database"
               />
             </VCol>
@@ -592,7 +589,6 @@ const nativeAddStorageMenu = computed<NativeStandaloneMenuBinding>(() => ({
                 :label="t('setting.directory.mountedLocalDiskDeleteEmptyDirs')"
                 :hint="t('setting.directory.mountedLocalDiskDeleteEmptyDirsHint')"
                 color="primary"
-                persistent-hint
                 inset
               />
             </VCol>

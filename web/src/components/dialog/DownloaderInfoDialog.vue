@@ -254,7 +254,6 @@ onBeforeUnmount(() => {
                 :label="t('downloader.name')"
                 :placeholder="t('downloader.nameRequired')"
                 :hint="t('downloader.name')"
-                persistent-hint
                 active
                 prepend-inner-icon="mdi-label"
               />
@@ -265,7 +264,6 @@ onBeforeUnmount(() => {
                 :label="t('downloader.host')"
                 placeholder="http(s)://ip:port"
                 :hint="t('downloader.host')"
-                persistent-hint
                 active
                 prepend-inner-icon="mdi-server"
               />
@@ -276,7 +274,6 @@ onBeforeUnmount(() => {
                 type="password"
                 :label="t('downloader.apiKey')"
                 :hint="t('downloader.qbittorrentApiKeyHint')"
-                persistent-hint
                 active
                 prepend-inner-icon="mdi-key-variant"
               />
@@ -287,7 +284,6 @@ onBeforeUnmount(() => {
                 :label="t('downloader.username')"
                 :hint="t('downloader.username')"
                 :disabled="!!downloaderInfo.config.apikey"
-                persistent-hint
                 active
                 prepend-inner-icon="mdi-account"
               />
@@ -299,7 +295,6 @@ onBeforeUnmount(() => {
                 :label="t('downloader.password')"
                 :hint="t('downloader.password')"
                 :disabled="!!downloaderInfo.config.apikey"
-                persistent-hint
                 active
                 prepend-inner-icon="mdi-lock"
               />
@@ -309,7 +304,6 @@ onBeforeUnmount(() => {
                 v-model="downloaderInfo.config.category"
                 :label="t('downloader.category')"
                 :hint="t('downloader.category')"
-                persistent-hint
                 active
               />
             </VCol>
@@ -318,7 +312,6 @@ onBeforeUnmount(() => {
                 v-model="downloaderInfo.config.sequentail"
                 :label="t('downloader.sequentail')"
                 :hint="t('downloader.sequentail')"
-                persistent-hint
                 active
               />
             </VCol>
@@ -327,7 +320,6 @@ onBeforeUnmount(() => {
                 v-model="downloaderInfo.config.force_resume"
                 :label="t('downloader.force_resume')"
                 :hint="t('downloader.force_resume')"
-                persistent-hint
                 active
               />
             </VCol>
@@ -336,7 +328,6 @@ onBeforeUnmount(() => {
                 v-model="downloaderInfo.config.first_last_piece"
                 :label="t('downloader.first_last_piece')"
                 :hint="t('downloader.first_last_piece')"
-                persistent-hint
                 active
               />
             </VCol>
@@ -345,7 +336,6 @@ onBeforeUnmount(() => {
                 v-model="downloaderInfo.config.incomplete_files_ext"
                 :label="t('downloader.incomplete_files_ext')"
                 :hint="t('downloader.incomplete_files_extHint')"
-                persistent-hint
                 active
               />
             </VCol>
@@ -357,7 +347,6 @@ onBeforeUnmount(() => {
                 :label="t('downloader.name')"
                 :placeholder="t('downloader.nameRequired')"
                 :hint="t('downloader.name')"
-                persistent-hint
                 active
                 prepend-inner-icon="mdi-label"
               />
@@ -368,7 +357,6 @@ onBeforeUnmount(() => {
                 :label="t('downloader.host')"
                 placeholder="http(s)://ip:port"
                 :hint="t('downloader.host')"
-                persistent-hint
                 active
                 prepend-inner-icon="mdi-server"
               />
@@ -378,7 +366,6 @@ onBeforeUnmount(() => {
                 v-model="downloaderInfo.config.username"
                 :label="t('downloader.username')"
                 :hint="t('downloader.username')"
-                persistent-hint
                 active
                 prepend-inner-icon="mdi-account"
               />
@@ -389,7 +376,6 @@ onBeforeUnmount(() => {
                 type="password"
                 :label="t('downloader.password')"
                 :hint="t('downloader.password')"
-                persistent-hint
                 active
                 prepend-inner-icon="mdi-lock"
               />
@@ -399,7 +385,6 @@ onBeforeUnmount(() => {
                 v-model="downloaderInfo.config.rename_partial_files"
                 :label="t('downloader.rename_partial_files')"
                 :hint="t('downloader.rename_partial_filesHint')"
-                persistent-hint
                 active
               />
             </VCol>
@@ -411,7 +396,6 @@ onBeforeUnmount(() => {
                 :label="t('downloader.name')"
                 :placeholder="t('downloader.nameRequired')"
                 :hint="t('downloader.name')"
-                persistent-hint
                 active
                 prepend-inner-icon="mdi-label"
               />
@@ -422,7 +406,6 @@ onBeforeUnmount(() => {
                 :label="t('downloader.host')"
                 placeholder="http(s)://ip:port/RPC2"
                 :hint="t('downloader.rtorrentHostHint')"
-                persistent-hint
                 active
                 prepend-inner-icon="mdi-server"
               />
@@ -432,7 +415,6 @@ onBeforeUnmount(() => {
                 v-model="downloaderInfo.config.username"
                 :label="t('downloader.username')"
                 :hint="t('downloader.username')"
-                persistent-hint
                 active
                 prepend-inner-icon="mdi-account"
               />
@@ -443,7 +425,6 @@ onBeforeUnmount(() => {
                 type="password"
                 :label="t('downloader.password')"
                 :hint="t('downloader.password')"
-                persistent-hint
                 active
                 prepend-inner-icon="mdi-lock"
               />
@@ -455,7 +436,6 @@ onBeforeUnmount(() => {
                 v-model="downloaderInfo.type"
                 :label="t('downloader.type')"
                 :hint="t('downloader.customTypeHint')"
-                persistent-hint
                 active
                 prepend-inner-icon="mdi-cog"
               />
@@ -465,7 +445,6 @@ onBeforeUnmount(() => {
                 v-model="downloaderInfo.name"
                 :label="t('downloader.name')"
                 :hint="t('downloader.nameRequired')"
-                persistent-hint
                 active
                 prepend-inner-icon="mdi-label"
               />

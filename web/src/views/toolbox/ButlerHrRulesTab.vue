@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import YmHelpTip from '@/components/YmHelpTip.vue'
 import ButlerSitePicker from './ButlerSitePicker.vue'
 import { makeRuleId, parseCsvTokens } from './butlerHelpers'
 import type { AutoCleanPolicy, HRRuleRow, SiteDirectoryEntry } from './toolboxTypes'
@@ -64,14 +65,18 @@ function removeHrRule(idx: number) {
     <!-- 1. H&R Core Switches -->
     <section class="ym-form-group">
       <div class="ym-group-head">
-        <span class="ym-group-title">H&amp;R 识别与双重核验策略</span>
-        <span class="ym-group-tip">入库辨别真/假 H&amp;R，删前再查站方页面，任一异常一律 fail-closed 保护</span>
+        <span class="ym-group-title">
+          H&amp;R 双重核验
+          <YmHelpTip text="入库辨别真/假 H&R，满期删前再查站方状态页；任一接口异常自动拦截保护。" />
+        </span>
       </div>
       <div class="ym-toggle-list">
         <div class="ym-toggle-row">
           <div class="ym-toggle-copy">
-            <div class="ym-toggle-label">下载时核验单种详情页 H&amp;R</div>
-            <div class="ym-toggle-desc">推种时请求 1 次 details.php（隔离导航栏与 NFO），识别 H3/H5 与单种考核时长</div>
+            <div class="ym-toggle-label">
+              推种时核验详情页 H&amp;R
+              <YmHelpTip text="推送后查询一次种子详情页，识别真实 H3/H5 与考核时长。" />
+            </div>
           </div>
           <VSwitch
             :model-value="form.hr_detail_verify_enabled"
@@ -83,8 +88,10 @@ function removeHrRule(idx: number) {
         </div>
         <div class="ym-toggle-row">
           <div class="ym-toggle-copy">
-            <div class="ym-toggle-label">启用 H&amp;R 满期自动清理</div>
-            <div class="ym-toggle-desc">关闭时所有已识别的 H&amp;R 种子永久保留；开启后满足做种时长 + 安全缓冲才放行</div>
+            <div class="ym-toggle-label">
+              H&amp;R 满期自动清理
+              <YmHelpTip text="关闭时所有 H&R 种子永久保留；开启后达标且过缓冲期才放行。" />
+            </div>
           </div>
           <VSwitch
             :model-value="form.hr_enabled"
@@ -96,8 +103,10 @@ function removeHrRule(idx: number) {
         </div>
         <div class="ym-toggle-row">
           <div class="ym-toggle-copy">
-            <div class="ym-toggle-label">满期清理前核验站方 H&amp;R 状态页</div>
-            <div class="ym-toggle-desc">本地满期后删前核对 myhr.php / hnr.php（30 分钟凭据隔离缓存），未达标或分页未覆盖一律拦截</div>
+            <div class="ym-toggle-label">
+              删种前复核站方 H&amp;R 状态页
+              <YmHelpTip text="本地达标后二次确认站方考核状态；未达标或拉取异常自动保留。" />
+            </div>
           </div>
           <VSwitch
             :model-value="form.hr_site_verify_before_clean"
@@ -109,8 +118,7 @@ function removeHrRule(idx: number) {
         </div>
         <div class="ym-toggle-row">
           <div class="ym-toggle-copy">
-            <div class="ym-toggle-label">自动为 H&amp;R 种子补打 qBittorrent 标签</div>
-            <div class="ym-toggle-desc">巡检或核验发现 H&amp;R 时自动写入主标签（当前为 <code>{{ primaryHrTag }}</code>）</div>
+            <div class="ym-toggle-label">自动补打 H&amp;R 标签（<code>{{ primaryHrTag }}</code>）</div>
           </div>
           <VSwitch
             :model-value="form.hr_auto_tag"
@@ -133,12 +141,12 @@ function removeHrRule(idx: number) {
     <!-- 3. Structured Site H&R Rules Editor -->
     <section class="ym-form-group">
       <div class="ym-group-head">
-        <div>
-          <span class="ym-group-title">兜底站点 H&amp;R 考核规则（结构化编辑）</span>
-          <div class="ym-group-tip">覆盖站点默认考核；保存后自动生成标准规则文本并保留注释行</div>
-        </div>
+        <span class="ym-group-title">
+          自定义站点 H&amp;R 规则
+          <YmHelpTip text="优先于站点默认考核与下方全局兜底阈值。" />
+        </span>
         <VBtn size="x-small" color="primary" variant="tonal" prepend-icon="mdi-plus" @click="addHrRule">
-          添加站点规则
+          添加规则
         </VBtn>
       </div>
 

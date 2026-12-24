@@ -292,62 +292,62 @@ onMounted(async () => {
     <!-- MoviePilot v3 -->
     <div v-if="sourceTab === 'mp3'" class="ym-migrate-card">
       <div class="ym-migrate-head">
-        <div class="ym-migrate-title">MoviePilot v3 全量无损迁移</div>
+        <div class="ym-migrate-title">从 MoviePilot v3 导入</div>
         <div class="ym-migrate-desc">
-          幂等导入系统设定（自动提取 qB / Emby 凭据）、目录规则、二级分类、订阅、站点、自定义识别词与整理历史；不会用空字段覆盖既有配置。
+          仅补齐缺失的系统设定、目录、分类、订阅、站点、识别词与整理历史，不覆盖已有配置。
         </div>
       </div>
 
       <VRow dense>
         <VCol cols="12" md="6">
-          <VFileInput v-model="mp3DbFile" label="方式 A：SQLite user.db（直传只读解析）" accept=".db,.sqlite,.sqlite3" density="compact" prepend-icon="mdi-database-import-outline" show-size />
+          <VFileInput v-model="mp3DbFile" label="SQLite 数据库（user.db）" accept=".db,.sqlite,.sqlite3" density="compact" prepend-icon="mdi-database-import-outline" show-size />
         </VCol>
         <VCol cols="12" md="6">
-          <VFileInput v-model="mp3SnapFile" label="方式 B：PostgreSQL 导出快照 mp3_snapshot.json" accept=".json" density="compact" prepend-icon="mdi-code-json" show-size />
+          <VFileInput v-model="mp3SnapFile" label="PostgreSQL 快照（mp3_snapshot.json）" accept=".json" density="compact" prepend-icon="mdi-code-json" show-size />
         </VCol>
         <VCol cols="12" md="6">
-          <VFileInput v-model="mp3EnvFile" label="可选附带：app.env（重命名模板 / CookieCloud / LLM / TMDB）" accept=".env,text/plain" density="compact" prepend-icon="mdi-file-cog-outline" />
+          <VFileInput v-model="mp3EnvFile" label="可选：app.env" accept=".env,text/plain" density="compact" prepend-icon="mdi-file-cog-outline" />
         </VCol>
         <VCol cols="12" md="6">
-          <VFileInput v-model="mp3CatFile" label="可选附带：category.yaml（二级分类规则）" accept=".yaml,.yml" density="compact" prepend-icon="mdi-file-tree-outline" />
+          <VFileInput v-model="mp3CatFile" label="可选：category.yaml" accept=".yaml,.yml" density="compact" prepend-icon="mdi-file-tree-outline" />
         </VCol>
       </VRow>
 
       <div class="ym-cmd-box mt-2 mb-4">
         <div class="d-flex justify-space-between align-center mb-1">
-          <span class="ym-cmd-label">PostgreSQL 版 MP3 一键只读导出命令（在群晖 SSH 执行生成 mp3_snapshot.json）</span>
+          <span class="ym-cmd-label">PostgreSQL 只读导出命令（SSH 执行生成快照）</span>
           <VBtn size="x-small" variant="tonal" prepend-icon="mdi-content-copy" @click="copyPgCommand">复制命令</VBtn>
         </div>
         <pre class="ym-cmd-pre">{{ pgExportCmd }}</pre>
       </div>
 
       <div class="d-flex flex-wrap gap-2">
-        <VBtn variant="outlined" :loading="busy" prepend-icon="mdi-eye-outline" @click="runMP3(true)">先试运行预览</VBtn>
-        <VBtn color="primary" variant="flat" :loading="busy" prepend-icon="mdi-import" @click="runMP3(false)">执行无损导入</VBtn>
+        <VBtn variant="outlined" :loading="busy" prepend-icon="mdi-eye-outline" @click="runMP3(true)">试运行预览</VBtn>
+        <VBtn color="primary" variant="flat" :loading="busy" prepend-icon="mdi-import" @click="runMP3(false)">开始导入</VBtn>
       </div>
     </div>
 
     <!-- YoLink -->
     <div v-else-if="sourceTab === 'yolink'" class="ym-migrate-card">
       <div class="ym-migrate-head">
-        <div class="ym-migrate-title">YoLink 100% 无损迁移（含加密凭据与播放签名密钥）</div>
+        <div class="ym-migrate-title">从 YoLink 导入</div>
         <div class="ym-migrate-desc">
-          上传 YoLink 数据目录打包的 .zip / .tar.gz，或分别选择 strmlink.db + credentials.key + playback.key；开启密钥继承后既有 STRM 仅需改前缀即可直接 302 播放。
+          上传 data 压缩包或分别选择数据库与密钥文件；继承 playback.key 后旧 STRM 改前缀即可直接 302 播放。
         </div>
       </div>
 
       <VRow dense>
         <VCol cols="12">
-          <VFileInput v-model="ylArchiveFile" label="快捷方式：上传 YoLink data 目录压缩包（.zip / .tar.gz，自动识别 db 与 key）" accept=".zip,.tar.gz,.tgz" density="compact" prepend-icon="mdi-folder-zip-outline" show-size />
+          <VFileInput v-model="ylArchiveFile" label="数据目录压缩包（.zip / .tar.gz，推荐）" accept=".zip,.tar.gz,.tgz" density="compact" prepend-icon="mdi-folder-zip-outline" show-size />
         </VCol>
         <VCol cols="12" md="4">
-          <VFileInput v-model="ylDbFile" label="或单传：strmlink.db" accept=".db" density="compact" prepend-icon="mdi-database-outline" show-size />
+          <VFileInput v-model="ylDbFile" label="数据库（strmlink.db）" accept=".db" density="compact" prepend-icon="mdi-database-outline" show-size />
         </VCol>
         <VCol cols="12" md="4">
-          <VFileInput v-model="ylCredKeyFile" label="凭据密钥：credentials.key（32 字节）" accept=".key" density="compact" prepend-icon="mdi-key-outline" />
+          <VFileInput v-model="ylCredKeyFile" label="凭据密钥（credentials.key）" accept=".key" density="compact" prepend-icon="mdi-key-outline" />
         </VCol>
         <VCol cols="12" md="4">
-          <VFileInput v-model="ylPlayKeyFile" label="签名密钥：playback.key（可选，32 字节）" accept=".key" density="compact" prepend-icon="mdi-shield-key-outline" />
+          <VFileInput v-model="ylPlayKeyFile" label="播放密钥（playback.key，可选）" accept=".key" density="compact" prepend-icon="mdi-shield-key-outline" />
         </VCol>
       </VRow>
 
@@ -356,13 +356,13 @@ onMounted(async () => {
         color="primary"
         density="compact"
         class="mb-3"
-        label="继承 YoLink playback.key 并立即热切换（保持旧 STRM 播放签名无损有效）"
+        label="继承原播放签名密钥（保持旧 STRM 有效）"
         hide-details
       />
 
       <div class="d-flex flex-wrap gap-2">
-        <VBtn variant="outlined" :loading="busy" prepend-icon="mdi-eye-outline" @click="runYoLink(true)">先试运行预览</VBtn>
-        <VBtn color="primary" variant="flat" :loading="busy" prepend-icon="mdi-import" @click="runYoLink(false)">执行无损导入</VBtn>
+        <VBtn variant="outlined" :loading="busy" prepend-icon="mdi-eye-outline" @click="runYoLink(true)">试运行预览</VBtn>
+        <VBtn color="primary" variant="flat" :loading="busy" prepend-icon="mdi-import" @click="runYoLink(false)">开始导入</VBtn>
       </div>
     </div>
 
@@ -370,29 +370,29 @@ onMounted(async () => {
     <div v-else class="d-flex flex-column gap-4">
       <div class="ym-migrate-card">
         <div class="ym-migrate-head">
-          <div class="ym-migrate-title">步骤 1：Muvyo 数据库导入（115_files.db）</div>
+          <div class="ym-migrate-title">步骤 1：导入 Muvyo 数据库</div>
           <div class="ym-migrate-desc">
-            无损提取 115 / 移动云盘 / 夸克 / 阿里云盘账号骨架、STRM 目录规则与全量 strm_records + file_info 媒体索引（不破解设备绑定密文，导入后在「网盘账号」补填一次 Cookie/Token 即可接管）。
+            导入网盘账号骨架、STRM 规则与媒体索引；导入后在「网盘账号」补填一次凭据即可接管。
           </div>
         </div>
-        <VFileInput v-model="mvDbFile" label="选择 Muvyo 数据库 115_files.db" accept=".db,.sqlite,.sqlite3" density="compact" prepend-icon="mdi-database-arrow-up-outline" show-size class="mb-3" />
+        <VFileInput v-model="mvDbFile" label="选择 115_files.db" accept=".db,.sqlite,.sqlite3" density="compact" prepend-icon="mdi-database-arrow-up-outline" show-size class="mb-3" />
         <div class="d-flex flex-wrap gap-2">
-          <VBtn variant="outlined" :loading="busy" prepend-icon="mdi-eye-outline" @click="runMuvyoDB(true)">预览数据库可导入项</VBtn>
+          <VBtn variant="outlined" :loading="busy" prepend-icon="mdi-eye-outline" @click="runMuvyoDB(true)">预览可导入项</VBtn>
           <VBtn color="primary" variant="flat" :loading="busy" prepend-icon="mdi-import" @click="runMuvyoDB(false)">导入规则与索引</VBtn>
         </div>
       </div>
 
       <div class="ym-migrate-card">
         <div class="ym-migrate-head">
-          <div class="ym-migrate-title">步骤 2：Muvyo 本地 .strm 原地无损转换</div>
+          <div class="ym-migrate-title">步骤 2：原地重写本地 .strm</div>
           <div class="ym-migrate-desc">
-            扫描现有 STRM 目录中的 Muvyo /redirect?storage=...&amp;path=... 链接，关联已导入索引后原地重写为 YOMUSE 签名 /play/{id}?k={sig} 302 链接（幂等跳过已转换文件）。
+            将本地 Muvyo 链接重写为 YOMUSE 302 签名链接，已转换文件自动跳过。
           </div>
         </div>
-        <VTextField v-model="mvStrmDir" label="容器内本地 STRM 目录路径（如 /strm 或 /sata1/strm）" density="compact" class="mb-3" />
+        <VTextField v-model="mvStrmDir" label="本地 STRM 目录" placeholder="例如 /strm 或 /sata1/strm" density="compact" class="mb-3" />
         <div class="d-flex flex-wrap gap-2">
-          <VBtn variant="outlined" :loading="busy" prepend-icon="mdi-eye-outline" @click="runMuvyoInplace(true)">试运行扫描预览</VBtn>
-          <VBtn color="primary" variant="flat" :loading="busy" prepend-icon="mdi-swap-horizontal" @click="runMuvyoInplace(false)">执行原地重写</VBtn>
+          <VBtn variant="outlined" :loading="busy" prepend-icon="mdi-eye-outline" @click="runMuvyoInplace(true)">试运行预览</VBtn>
+          <VBtn color="primary" variant="flat" :loading="busy" prepend-icon="mdi-swap-horizontal" @click="runMuvyoInplace(false)">开始重写</VBtn>
         </div>
       </div>
     </div>

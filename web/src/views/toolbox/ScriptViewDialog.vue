@@ -69,7 +69,7 @@ function confirmPending() {
       <div class="ym-tool-modal-head">
         <div class="ym-tool-modal-heading">
           <h2 class="ym-tool-modal-title">{{ payload?.title || tool?.name || '脚本工作台' }}</h2>
-          <p class="ym-tool-modal-sub">{{ payload?.subtitle || tool?.description || '由 exports.view(ctx) 声明式安全渲染（零 XSS）' }}</p>
+          <p v-if="payload?.subtitle || tool?.description" class="ym-tool-modal-sub">{{ payload?.subtitle || tool?.description }}</p>
         </div>
         <VBtn icon="mdi-close" size="small" color="default" variant="text" aria-label="关闭" @click="emit('update:modelValue', false)" />
       </div>

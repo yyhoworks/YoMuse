@@ -102,8 +102,10 @@ function badgeFor(r: SignInHistoryRecord): { text: string; color: string } {
     <VCard class="ym-tool-modal">
       <div class="ym-tool-modal-head">
         <div class="ym-tool-modal-heading">
-          <h2 class="ym-tool-modal-title">站点自动签到工作台</h2>
-          <p class="ym-tool-modal-sub">对齐 AutoSignIn 核心能力：签到 + 模拟登录保号双轨、Cookie 失效精判、随机/Cron/时段调度、当日缓存与 14 天历史</p>
+          <h2 class="ym-tool-modal-title">站点自动签到</h2>
+          <p class="ym-tool-modal-sub tabular-nums">
+            今日签到 {{ status.today_stats.signed }} · 保号 {{ status.today_stats.login_ok }} · 下次计划 {{ status.next_run || '未启用' }}
+          </p>
         </div>
         <VBtn icon="mdi-close" size="small" color="default" variant="text" aria-label="关闭" @click="emit('update:modelValue', false)" />
       </div>
@@ -164,7 +166,7 @@ function badgeFor(r: SignInHistoryRecord): { text: string; color: string } {
               </div>
             </div>
 
-            <div v-if="filteredHistory.length === 0" class="ym-empty-note">暂无符合条件的 14 天签到/保号记录，点击右上角「立即执行」开始首轮检测。</div>
+            <div v-if="filteredHistory.length === 0" class="ym-empty-note">暂无 14 天记录，点击「立即执行」开始检测。</div>
             <div v-else class="ym-res-grid">
               <div v-for="(r, idx) in filteredHistory" :key="`${r.date}-${r.site_id}-${r.mode}-${idx}`" class="ym-res-card">
                 <div class="ym-res-head">
@@ -197,35 +199,30 @@ function badgeFor(r: SignInHistoryRecord): { text: string; color: string } {
         <template v-else>
           <section class="ym-form-group">
             <div class="ym-group-head">
-              <span class="ym-group-title">执行开关与缓存策略</span>
-              <span class="ym-group-tip">纯轻量 HTTP 执行，不引入 Playwright/OCR</span>
+              <span class="ym-group-title">执行开关与缓存</span>
             </div>
             <div class="ym-toggle-list">
               <div class="ym-toggle-row">
                 <div class="ym-toggle-copy">
-                  <div class="ym-toggle-label">启用定时自动签到 / 模拟登录保号</div>
-                  <div class="ym-toggle-desc">按下方调度模式定时运行</div>
+                  <div class="ym-toggle-label">启用定时签到与保号</div>
                 </div>
                 <VSwitch v-model="form.enabled" color="primary" hide-details density="compact" />
               </div>
               <div class="ym-toggle-row">
                 <div class="ym-toggle-copy">
-                  <div class="ym-toggle-label">当日已成功跳过重复请求</div>
-                  <div class="ym-toggle-desc">同日再次调度时仅重试未成功或命中重试关键词的站点</div>
+                  <div class="ym-toggle-label">当日已成功站点跳过重复请求</div>
                 </div>
                 <VSwitch v-model="form.daily_cache" color="primary" hide-details density="compact" />
               </div>
               <div class="ym-toggle-row">
                 <div class="ym-toggle-copy">
                   <div class="ym-toggle-label">完成后推送汇总通知</div>
-                  <div class="ym-toggle-desc">推送签到成功、保号成功与 Cookie 失效告警</div>
                 </div>
                 <VSwitch v-model="form.notify" color="primary" hide-details density="compact" />
               </div>
               <div class="ym-toggle-row">
                 <div class="ym-toggle-copy">
-                  <div class="ym-toggle-label">允许使用系统代理</div>
-                  <div class="ym-toggle-desc">站点启用代理标记时复用设定中的 PROXY_HOST</div>
+                  <div class="ym-toggle-label">使用系统代理</div>
                 </div>
                 <VSwitch v-model="form.use_proxy" color="primary" hide-details density="compact" />
               </div>
@@ -234,8 +231,8 @@ function badgeFor(r: SignInHistoryRecord): { text: string; color: string } {
 
           <section class="ym-form-group">
             <div class="ym-group-head">
-              <span class="ym-group-title">调度周期、并发与关键词重试</span>
-              <span class="ym-group-tip">今日随机时间点：{{ status.random_times.join(' / ') || '待生成' }}</span>
+              <span class="ym-group-title">调度周期与重试</span>
+              <span class="ym-group-tip">今日随机时间：{{ status.random_times.join(' / ') || '待生成' }}</span>
             </div>
             <div class="ym-filter-pills">
               <VBtn size="x-small" :variant="form.schedule_mode === 'random' ? 'tonal' : 'outlined'" :color="form.schedule_mode === 'random' ? 'primary' : 'default'" @click="form.schedule_mode = 'random'">
@@ -269,23 +266,23 @@ function badgeFor(r: SignInHistoryRecord): { text: string; color: string } {
               />
               <VTextField
                 v-else
-                :model-value="status.random_times.join(', ') || '每天 09:00-23:00 自动生成 2 次'"
-                label="今日随机时间（持久化防重启重跑）"
+                :model-value="status.random_times.join(', ') || '每天 09:00-23:00 随机 2 次'"
+                label="今日随机时间"
                 readonly
                 density="compact"
                 variant="outlined"
                 hide-details
               />
-              <VTextField v-model.number="form.concurrency" label="并发队列数（1-10）" type="number" min="1" max="10" density="compact" variant="outlined" hide-details />
+              <VTextField v-model.number="form.concurrency" label="并发数（1-10）" type="number" min="1" max="10" density="compact" variant="outlined" hide-details />
               <VTextField v-model="form.retry_keyword" label="重试关键词（正则）" placeholder="错误|失败|超时" density="compact" variant="outlined" hide-details />
             </div>
           </section>
 
           <section class="ym-form-group">
             <div class="ym-group-head">
-              <span class="ym-group-title">签到站点（选择全部自动涵盖未来新增站点）</span>
+              <span class="ym-group-title">签到站点</span>
               <VBtn size="x-small" :color="isAllSelected(form.sign_sites) ? 'primary' : 'default'" variant="outlined" @click="toggleAll('sign_sites')">
-                {{ isAllSelected(form.sign_sites) ? '已全选（点击清空）' : '动态全选' }}
+                {{ isAllSelected(form.sign_sites) ? '已全选' : '动态全选' }}
               </VBtn>
             </div>
             <div class="ym-chip-wall">
@@ -303,9 +300,9 @@ function badgeFor(r: SignInHistoryRecord): { text: string; color: string } {
             </div>
 
             <div class="ym-group-head" style="margin-top: 8px">
-              <span class="ym-group-title">模拟登录保号站点（专给无签到页但需保持登录态的站点）</span>
+              <span class="ym-group-title">模拟登录保号站点</span>
               <VBtn size="x-small" :color="isAllSelected(form.login_sites) ? 'primary' : 'default'" variant="outlined" @click="toggleAll('login_sites')">
-                {{ isAllSelected(form.login_sites) ? '已全选（点击清空）' : '动态全选' }}
+                {{ isAllSelected(form.login_sites) ? '已全选' : '动态全选' }}
               </VBtn>
             </div>
             <div class="ym-chip-wall">
@@ -326,7 +323,6 @@ function badgeFor(r: SignInHistoryRecord): { text: string; color: string } {
       </div>
 
       <div class="ym-tool-modal-foot">
-        <span class="ym-wb-foot-hint">检测到跳转登录页或 401 时精确报告 Cookie 失效，不再误判成功</span>
         <VSpacer />
         <VBtn size="small" color="default" variant="text" :disabled="busy" @click="emit('update:modelValue', false)">关闭</VBtn>
         <VBtn size="small" color="primary" variant="flat" :loading="busyAction === 'signin_save'" :disabled="busy" @click="emit('save', { ...form })">

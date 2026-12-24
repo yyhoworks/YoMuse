@@ -46,9 +46,7 @@ const presets: Array<{ id: ToolboxPresetId; title: string; desc: string }> = [
       <div class="ym-tool-modal-head">
         <div class="ym-tool-modal-heading">
           <h3 class="ym-tool-modal-title">管理工具箱</h3>
-          <p class="ym-tool-modal-sub">
-            按场景切换预设，或单独控制每项工具的「后台启用」与「卡片显示」；停用后对应定时任务将立即暂停。
-          </p>
+          <p class="ym-tool-modal-sub">停用工具后，对应定时任务将立即暂停。</p>
         </div>
         <VBtn icon="mdi-close" size="small" variant="text" aria-label="关闭弹窗" @click="dialogOpen = false" />
       </div>
@@ -56,8 +54,8 @@ const presets: Array<{ id: ToolboxPresetId; title: string; desc: string }> = [
       <VCardText class="ym-tool-modal-body">
         <div class="ym-form-group">
           <div class="ym-group-head">
-            <span class="ym-group-title">场景一键预设</span>
-            <span class="ym-group-tip">预设不会自动开启 QB 任务管家的自动删种总开关</span>
+            <span class="ym-group-title">场景预设</span>
+            <span class="ym-group-tip">预设不会自动开启 QB 自动删种</span>
           </div>
           <div class="ym-mgr-presets">
             <button
@@ -140,7 +138,7 @@ const presets: Array<{ id: ToolboxPresetId; title: string; desc: string }> = [
       </VCardText>
 
       <div class="ym-tool-modal-foot">
-        <span class="ym-mgr-foot-note">每次切换即时保存并同步调度器状态</span>
+        <span class="ym-mgr-foot-note">切换后即时保存生效</span>
         <VSpacer />
         <VBtn color="primary" variant="tonal" @click="dialogOpen = false">完成</VBtn>
       </div>

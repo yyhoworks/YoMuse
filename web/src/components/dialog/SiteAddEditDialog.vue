@@ -165,9 +165,8 @@ onMounted(async () => {
               <VTextField
                 v-model="siteForm.url"
                 :label="t('site.fields.url')"
+                :placeholder="t('site.hints.url')"
                 :rules="[requiredValidator]"
-                :hint="t('site.hints.url')"
-                persistent-hint
                 prepend-inner-icon="mdi-web"
               />
             </VCol>
@@ -178,7 +177,6 @@ onMounted(async () => {
                 :items="priorityItems"
                 :rules="[requiredValidator]"
                 :hint="t('site.hints.priority')"
-                persistent-hint
                 prepend-inner-icon="mdi-priority-high"
               />
             </VCol>
@@ -187,8 +185,6 @@ onMounted(async () => {
                 v-model="siteForm.is_active"
                 :items="statusItems"
                 :label="t('site.fields.status')"
-                :hint="t('site.hints.status')"
-                persistent-hint
                 prepend-inner-icon="mdi-toggle-switch"
               />
             </VCol>
@@ -199,7 +195,6 @@ onMounted(async () => {
                 v-model="siteForm.rss"
                 :label="t('site.fields.rss')"
                 :hint="t('site.hints.rss')"
-                persistent-hint
                 prepend-inner-icon="mdi-rss"
               />
             </VCol>
@@ -209,7 +204,6 @@ onMounted(async () => {
                 class="num"
                 :label="t('site.fields.timeout')"
                 :hint="t('site.hints.timeout')"
-                persistent-hint
                 prepend-inner-icon="mdi-timer"
               />
             </VCol>
@@ -218,8 +212,6 @@ onMounted(async () => {
                 v-model="siteForm.downloader"
                 :label="t('site.fields.downloader')"
                 :items="downloaderOptions"
-                :hint="t('site.hints.downloader')"
-                persistent-hint
                 prepend-inner-icon="mdi-download"
               />
             </VCol>
@@ -245,8 +237,6 @@ onMounted(async () => {
                   <VTextarea
                     v-model="siteForm.cookie"
                     :label="t('site.fields.cookie')"
-                    :hint="t('site.hints.cookie')"
-                    persistent-hint
                     prepend-inner-icon="mdi-cookie"
                   />
                 </VCol>
@@ -254,8 +244,6 @@ onMounted(async () => {
                   <VTextField
                     v-model="siteForm.ua"
                     :label="t('site.fields.userAgent')"
-                    :hint="t('site.hints.userAgent')"
-                    persistent-hint
                     prepend-inner-icon="mdi-web-box"
                   />
                 </VCol>
@@ -267,8 +255,6 @@ onMounted(async () => {
                   <VTextField
                     v-model="siteForm.token"
                     :label="t('site.fields.authorization')"
-                    :hint="t('site.hints.authorization')"
-                    persistent-hint
                     prepend-inner-icon="mdi-key"
                   />
                 </VCol>
@@ -276,8 +262,6 @@ onMounted(async () => {
                   <VTextField
                     v-model="siteForm.apikey"
                     :label="t('site.fields.apiKey')"
-                    :hint="t('site.hints.apiKey')"
-                    persistent-hint
                     prepend-inner-icon="mdi-api"
                   />
                 </VCol>
@@ -297,7 +281,6 @@ onMounted(async () => {
                 :label="t('site.fields.limitInterval')"
                 :rules="[numberValidator]"
                 :hint="t('site.hints.limitInterval')"
-                persistent-hint
                 prepend-inner-icon="mdi-clock-outline"
               />
             </VCol>
@@ -308,7 +291,6 @@ onMounted(async () => {
                 :label="t('site.fields.limitCount')"
                 :rules="[numberValidator]"
                 :hint="t('site.hints.limitCount')"
-                persistent-hint
                 prepend-inner-icon="mdi-counter"
               />
             </VCol>
@@ -319,7 +301,6 @@ onMounted(async () => {
                 :label="t('site.fields.limitSeconds')"
                 :rules="[numberValidator]"
                 :hint="t('site.hints.limitSeconds')"
-                persistent-hint
                 prepend-inner-icon="mdi-timer-sand"
               />
             </VCol>
@@ -330,7 +311,6 @@ onMounted(async () => {
                 v-model="siteForm.proxy"
                 :label="t('site.fields.useProxy')"
                 :hint="t('site.hints.useProxy')"
-                persistent-hint
               />
             </VCol>
             <VCol cols="12" md="6">
@@ -338,7 +318,6 @@ onMounted(async () => {
                 v-model="siteForm.render"
                 :label="t('site.fields.browserSimulation')"
                 :hint="t('site.hints.browserSimulation')"
-                persistent-hint
               />
             </VCol>
           </VRow>

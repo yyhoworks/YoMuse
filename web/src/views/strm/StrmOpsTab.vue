@@ -62,10 +62,10 @@ function formatDeleteStatus(status: string) {
       <div class="ym-ops-box">
         <div>
           <div class="ym-ops-title">缺失 STRM 修复</div>
-          <div class="ym-ops-desc">核对索引与本地文件，先预览差异再补齐，不覆盖冲突。</div>
+          <div class="ym-ops-desc">比对索引并补齐缺失文件，不覆盖冲突。</div>
         </div>
         <div class="d-flex flex-wrap gap-2">
-          <VBtn size="small" variant="tonal" @click="emit('run-repair', true)">试运行</VBtn>
+          <VBtn size="small" variant="tonal" @click="emit('run-repair', true)">预览</VBtn>
           <VBtn size="small" color="primary" variant="flat" @click="emit('run-repair', false)">补齐缺失</VBtn>
         </div>
       </div>
@@ -113,7 +113,7 @@ function formatDeleteStatus(status: string) {
               {{ showAllHistory ? '收起历史记录' : `展开其余 ${historyDeletes.length - 5} 条历史记录` }}
             </VBtn>
           </div>
-          <div v-else class="ym-ops-desc">当前无待执行项（仅延迟移入云端回收站，不永久删除）。</div>
+          <div v-else class="ym-ops-desc">暂无待删任务，仅移入云端回收站。</div>
         </div>
       </div>
 
@@ -161,11 +161,11 @@ function formatDeleteStatus(status: string) {
       <div class="ym-ops-box">
         <div>
           <div class="ym-ops-title">历史数据导入</div>
-          <div class="ym-ops-desc">从 YoLink 或 MP3 无损迁移配置、账号与规则（继承原签名密钥）。</div>
+          <div class="ym-ops-desc">从 YoLink、MP3 或 Muvyo 导入配置与规则。</div>
         </div>
         <div>
           <VBtn size="small" variant="tonal" color="primary" @click="showDataMigration = !showDataMigration">
-            {{ showDataMigration ? '收起数据迁移面板' : '展开数据迁移面板' }}
+            {{ showDataMigration ? '收起迁移面板' : '展开迁移面板' }}
           </VBtn>
         </div>
       </div>

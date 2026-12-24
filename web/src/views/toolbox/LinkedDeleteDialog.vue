@@ -133,12 +133,12 @@ function formatTs(sec: number) {
     <VCard class="ym-tool-modal">
       <div class="ym-tool-modal-head">
         <div class="ym-tool-modal-heading">
-          <h2 class="ym-tool-modal-title">Emby 联动删除工作台</h2>
+          <h2 class="ym-tool-modal-title">Emby 联动删除</h2>
           <p class="ym-tool-modal-sub">
             {{
               workbench.strm_enabled
-                ? '共用 1 条 Emby Webhook 回调，按路径分流至「本地媒体联动（QB+TR）」与「网盘 STRM 延迟回收站」双轨'
-                : 'STRM 模块已关闭，当前仅运行本地媒体联动删除轨道（对齐 LinkedMediaDel · 支持 QB+TR）'
+                ? 'Emby 删片后按路径分流至本地联动或网盘延迟回收站'
+                : '当前仅运行本地媒体联动删除（STRM 模块已关闭）'
             }}
           </p>
         </div>
@@ -187,51 +187,48 @@ function formatTs(sec: number) {
         <template v-if="activeTab === 'local'">
           <section class="ym-form-group">
             <div class="ym-group-head">
-              <span class="ym-group-title">本地删除与下载器联动策略（对齐 LinkedMediaDel · 支持 QB &amp; TR）</span>
+              <span class="ym-group-title">本地删除与下载器联动</span>
               <span class="ym-group-tip">
-                当前下载器：{{ workbench.downloaders.map(d => `${d.name}(${d.type === 'transmission' ? 'TR' : 'QB'})`).join('、') || '尚未配置' }}
+                下载器：{{ workbench.downloaders.map(d => `${d.name}(${d.type === 'transmission' ? 'TR' : 'QB'})`).join('、') || '未配置' }}
               </span>
             </div>
             <div class="ym-toggle-list">
               <div class="ym-toggle-row">
                 <div class="ym-toggle-copy">
                   <div class="ym-toggle-label">启用本地媒体联动删除</div>
-                  <div class="ym-toggle-desc">收到 Emby 删片事件且命中本地整理历史时自动清理媒体库文件与副件</div>
                 </div>
                 <VSwitch v-model="form.local.enabled" color="primary" hide-details density="compact" />
               </div>
               <div class="ym-toggle-row">
                 <div class="ym-toggle-copy">
                   <div class="ym-toggle-label">同步删除下载源文件</div>
-                  <div class="ym-toggle-desc">同时删除整理记录对应的下载目录源文件并回收空父目录（默认关闭，按需开启）</div>
+                  <div class="ym-toggle-desc">默认关闭；开启后同时删源并清理空父目录</div>
                 </div>
                 <VSwitch v-model="form.local.del_source" color="primary" hide-details density="compact" />
               </div>
               <div class="ym-toggle-row">
                 <div class="ym-toggle-copy">
-                  <div class="ym-toggle-label">联动 qBittorrent / Transmission 停种与删种</div>
-                  <div class="ym-toggle-desc">多文件种子局部删除时自动暂停种子；种子内视频文件全部删完后自动删种（兼容辅种）</div>
+                  <div class="ym-toggle-label">联动下载器停种与删种</div>
+                  <div class="ym-toggle-desc">局部删片自动停种，全删后自动删种（兼容辅种）</div>
                 </div>
                 <VSwitch v-model="form.local.link_downloader" color="primary" hide-details density="compact" />
               </div>
               <div class="ym-toggle-row">
                 <div class="ym-toggle-copy">
-                  <div class="ym-toggle-label">尊重 QB 任务管家 H&amp;R 保护（防掉号）</div>
-                  <div class="ym-toggle-desc">关联种子命中 H&amp;R 考核记录或标签时，仅删媒体库并自动跳过删除源文件与删种</div>
+                  <div class="ym-toggle-label">避让 H&amp;R 考核种子</div>
+                  <div class="ym-toggle-desc">命中 H&amp;R 时仅删媒体库，不删源文件与种子</div>
                 </div>
                 <VSwitch v-model="form.local.respect_hr" color="primary" hide-details density="compact" />
               </div>
               <div class="ym-toggle-row">
                 <div class="ym-toggle-copy">
                   <div class="ym-toggle-label">防重新整理误删校验</div>
-                  <div class="ym-toggle-desc">发现更新的整理记录或目标文件仍在延迟期内被重新生成时自动跳过删源</div>
                 </div>
                 <VSwitch v-model="form.local.anti_reorg" color="primary" hide-details density="compact" />
               </div>
               <div class="ym-toggle-row">
                 <div class="ym-toggle-copy">
                   <div class="ym-toggle-label">完成后推送系统通知</div>
-                  <div class="ym-toggle-desc">推送本地联动清理摘要（含停种、删种与 H&amp;R 跳过说明）</div>
                 </div>
                 <VSwitch v-model="form.local.notify" color="primary" hide-details density="compact" />
               </div>
@@ -240,11 +237,11 @@ function formatTs(sec: number) {
 
           <section class="ym-form-group">
             <div class="ym-group-head">
-              <span class="ym-group-title">媒体库路径映射（Emby 路径 → YOMUSE 容器路径）</span>
+              <span class="ym-group-title">路径映射（Emby → YOMUSE）</span>
               <VBtn size="x-small" color="primary" variant="outlined" prepend-icon="mdi-plus" @click="addMapping">添加映射</VBtn>
             </div>
             <div v-if="form.local.path_mappings.length === 0" class="ym-empty-hint">
-              Emby 与 YOMUSE 挂载路径一致时可留空；若前缀不同，请添加如 <code>/media/movies</code> → <code>/vol1/media/movies</code>。
+              挂载路径一致时可留空；不同时填写前缀映射（如 <code>/media</code> → <code>/vol1/media</code>）。
             </div>
             <div v-else class="ym-mapping-list">
               <div v-for="(m, idx) in form.local.path_mappings" :key="idx" class="ym-mapping-row">
@@ -288,28 +285,27 @@ function formatTs(sec: number) {
         <template v-else-if="activeTab === 'cloud'">
           <section class="ym-form-group">
             <div class="ym-group-head">
-              <span class="ym-group-title">网盘 STRM 延迟回收站策略</span>
-              <span class="ym-group-tip">已开启联动的 STRM 规则：{{ workbench.stats.cloud_rules_enabled }} / {{ workbench.stats.cloud_rules_total }}</span>
+              <span class="ym-group-title">网盘 STRM 延迟回收站</span>
+              <span class="ym-group-tip">已启用规则：{{ workbench.stats.cloud_rules_enabled }} / {{ workbench.stats.cloud_rules_total }}</span>
             </div>
             <div class="ym-toggle-list">
               <div class="ym-toggle-row">
                 <div class="ym-toggle-copy">
                   <div class="ym-toggle-label">启用网盘 STRM 联动删除</div>
-                  <div class="ym-toggle-desc">仅对在「STRM 管理」中单独开启「联动删除」的规则生效，到期移入云端回收站</div>
+                  <div class="ym-toggle-desc">仅作用于开启联动的 STRM 规则，到期移入云端回收站</div>
                 </div>
                 <VSwitch v-model="form.cloud.enabled" color="primary" hide-details density="compact" />
               </div>
               <div class="ym-toggle-row">
                 <div class="ym-toggle-copy">
-                  <div class="ym-toggle-label">云端回收完成后推送通知</div>
-                  <div class="ym-toggle-desc">移入云端回收站后发送结果通知</div>
+                  <div class="ym-toggle-label">回收完成后推送通知</div>
                 </div>
                 <VSwitch v-model="form.cloud.notify" color="primary" hide-details density="compact" />
               </div>
             </div>
             <VTextField
               v-model.number="form.cloud.delay_seconds"
-              label="云端回收站延迟等待时长（秒，宽限期内可撤销）"
+              label="宽限延迟（秒，期间可撤销）"
               type="number"
               min="0"
               density="compact"

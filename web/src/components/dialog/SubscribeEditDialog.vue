@@ -405,8 +405,6 @@ onMounted(async () => {
                     <VTextField
                       v-model="subscribeForm.keyword"
                       :label="t('dialog.subscribeEdit.searchKeyword')"
-                      :hint="t('dialog.subscribeEdit.searchKeywordHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-magnify"
                     />
                   </VCol>
@@ -416,8 +414,6 @@ onMounted(async () => {
                       class="num"
                       :label="t('dialog.subscribeEdit.totalEpisode')"
                       :rules="[numberValidator]"
-                      :hint="t('dialog.subscribeEdit.totalEpisodeHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-playlist-play"
                     />
                   </VCol>
@@ -427,8 +423,6 @@ onMounted(async () => {
                       class="num"
                       :label="t('dialog.subscribeEdit.startEpisode')"
                       :rules="[numberValidator]"
-                      :hint="t('dialog.subscribeEdit.startEpisodeHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-play-circle-outline"
                     />
                   </VCol>
@@ -439,8 +433,6 @@ onMounted(async () => {
                       v-model="subscribeForm.quality"
                       :label="t('dialog.subscribeEdit.quality')"
                       :items="qualityOptions"
-                      :hint="t('dialog.subscribeEdit.qualityHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-quality-high"
                     />
                   </VCol>
@@ -449,8 +441,6 @@ onMounted(async () => {
                       v-model="subscribeForm.resolution"
                       :label="t('dialog.subscribeEdit.resolution')"
                       :items="resolutionOptions"
-                      :hint="t('dialog.subscribeEdit.resolutionHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-monitor"
                     />
                   </VCol>
@@ -459,8 +449,6 @@ onMounted(async () => {
                       v-model="subscribeForm.effect"
                       :label="t('dialog.subscribeEdit.effect')"
                       :items="effectOptions"
-                      :hint="t('dialog.subscribeEdit.effectHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-hdr"
                     />
                   </VCol>
@@ -472,9 +460,7 @@ onMounted(async () => {
                         v-model="subscribeForm.audio_quality"
                         :label="t('dialog.subscribeEdit.audioQuality')"
                         :items="audioQualityOptions"
-                        :hint="t('dialog.subscribeEdit.audioQualityHint')"
                         clearable
-                        persistent-hint
                         prepend-inner-icon="mdi-waveform"
                       />
                     </VCol>
@@ -483,9 +469,7 @@ onMounted(async () => {
                         v-model="subscribeForm.audio_format"
                         :label="t('dialog.subscribeEdit.audioFormat')"
                         :items="audioFormatOptions"
-                        :hint="t('dialog.subscribeEdit.audioFormatHint')"
                         clearable
-                        persistent-hint
                         prepend-inner-icon="mdi-file-music-outline"
                       />
                     </VCol>
@@ -494,9 +478,7 @@ onMounted(async () => {
                         v-model="subscribeForm.min_bitrate"
                         :label="t('dialog.subscribeEdit.minBitrate')"
                         :items="audioBitrateOptions"
-                        :hint="t('dialog.subscribeEdit.minBitrateHint')"
                         clearable
-                        persistent-hint
                         prepend-inner-icon="mdi-speedometer"
                       />
                     </VCol>
@@ -507,9 +489,7 @@ onMounted(async () => {
                         v-model="subscribeForm.min_bit_depth"
                         :label="t('dialog.subscribeEdit.minBitDepth')"
                         :items="audioBitDepthOptions"
-                        :hint="t('dialog.subscribeEdit.minBitDepthHint')"
                         clearable
-                        persistent-hint
                         prepend-inner-icon="mdi-numeric"
                       />
                     </VCol>
@@ -518,9 +498,7 @@ onMounted(async () => {
                         v-model="subscribeForm.min_sample_rate"
                         :label="t('dialog.subscribeEdit.minSampleRate')"
                         :items="audioSampleRateOptions"
-                        :hint="t('dialog.subscribeEdit.minSampleRateHint')"
                         clearable
-                        persistent-hint
                         prepend-inner-icon="mdi-sine-wave"
                       />
                     </VCol>
@@ -533,10 +511,9 @@ onMounted(async () => {
                       :items="selectSitesOptions"
                       chips
                       :label="t('dialog.subscribeEdit.subscribeSites')"
+                      :placeholder="t('dialog.subscribeEdit.subscribeSitesHint')"
                       multiple
                       clearable
-                      :hint="t('dialog.subscribeEdit.subscribeSitesHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-web"
                     />
                   </VCol>
@@ -551,7 +528,6 @@ onMounted(async () => {
                       ]"
                       :label="t('dialog.subscribeEdit.searchInterval')"
                       :hint="t('dialog.subscribeEdit.searchIntervalHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-timer-outline"
                     />
                   </VCol>
@@ -573,8 +549,6 @@ onMounted(async () => {
                       v-model="subscribeForm.downloader"
                       :items="downloaderOptions"
                       :label="t('dialog.subscribeEdit.downloader')"
-                      :hint="t('dialog.subscribeEdit.downloaderHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-download"
                     />
                   </VCol>
@@ -586,8 +560,8 @@ onMounted(async () => {
                       item-value="value"
                       :custom-filter="filterDownloadDirectoryOption"
                       :label="t('dialog.subscribeEdit.savePath')"
+                      :placeholder="t('dialog.subscribeEdit.savePathHint')"
                       :hint="t('dialog.subscribeEdit.savePathHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-folder"
                     >
                       <template #item="{ props: itemProps, item }">
@@ -606,7 +580,6 @@ onMounted(async () => {
                           ? t('dialog.subscribeEdit.musicBestVersionHint')
                           : t('dialog.subscribeEdit.bestVersionHint')
                       "
-                      persistent-hint
                     />
                   </VCol>
                   <VCol v-if="isTvSubscribe && subscribeForm.best_version" cols="12" md="4">
@@ -614,23 +587,18 @@ onMounted(async () => {
                       v-model="subscribeForm.best_version_full"
                       :label="t('dialog.subscribeEdit.bestVersionFull')"
                       :hint="t('dialog.subscribeEdit.bestVersionFullHint')"
-                      persistent-hint
                     />
                   </VCol>
                   <VCol v-if="!isMusicSubscribe" cols="12" md="4">
                     <VSwitch
                       v-model="subscribeForm.search_imdbid"
                       :label="t('dialog.subscribeEdit.searchImdbid')"
-                      :hint="t('dialog.subscribeEdit.searchImdbidHint')"
-                      persistent-hint
                     />
                   </VCol>
                   <VCol v-if="props.default" cols="12" md="4">
                     <VSwitch
                       v-model="subscribeForm.show_edit_dialog"
                       :label="t('dialog.subscribeEdit.showEditDialog')"
-                      :hint="t('dialog.subscribeEdit.showEditDialogHint')"
-                      persistent-hint
                     />
                   </VCol>
                 </VRow>
@@ -643,8 +611,8 @@ onMounted(async () => {
                     <VTextField
                       v-model="subscribeForm.include"
                       :label="t('dialog.subscribeEdit.include')"
+                      :placeholder="t('dialog.subscribeEdit.includeHint')"
                       :hint="t('dialog.subscribeEdit.includeHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-plus-circle-outline"
                     />
                   </VCol>
@@ -652,8 +620,8 @@ onMounted(async () => {
                     <VTextField
                       v-model="subscribeForm.exclude"
                       :label="t('dialog.subscribeEdit.exclude')"
+                      :placeholder="t('dialog.subscribeEdit.excludeHint')"
                       :hint="t('dialog.subscribeEdit.excludeHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-minus-circle-outline"
                     />
                   </VCol>
@@ -667,8 +635,6 @@ onMounted(async () => {
                       multiple
                       clearable
                       :label="t('dialog.subscribeEdit.filterGroups')"
-                      :hint="t('dialog.subscribeEdit.filterGroupsHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-filter"
                     />
                   </VCol>
@@ -679,7 +645,6 @@ onMounted(async () => {
                       :item-props="episodeGroupItemProps"
                       :label="t('dialog.subscribeEdit.episodeGroup')"
                       :hint="t('dialog.subscribeEdit.episodeGroupHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-view-list"
                     />
                   </VCol>
@@ -688,8 +653,6 @@ onMounted(async () => {
                       v-model="subscribeForm.season"
                       :items="seasonItems"
                       :label="t('dialog.subscribeEdit.season')"
-                      :hint="t('dialog.subscribeEdit.seasonHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-calendar"
                     />
                   </VCol>
@@ -697,8 +660,7 @@ onMounted(async () => {
                     <VTextField
                       v-model="subscribeForm.media_category"
                       :label="t('dialog.subscribeEdit.mediaCategory')"
-                      :hint="t('dialog.subscribeEdit.mediaCategoryHint')"
-                      persistent-hint
+                      :placeholder="t('dialog.subscribeEdit.mediaCategoryHint')"
                       prepend-inner-icon="mdi-tag"
                     />
                   </VCol>
@@ -709,7 +671,6 @@ onMounted(async () => {
                       v-model="subscribeForm.custom_words"
                       :label="t('dialog.subscribeEdit.customWords')"
                       :hint="t('dialog.subscribeEdit.customWordsHint')"
-                      persistent-hint
                       :placeholder="t('dialog.subscribeEdit.customWordsPlaceholder')"
                       prepend-inner-icon="mdi-text"
                     />

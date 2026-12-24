@@ -259,7 +259,6 @@ useSilentSettingRefresh(() => loadPageData(true), {
       <VCard>
         <VCardItem>
           <VCardTitle>{{ t('setting.subscribe.basicSettings') }}</VCardTitle>
-          <VCardSubtitle>{{ t('setting.subscribe.basicSettingsDesc') }}</VCardSubtitle>
         </VCardItem>
         <VCardText>
           <VForm>
@@ -270,7 +269,6 @@ useSilentSettingRefresh(() => loadPageData(true), {
                   :items="subscribeModeItems"
                   :label="t('setting.subscribe.mode')"
                   :hint="t('setting.subscribe.modeHint')"
-                  persistent-hint
                   prepend-inner-icon="mdi-cog"
                 />
               </VCol>
@@ -280,7 +278,6 @@ useSilentSettingRefresh(() => loadPageData(true), {
                   :items="rssIntervalItems"
                   :label="t('setting.subscribe.rssInterval')"
                   :hint="t('setting.subscribe.rssIntervalHint')"
-                  persistent-hint
                   prepend-inner-icon="mdi-timer"
                 />
               </VCol>
@@ -292,8 +289,6 @@ useSilentSettingRefresh(() => loadPageData(true), {
                   multiple
                   clearable
                   :label="t('setting.subscribe.filterRuleGroup')"
-                  :hint="t('setting.subscribe.filterRuleGroupHint')"
-                  persistent-hint
                   prepend-inner-icon="mdi-filter"
                 />
               </VCol>
@@ -305,8 +300,6 @@ useSilentSettingRefresh(() => loadPageData(true), {
                   multiple
                   clearable
                   :label="t('setting.subscribe.bestVersionRuleGroup')"
-                  :hint="t('setting.subscribe.bestVersionRuleGroupHint')"
-                  persistent-hint
                   prepend-inner-icon="mdi-star"
                 />
               </VCol>
@@ -327,7 +320,6 @@ useSilentSettingRefresh(() => loadPageData(true), {
                   v-model="SystemSettings.Basic.SUBSCRIBE_SEARCH"
                   :label="t('setting.subscribe.timedSearch')"
                   :hint="t('setting.subscribe.timedSearchHint')"
-                  persistent-hint
                 />
               </VCol>
               <VCol v-if="SystemSettings.Basic.SUBSCRIBE_SEARCH" cols="12" md="6">
@@ -335,8 +327,6 @@ useSilentSettingRefresh(() => loadPageData(true), {
                   v-model="SystemSettings.Basic.SUBSCRIBE_SEARCH_INTERVAL"
                   :items="subscribeSearchIntervalItems"
                   :label="t('setting.subscribe.searchInterval')"
-                  :hint="t('setting.subscribe.searchIntervalHint')"
-                  persistent-hint
                   prepend-inner-icon="mdi-timer"
                 />
               </VCol>
@@ -345,7 +335,6 @@ useSilentSettingRefresh(() => loadPageData(true), {
                   v-model="SystemSettings.Basic.LOCAL_EXISTS_SEARCH"
                   :label="t('setting.subscribe.checkLocalMedia')"
                   :hint="t('setting.subscribe.checkLocalMediaHint')"
-                  persistent-hint
                 />
               </VCol>
             </VRow>

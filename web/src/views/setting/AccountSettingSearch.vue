@@ -233,7 +233,6 @@ useSilentSettingRefresh(() => loadPageData(true), {
       <VCard>
         <VCardItem>
           <VCardTitle>{{ t('setting.search.basicSettings') }}</VCardTitle>
-          <VCardSubtitle>{{ t('setting.search.basicSettingsDesc') }}</VCardSubtitle>
         </VCardItem>
         <VCardText>
           <VRow>
@@ -246,7 +245,6 @@ useSilentSettingRefresh(() => loadPageData(true), {
                 :items="mediaSourcesDict"
                 :label="t('setting.search.mediaSource')"
                 :hint="t('setting.search.mediaSourceHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-database-search"
               />
             </VCol>
@@ -258,8 +256,6 @@ useSilentSettingRefresh(() => loadPageData(true), {
                 chips
                 :items="filterRuleGroupOptions"
                 :label="t('setting.search.filterRuleGroup')"
-                :hint="t('setting.search.filterRuleGroupHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-filter"
               />
             </VCol>
@@ -269,9 +265,8 @@ useSilentSettingRefresh(() => loadPageData(true), {
               <VTextField
                 v-model="SystemSettings.Basic.TORRENT_TAG"
                 :label="t('setting.search.downloadLabel')"
-                placeholder="MOVIEPILOT"
+                placeholder="YOMUSE"
                 :hint="t('setting.search.downloadLabelHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-tag"
               />
             </VCol>
@@ -280,7 +275,6 @@ useSilentSettingRefresh(() => loadPageData(true), {
                 v-model="SystemSettings.Basic.SEARCH_MULTIPLE_NAME"
                 :label="t('setting.search.multipleNameSearch')"
                 :hint="t('setting.search.multipleNameSearchHint')"
-                persistent-hint
               />
             </VCol>
           </VRow>

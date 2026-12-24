@@ -86,11 +86,10 @@ function chipColor(tone: GuardWatchItem['badge_tone']): string {
           {{ opt.label }} ({{ opt.count }})
         </button>
       </div>
-      <span class="ym-watch-hint">支持单条快捷干预，无需修改全局策略</span>
     </div>
 
     <div v-if="filteredItems.length === 0" class="ym-watch-empty">
-      当前筛选分类下暂无受控订阅或坏种黑名单记录。
+      暂无记录。
     </div>
 
     <div v-else class="ym-watch-list">

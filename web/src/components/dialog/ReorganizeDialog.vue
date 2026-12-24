@@ -2213,7 +2213,6 @@ onUnmounted(() => {
                       :label="t('dialog.reorganize.targetStorage')"
                       :placeholder="t('dialog.reorganize.targetPathPlaceholder')"
                       :hint="t('dialog.reorganize.targetStorageHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-harddisk"
                     />
                   </VCol>
@@ -2223,7 +2222,6 @@ onUnmounted(() => {
                       :label="t('dialog.reorganize.transferType')"
                       :items="manualTransferTypeOptions"
                       :hint="t('dialog.reorganize.transferTypeHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-swap-horizontal"
                     />
                   </VCol>
@@ -2238,7 +2236,6 @@ onUnmounted(() => {
                       :label="t('dialog.reorganize.targetPath')"
                       :placeholder="t('dialog.reorganize.targetPathPlaceholder')"
                       :hint="t('dialog.reorganize.targetPathHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-folder-outline"
                     />
                     <VAlert
@@ -2305,7 +2302,6 @@ onUnmounted(() => {
                         ])
                       "
                       :hint="t('dialog.reorganize.mediaTypeHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-movie-open"
                     />
                   </VCol>
@@ -2315,7 +2311,6 @@ onUnmounted(() => {
                       :items="mediaSourceItems"
                       :label="t('dialog.reorganize.mediaSource')"
                       :hint="t('dialog.reorganize.mediaSourceHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-database-search"
                     />
                   </VCol>
@@ -2329,7 +2324,6 @@ onUnmounted(() => {
                         { title: t('dialog.reorganize.artistCollection'), value: 'artist_collection' },
                       ]"
                       :hint="t('dialog.reorganize.musicEntityHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-music-box-multiple"
                     />
                   </VCol>
@@ -2344,7 +2338,6 @@ onUnmounted(() => {
                       :rules="[validateMediaId]"
                       append-inner-icon="mdi-magnify"
                       :hint="t('dialog.reorganize.mediaIdHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-identifier"
                       @click:append-inner="mediaSelectorDialog = true"
                     />
@@ -2358,7 +2351,6 @@ onUnmounted(() => {
                       :rules="[validateMusicBrainzReleaseId]"
                       autocomplete="off"
                       clearable
-                      persistent-hint
                       prepend-inner-icon="mdi-album"
                     />
                   </VCol>
@@ -2380,7 +2372,6 @@ onUnmounted(() => {
                       v-model="transferForm.music_cue_enable"
                       :label="t('dialog.reorganize.musicCueEnable')"
                       :hint="t('dialog.reorganize.musicCueEnableHint')"
-                      persistent-hint
                       :disabled="transferSubmitting || hasAcceptedSubmission"
                     />
                   </VCol>
@@ -2396,7 +2387,6 @@ onUnmounted(() => {
                         { title: t('dialog.reorganize.musicTrackMatchSequential'), value: 'sequential' },
                       ]"
                       :hint="t('dialog.reorganize.musicTrackMatchHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-playlist-check"
                     />
                     <VAlert
@@ -2414,7 +2404,6 @@ onUnmounted(() => {
                       :label="t('dialog.reorganize.musicTargetPath')"
                       :hint="t('dialog.reorganize.musicTargetPathHint')"
                       clearable
-                      persistent-hint
                       prepend-inner-icon="mdi-folder-edit-outline"
                     />
                   </VCol>
@@ -2425,7 +2414,6 @@ onUnmounted(() => {
                       v-model="customMusicReleasePreference"
                       :label="t('dialog.reorganize.musicReleasePreferenceOverride')"
                       :hint="t('dialog.reorganize.musicReleasePreferenceOverrideHint')"
-                      persistent-hint
                     />
                   </VCol>
                   <VCol cols="12" md="6">
@@ -2438,7 +2426,6 @@ onUnmounted(() => {
                       multiple
                       chips
                       closable-chips
-                      persistent-hint
                       prepend-inner-icon="mdi-earth"
                       @update:model-value="
                         (value: string[]) => (transferForm.music_release_regions = value.slice(0, 3))
@@ -2455,7 +2442,6 @@ onUnmounted(() => {
                       multiple
                       chips
                       closable-chips
-                      persistent-hint
                       prepend-inner-icon="mdi-translate"
                       @update:model-value="
                         (value: string[]) => (transferForm.music_release_scripts = value.slice(0, 3))
@@ -2477,7 +2463,6 @@ onUnmounted(() => {
                       :label="t('dialog.reorganize.episodeGroup')"
                       :placeholder="t('dialog.reorganize.episodeGroupPlaceholder')"
                       :hint="t('dialog.reorganize.episodeGroupHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-view-list"
                     />
                   </VCol>
@@ -2487,7 +2472,6 @@ onUnmounted(() => {
                       :label="t('dialog.reorganize.season')"
                       :items="seasonItems"
                       :hint="t('dialog.reorganize.seasonHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-calendar"
                     />
                   </VCol>
@@ -2498,7 +2482,6 @@ onUnmounted(() => {
                       :label="t('dialog.reorganize.episodeDetail')"
                       :placeholder="t('dialog.reorganize.episodeDetailPlaceholder')"
                       :hint="t('dialog.reorganize.episodeDetailHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-playlist-play"
                     />
                   </VCol>
@@ -2508,7 +2491,6 @@ onUnmounted(() => {
                       :label="t('dialog.reorganize.episodeFormat')"
                       :placeholder="t('dialog.reorganize.episodeFormatPlaceholder')"
                       :hint="t('dialog.reorganize.episodeFormatHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-format-text"
                     >
                       <template #append-inner>
@@ -2541,7 +2523,6 @@ onUnmounted(() => {
                       :label="t('dialog.reorganize.episodeOffset')"
                       :placeholder="t('dialog.reorganize.episodeOffsetPlaceholder')"
                       :hint="t('dialog.reorganize.episodeOffsetHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-numeric"
                     />
                   </VCol>
@@ -2553,7 +2534,6 @@ onUnmounted(() => {
                       :label="t('dialog.reorganize.episodePart')"
                       :placeholder="t('dialog.reorganize.episodePartPlaceholder')"
                       :hint="t('dialog.reorganize.episodePartHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-file-multiple"
                     />
                   </VCol>
@@ -2565,7 +2545,6 @@ onUnmounted(() => {
                       :rules="[numberValidator]"
                       placeholder="0"
                       :hint="t('dialog.reorganize.minFileSizeHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-file-document-outline"
                     />
                   </VCol>
@@ -2576,7 +2555,6 @@ onUnmounted(() => {
                       v-model="transferForm.library_type_folder"
                       :label="t('dialog.reorganize.typeFolderOption')"
                       :hint="t('dialog.reorganize.typeFolderHint')"
-                      persistent-hint
                     />
                   </VCol>
                   <VCol cols="12" md="6">
@@ -2584,7 +2562,6 @@ onUnmounted(() => {
                       v-model="transferForm.library_category_folder"
                       :label="t('dialog.reorganize.categoryFolderOption')"
                       :hint="t('dialog.reorganize.categoryFolderHint')"
-                      persistent-hint
                     />
                   </VCol>
                   <VCol cols="12" md="6">
@@ -2592,7 +2569,6 @@ onUnmounted(() => {
                       :model-value="effectiveScrape"
                       :label="t('dialog.reorganize.scrapeOption')"
                       :hint="t('dialog.reorganize.scrapeHint')"
-                      persistent-hint
                       @update:model-value="setScrape"
                     />
                   </VCol>
@@ -2601,7 +2577,6 @@ onUnmounted(() => {
                       v-model="transferForm.from_history"
                       :label="t('dialog.reorganize.fromHistoryOption')"
                       :hint="t('dialog.reorganize.fromHistoryHint')"
-                      persistent-hint
                     />
                   </VCol>
                 </VRow>

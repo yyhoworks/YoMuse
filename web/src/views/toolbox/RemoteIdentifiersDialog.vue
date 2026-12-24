@@ -53,8 +53,8 @@ function fillRecommended() {
     <VCard class="ym-tool-modal">
       <div class="ym-tool-modal-head">
         <div class="ym-tool-modal-heading">
-          <h2 class="ym-tool-modal-title">远程识别词同步工作台</h2>
-          <p class="ym-tool-modal-sub">支持 GitHub Raw / JSON 词表索引 / Etherpad 自动导出，按分隔线安全覆盖并实时热加载 Rust WASM 识别核</p>
+          <h2 class="ym-tool-modal-title">远程识别词同步</h2>
+          <p class="ym-tool-modal-sub">支持 TXT、JSON 词表索引与 Etherpad，同步时保留本地手写词条</p>
         </div>
         <VBtn icon="mdi-close" size="small" color="default" variant="text" aria-label="关闭" @click="emit('update:modelValue', false)" />
       </div>
@@ -91,28 +91,25 @@ function fillRecommended() {
         <template v-if="activeTab === 'config'">
           <section class="ym-form-group">
             <div class="ym-group-head">
-              <span class="ym-group-title">同步策略（对齐 RemoteIdentifiers v2.4.1）</span>
-              <span class="ym-group-tip">全部源失败时自动 fail-closed，保留现有识别词不清空</span>
+              <span class="ym-group-title">同步策略</span>
+              <span class="ym-group-tip">全部源失败时保留现有词条不清空</span>
             </div>
             <div class="ym-toggle-list">
               <div class="ym-toggle-row">
                 <div class="ym-toggle-copy">
-                  <div class="ym-toggle-label">启用定时远程识别词同步</div>
-                  <div class="ym-toggle-desc">按下方 Cron 定时拉取远端词表并热更新识别引擎</div>
+                  <div class="ym-toggle-label">启用定时同步</div>
                 </div>
                 <VSwitch v-model="form.enabled" color="primary" hide-details density="compact" />
               </div>
               <div class="ym-toggle-row">
                 <div class="ym-toggle-copy">
                   <div class="ym-toggle-label">过滤空白行</div>
-                  <div class="ym-toggle-desc">写入远端词条时自动忽略空行，保留本地注释与分区标记</div>
                 </div>
                 <VSwitch v-model="form.filter_blank" color="primary" hide-details density="compact" />
               </div>
               <div class="ym-toggle-row">
                 <div class="ym-toggle-copy">
-                  <div class="ym-toggle-label">拉取远端词表时使用系统代理</div>
-                  <div class="ym-toggle-desc">复用设定中的 PROXY_HOST 访问 GitHub Raw 等海外词表源</div>
+                  <div class="ym-toggle-label">拉取时使用系统代理</div>
                 </div>
                 <VSwitch v-model="form.use_proxy" color="primary" hide-details density="compact" />
               </div>
@@ -139,7 +136,7 @@ function fillRecommended() {
               placeholder="支持 GitHub raw TXT、.json 词表映射索引（词表名 -> URL）、Etherpad 链接（自动补 /export/txt）"
             />
             <div class="ym-wb-note">
-              分区覆盖机制：系统通过 <code class="ym-inline-code">{{ data.preview.marker }}</code> 将本地手写词与远端词隔离；每次同步仅整段替换分隔线之后的远端部分。
+              同步仅替换分隔线 <code class="ym-inline-code">{{ data.preview.marker }}</code> 之后的远端部分，上方手写词原样保留。
             </div>
           </section>
 

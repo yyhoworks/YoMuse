@@ -428,7 +428,6 @@ onMounted(() => {
                 multiple
                 clearable
                 chips
-                persistent-hint
                 prepend-inner-icon="mdi-bell-outline"
               />
             </VCol>
@@ -440,7 +439,6 @@ onMounted(() => {
                 :label="t('notification.name')"
                 :placeholder="t('notification.name')"
                 :hint="t('notification.nameHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-label"
               />
             </VCol>
@@ -450,7 +448,6 @@ onMounted(() => {
                 :disabled="saving || isConnectionFieldLocked('WECHAT_MODE')"
                 :label="t('notification.wechat.useBotMode')"
                 :hint="t('notification.wechat.useBotModeHint')"
-                persistent-hint
                 color="primary"
               />
             </VCol>
@@ -461,7 +458,6 @@ onMounted(() => {
                   :disabled="saving || isConnectionFieldLocked('WECHAT_BOT_ID')"
                   :label="t('notification.wechat.botId')"
                   :hint="t('notification.wechat.botIdHint')"
-                  persistent-hint
                   prepend-inner-icon="mdi-robot"
                 />
               </VCol>
@@ -473,7 +469,6 @@ onMounted(() => {
                   :placeholder="connectionFieldPlaceholder('WECHAT_BOT_SECRET')"
                   :persistent-placeholder="isConnectionFieldConfigured('WECHAT_BOT_SECRET')"
                   :hint="t('notification.wechat.botSecretHint')"
-                  persistent-hint
                   prepend-inner-icon="mdi-key"
                 />
               </VCol>
@@ -484,7 +479,6 @@ onMounted(() => {
                   :label="t('notification.wechat.botChatId')"
                   :placeholder="t('notification.wechat.botChatIdPlaceholder')"
                   :hint="t('notification.wechat.botChatIdHint')"
-                  persistent-hint
                   prepend-inner-icon="mdi-chat-processing"
                 />
               </VCol>
@@ -494,7 +488,6 @@ onMounted(() => {
                   :disabled="saving || isConnectionFieldLocked('WECHAT_BOT_WS_URL')"
                   :label="t('notification.wechat.botWsUrl')"
                   :hint="t('notification.wechat.botWsUrlHint')"
-                  persistent-hint
                   prepend-inner-icon="mdi-lan-connect"
                 />
               </VCol>
@@ -506,7 +499,6 @@ onMounted(() => {
                   :disabled="saving || isConnectionFieldLocked('WECHAT_CORPID')"
                   :label="t('notification.wechat.corpId')"
                   :hint="t('notification.wechat.corpIdHint')"
-                  persistent-hint
                   prepend-inner-icon="mdi-domain"
                 />
               </VCol>
@@ -516,7 +508,6 @@ onMounted(() => {
                   :disabled="saving || isConnectionFieldLocked('WECHAT_APP_ID')"
                   :label="t('notification.wechat.appId')"
                   :hint="t('notification.wechat.appIdHint')"
-                  persistent-hint
                   prepend-inner-icon="mdi-application"
                 />
               </VCol>
@@ -526,7 +517,6 @@ onMounted(() => {
                   :disabled="saving || isConnectionFieldLocked('WECHAT_PROXY')"
                   :label="t('notification.wechat.proxy')"
                   :hint="t('notification.wechat.proxyHint')"
-                  persistent-hint
                   prepend-inner-icon="mdi-server-network"
                 />
               </VCol>
@@ -538,7 +528,6 @@ onMounted(() => {
                   :placeholder="connectionFieldPlaceholder('WECHAT_TOKEN')"
                   :persistent-placeholder="isConnectionFieldConfigured('WECHAT_TOKEN')"
                   :hint="t('notification.wechat.tokenHint')"
-                  persistent-hint
                   prepend-inner-icon="mdi-key-variant"
                 />
               </VCol>
@@ -550,7 +539,6 @@ onMounted(() => {
                   :placeholder="connectionFieldPlaceholder('WECHAT_ENCODING_AESKEY')"
                   :persistent-placeholder="isConnectionFieldConfigured('WECHAT_ENCODING_AESKEY')"
                   :hint="t('notification.wechat.encodingAesKeyHint')"
-                  persistent-hint
                   prepend-inner-icon="mdi-lock"
                 />
               </VCol>
@@ -567,7 +555,6 @@ onMounted(() => {
                     :placeholder="connectionFieldPlaceholder('WECHAT_APP_SECRET')"
                     :persistent-placeholder="isConnectionFieldConfigured('WECHAT_APP_SECRET')"
                     :hint="t('notification.wechat.appSecretHint')"
-                    persistent-hint
                     prepend-inner-icon="mdi-key"
                   />
                 </slot>
@@ -582,7 +569,6 @@ onMounted(() => {
                   :label="t('notification.name')"
                   :placeholder="t('notification.name')"
                   :hint="t('notification.nameHint')"
-                  persistent-hint
                   prepend-inner-icon="mdi-label"
                 />
               </VCol>
@@ -592,7 +578,6 @@ onMounted(() => {
                   :disabled="saving || isConnectionFieldLocked('WECHATCLAWBOT_BASE_URL')"
                   :label="t('notification.wechatclawbot.baseUrl')"
                   :hint="t('notification.wechatclawbot.baseUrlHint')"
-                  persistent-hint
                   prepend-inner-icon="mdi-web"
                 />
               </VCol>
@@ -603,7 +588,6 @@ onMounted(() => {
                   :label="t('notification.wechatclawbot.defaultTarget')"
                   :placeholder="t('notification.wechatclawbot.defaultTargetPlaceholder')"
                   :hint="t('notification.wechatclawbot.defaultTargetHint')"
-                  persistent-hint
                   prepend-inner-icon="mdi-account-arrow-right"
                 />
               </VCol>
@@ -613,7 +597,6 @@ onMounted(() => {
                   :disabled="saving || isConnectionFieldLocked('WECHATCLAWBOT_POLL_TIMEOUT')"
                   :label="t('notification.wechatclawbot.pollTimeout')"
                   :hint="t('notification.wechatclawbot.pollTimeoutHint')"
-                  persistent-hint
                   type="number"
                   prepend-inner-icon="mdi-timer-outline"
                 />
@@ -711,7 +694,6 @@ onMounted(() => {
                 :label="t('notification.name')"
                 :placeholder="t('notification.name')"
                 :hint="t('notification.nameHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-label"
               />
             </VCol>
@@ -721,7 +703,6 @@ onMounted(() => {
                 :disabled="saving || isConnectionFieldLocked('FEISHU_APP_ID')"
                 :label="t('notification.feishu.appId')"
                 :hint="t('notification.feishu.appIdHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-application"
               />
             </VCol>
@@ -733,7 +714,6 @@ onMounted(() => {
                 :placeholder="connectionFieldPlaceholder('FEISHU_APP_SECRET')"
                 :persistent-placeholder="isConnectionFieldConfigured('FEISHU_APP_SECRET')"
                 :hint="t('notification.feishu.appSecretHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-key"
               />
             </VCol>
@@ -744,7 +724,6 @@ onMounted(() => {
                 :label="t('notification.feishu.openId')"
                 :placeholder="t('notification.feishu.openIdPlaceholder')"
                 :hint="t('notification.feishu.openIdHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-account"
               />
             </VCol>
@@ -755,7 +734,6 @@ onMounted(() => {
                 :label="t('notification.feishu.chatId')"
                 :placeholder="t('notification.feishu.chatIdPlaceholder')"
                 :hint="t('notification.feishu.chatIdHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-chat-processing"
               />
             </VCol>
@@ -765,7 +743,6 @@ onMounted(() => {
                 :disabled="saving || isConnectionFieldLocked('FEISHU_VERIFICATION_TOKEN')"
                 :label="t('notification.feishu.verificationToken')"
                 :hint="t('notification.feishu.verificationTokenHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-shield-key"
               />
             </VCol>
@@ -775,7 +752,6 @@ onMounted(() => {
                 :disabled="saving || isConnectionFieldLocked('FEISHU_ENCRYPT_KEY')"
                 :label="t('notification.feishu.encryptKey')"
                 :hint="t('notification.feishu.encryptKeyHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-lock"
               />
             </VCol>
@@ -787,7 +763,6 @@ onMounted(() => {
                 :label="t('notification.name')"
                 :placeholder="t('notification.name')"
                 :hint="t('notification.nameHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-label"
               />
             </VCol>
@@ -798,7 +773,6 @@ onMounted(() => {
                 :label="t('notification.telegram.apiUrl')"
                 :placeholder="t('notification.telegram.apiUrlPlaceholder')"
                 :hint="t('notification.telegram.apiUrlHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-web"
               />
             </VCol>
@@ -808,7 +782,6 @@ onMounted(() => {
                 :disabled="saving || isConnectionFieldLocked('TELEGRAM_CHAT_ID')"
                 :label="t('notification.telegram.chatId')"
                 :hint="t('notification.telegram.chatIdHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-chat"
               />
             </VCol>
@@ -818,7 +791,6 @@ onMounted(() => {
                 :disabled="saving || isConnectionFieldLocked('TELEGRAM_TOPIC_ID')"
                 :label="t('notification.telegram.topicId')"
                 :hint="t('notification.telegram.topicIdHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-forum"
               />
             </VCol>
@@ -835,7 +807,6 @@ onMounted(() => {
                   :placeholder="connectionFieldPlaceholder('TELEGRAM_TOKEN')"
                   :persistent-placeholder="isConnectionFieldConfigured('TELEGRAM_TOKEN')"
                   :hint="t('notification.telegram.tokenHint')"
-                  persistent-hint
                   prepend-inner-icon="mdi-key"
                 />
               </slot>
@@ -848,7 +819,6 @@ onMounted(() => {
                 :label="t('notification.name')"
                 :placeholder="t('notification.name')"
                 :hint="t('notification.nameHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-label"
               />
             </VCol>
@@ -862,7 +832,6 @@ onMounted(() => {
                 "
                 :persistent-placeholder="isConnectionFieldConfigured('SLACK_APP_TOKEN')"
                 :hint="t('notification.slack.appTokenHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-application"
               />
             </VCol>
@@ -873,7 +842,6 @@ onMounted(() => {
                 :label="t('notification.slack.channel')"
                 :placeholder="t('notification.slack.channelPlaceholder')"
                 :hint="t('notification.slack.channelHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-pound"
               />
             </VCol>
@@ -892,7 +860,6 @@ onMounted(() => {
                   "
                   :persistent-placeholder="isConnectionFieldConfigured('SLACK_OAUTH_TOKEN')"
                   :hint="t('notification.slack.oauthTokenHint')"
-                  persistent-hint
                   prepend-inner-icon="mdi-key"
                 />
               </slot>
@@ -905,7 +872,6 @@ onMounted(() => {
                 :label="t('notification.name')"
                 :placeholder="t('notification.name')"
                 :hint="t('notification.nameHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-label"
               />
             </VCol>
@@ -917,7 +883,6 @@ onMounted(() => {
                 :placeholder="connectionFieldPlaceholder('DISCORD_BOT_TOKEN')"
                 :persistent-placeholder="isConnectionFieldConfigured('DISCORD_BOT_TOKEN')"
                 :hint="t('notification.discord.botTokenHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-key-variant"
               />
             </VCol>
@@ -928,7 +893,6 @@ onMounted(() => {
                 :label="t('notification.discord.guildId')"
                 :placeholder="t('notification.discord.guildIdPlaceholder')"
                 :hint="t('notification.discord.guildIdHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-pound"
               />
             </VCol>
@@ -939,7 +903,6 @@ onMounted(() => {
                 :label="t('notification.discord.channelId')"
                 :placeholder="t('notification.discord.channelIdPlaceholder')"
                 :hint="t('notification.discord.channelIdHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-pound-box"
               />
             </VCol>
@@ -951,7 +914,6 @@ onMounted(() => {
                 :label="t('notification.name')"
                 :placeholder="t('notification.name')"
                 :hint="t('notification.nameHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-label"
               />
             </VCol>
@@ -963,7 +925,6 @@ onMounted(() => {
                 :placeholder="connectionFieldPlaceholder('SYNOLOGYCHAT_WEBHOOK')"
                 :persistent-placeholder="isConnectionFieldConfigured('SYNOLOGYCHAT_WEBHOOK')"
                 :hint="t('notification.synologychat.webhookHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-webhook"
               />
             </VCol>
@@ -975,7 +936,6 @@ onMounted(() => {
                 :placeholder="connectionFieldPlaceholder('SYNOLOGYCHAT_TOKEN')"
                 :persistent-placeholder="isConnectionFieldConfigured('SYNOLOGYCHAT_TOKEN')"
                 :hint="t('notification.synologychat.tokenHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-key"
               />
             </VCol>
@@ -985,7 +945,6 @@ onMounted(() => {
                 :disabled="saving || isConnectionFieldLocked('SYNOLOGYCHAT_DETAIL_LINK')"
                 :label="t('notification.synologychat.detailLink')"
                 :hint="t('notification.synologychat.detailLinkHint')"
-                persistent-hint
               />
             </VCol>
           </VRow>
@@ -996,7 +955,6 @@ onMounted(() => {
                 :label="t('notification.name')"
                 :placeholder="t('notification.name')"
                 :hint="t('notification.nameHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-label"
               />
             </VCol>
@@ -1008,7 +966,6 @@ onMounted(() => {
                 :placeholder="connectionFieldPlaceholder('DINGTALK_WEBHOOK')"
                 :persistent-placeholder="isConnectionFieldConfigured('DINGTALK_WEBHOOK')"
                 :hint="t('notification.dingtalk.webhookHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-webhook"
               />
             </VCol>
@@ -1020,7 +977,6 @@ onMounted(() => {
                 :placeholder="connectionFieldPlaceholder('DINGTALK_SECRET')"
                 :persistent-placeholder="isConnectionFieldConfigured('DINGTALK_SECRET')"
                 :hint="t('notification.dingtalk.secretHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-shield-key"
                 type="password"
               />
@@ -1033,7 +989,6 @@ onMounted(() => {
                 :label="t('notification.name')"
                 :placeholder="t('notification.name')"
                 :hint="t('notification.nameHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-label"
               />
             </VCol>
@@ -1043,7 +998,6 @@ onMounted(() => {
                 :disabled="saving || isConnectionFieldLocked('VOCECHAT_HOST')"
                 :label="t('notification.vocechat.host')"
                 :hint="t('notification.vocechat.hostHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-server"
               />
             </VCol>
@@ -1055,7 +1009,6 @@ onMounted(() => {
                 :placeholder="connectionFieldPlaceholder('VOCECHAT_API_KEY')"
                 :persistent-placeholder="isConnectionFieldConfigured('VOCECHAT_API_KEY')"
                 :hint="t('notification.vocechat.apiKeyHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-key"
               />
             </VCol>
@@ -1066,7 +1019,6 @@ onMounted(() => {
                 :label="t('notification.vocechat.channelId')"
                 :placeholder="t('notification.vocechat.channelIdPlaceholder')"
                 :hint="t('notification.vocechat.channelIdHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-pound"
               />
             </VCol>
@@ -1078,7 +1030,6 @@ onMounted(() => {
                 :label="t('notification.name')"
                 :placeholder="t('notification.name')"
                 :hint="t('notification.nameHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-label"
               />
             </VCol>
@@ -1088,7 +1039,6 @@ onMounted(() => {
                 :disabled="saving || isConnectionFieldLocked('QQ_APP_ID')"
                 :label="t('notification.qqbot.appId')"
                 :hint="t('notification.qqbot.appIdHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-application"
               />
             </VCol>
@@ -1100,7 +1050,6 @@ onMounted(() => {
                 :placeholder="connectionFieldPlaceholder('QQ_APP_SECRET')"
                 :persistent-placeholder="isConnectionFieldConfigured('QQ_APP_SECRET')"
                 :hint="t('notification.qqbot.appSecretHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-key"
               />
             </VCol>
@@ -1111,7 +1060,6 @@ onMounted(() => {
                 :label="t('notification.qqbot.openId')"
                 :placeholder="t('notification.qqbot.openIdPlaceholder')"
                 :hint="t('notification.qqbot.openIdHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-account"
               />
             </VCol>
@@ -1122,7 +1070,6 @@ onMounted(() => {
                 :label="t('notification.qqbot.groupOpenId')"
                 :placeholder="t('notification.qqbot.groupOpenIdPlaceholder')"
                 :hint="t('notification.qqbot.groupOpenIdHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-account-group"
               />
             </VCol>
@@ -1138,7 +1085,6 @@ onMounted(() => {
                 :label="t('notification.apppush.server')"
                 placeholder="https://push.example.com"
                 :hint="t('notification.apppush.serverHint')"
-                persistent-hint
               />
             </VCol>
             <VCol cols="12">
@@ -1154,7 +1100,6 @@ onMounted(() => {
                       :placeholder="connectionFieldPlaceholder('PUSH_RELAY_KEY')"
                       :persistent-placeholder="isConnectionFieldConfigured('PUSH_RELAY_KEY')"
                       :hint="t('notification.apppush.keyHint')"
-                      persistent-hint
                     />
                   </VExpansionPanelText>
                 </VExpansionPanel>
@@ -1176,7 +1121,6 @@ onMounted(() => {
                 :label="t('notification.name')"
                 :placeholder="t('notification.name')"
                 :hint="t('notification.nameHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-label"
               />
             </VCol>
@@ -1186,7 +1130,6 @@ onMounted(() => {
                 :disabled="saving || isConnectionFieldLocked('WEBPUSH_USERNAME')"
                 :label="t('notification.webpush.username')"
                 :hint="t('notification.webpush.usernameHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-account"
               />
             </VCol>
@@ -1234,7 +1177,6 @@ onMounted(() => {
                 :disabled="saving || props.editableConnectionFields !== undefined"
                 :label="t('notification.type')"
                 :hint="t('notification.customTypeHint')"
-                persistent-hint
                 active
                 prepend-inner-icon="mdi-cog"
               />
@@ -1244,7 +1186,6 @@ onMounted(() => {
                 v-model="notificationInfo.name"
                 :label="t('notification.name')"
                 :hint="t('notification.nameRequired')"
-                persistent-hint
                 prepend-inner-icon="mdi-label"
               />
             </VCol>

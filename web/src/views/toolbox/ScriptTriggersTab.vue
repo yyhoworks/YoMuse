@@ -106,8 +106,7 @@ const webhookEndpoint = computed(() => {
 
     <section class="ym-form-group">
       <div class="ym-group-head">
-        <span class="ym-group-title">三档安全权限清单（常规 · 扩展写 · 高危 · 未声明接口将被沙箱拦截）</span>
-        <span class="ym-group-tip">知情授权模式：声明权限并人工确认后放手执行</span>
+        <span class="ym-group-title">权限清单（未声明接口将被拦截）</span>
       </div>
       <div class="ym-perm-grid">
         <div v-for="perm in permissionCatalog" :key="perm.id" class="ym-perm-card">

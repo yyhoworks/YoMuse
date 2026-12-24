@@ -284,7 +284,6 @@ onMounted(() => {
             脚本扩展 ({{ scriptTools.length }})
           </button>
         </div>
-        <span v-else class="ym-toolbox-note">内置 Go 引擎 + 单文件 .js 沙箱扩展（/data/tools）</span>
       </div>
       <div class="ym-toolbox-bar-actions">
         <VBtn
@@ -326,7 +325,7 @@ onMounted(() => {
         {{ visibleToolCount === 0 ? '当前已隐藏全部工具卡片' : '当前筛选分类暂无可见工具' }}
       </div>
       <p class="ym-toolbox-empty-desc">
-        你可以在「管理工具箱」中重新勾选要显示的卡片，或点击「新增脚本工具」添加自定义 .js 沙箱工具。
+        可在「管理工具箱」恢复隐藏卡片，或新增自定义脚本工具。
       </p>
       <div class="ym-toolbox-bar-actions">
         <VBtn color="primary" variant="flat" prepend-icon="mdi-plus" @click="openCreateScriptDialog">

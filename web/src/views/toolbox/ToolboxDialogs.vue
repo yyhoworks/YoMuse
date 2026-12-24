@@ -75,8 +75,8 @@ function trigger(dryRun: boolean) {
     <VCard class="ym-tool-modal">
       <div class="ym-tool-modal-head">
         <div class="ym-tool-modal-heading">
-          <h2 class="ym-tool-modal-title">批量替换 Tracker（QB + TR）</h2>
-          <p class="ym-tool-modal-sub">全量扫描 qBittorrent 与 Transmission 种子 Tracker（含暂停、离线及多 Tracker 辅链），支持先模拟预览再执行</p>
+          <h2 class="ym-tool-modal-title">批量替换 Tracker</h2>
+          <p class="ym-tool-modal-sub">扫描 qBittorrent / Transmission 种子 Tracker，支持模拟预览</p>
         </div>
         <VBtn icon="mdi-close" size="small" color="default" variant="text" aria-label="关闭" @click="emit('close')" />
       </div>
@@ -162,7 +162,7 @@ function trigger(dryRun: boolean) {
       </div>
 
       <div class="ym-tool-modal-foot">
-        <span class="ym-foot-tip">预览中自动对 passkey/token 脱敏显示</span>
+        <span class="ym-foot-tip">预览自动脱敏 passkey / token</span>
         <VSpacer />
         <VBtn size="small" color="default" variant="text" :disabled="busy" @click="emit('close')">关闭</VBtn>
         <VBtn

@@ -610,7 +610,6 @@ useSilentSettingRefresh(loadPageData, {
       <VCard>
         <VCardItem>
           <VCardTitle>{{ t('setting.rule.customRules') }}</VCardTitle>
-          <VCardSubtitle>{{ t('setting.rule.customRulesDesc') }}</VCardSubtitle>
         </VCardItem>
         <VCardText>
           <Draggable
@@ -667,7 +666,6 @@ useSilentSettingRefresh(loadPageData, {
       <VCard>
         <VCardItem>
           <VCardTitle>{{ t('setting.rule.priorityRuleGroups') }}</VCardTitle>
-          <VCardSubtitle>{{ t('setting.rule.priorityRuleGroupsDesc') }}</VCardSubtitle>
         </VCardItem>
         <VCardText>
           <Draggable
@@ -726,7 +724,6 @@ useSilentSettingRefresh(loadPageData, {
       <VCard>
         <VCardItem>
           <VCardTitle>{{ t('setting.rule.downloadRules') }}</VCardTitle>
-          <VCardSubtitle>{{ t('setting.rule.downloadRulesDesc') }}</VCardSubtitle>
         </VCardItem>
         <VCardText>
           <VForm>
@@ -740,7 +737,6 @@ useSilentSettingRefresh(loadPageData, {
                   chips
                   :label="t('setting.rule.currentPriorityRules')"
                   :hint="t('setting.rule.currentPriorityRulesHint')"
-                  persistent-hint
                   prepend-inner-icon="mdi-priority-high"
                 />
               </VCol>

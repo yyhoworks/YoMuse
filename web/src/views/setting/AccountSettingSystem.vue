@@ -1353,7 +1353,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
       <VCard>
         <VCardItem>
           <VCardTitle>{{ t('setting.system.basicSettings') }}</VCardTitle>
-          <VCardSubtitle>{{ t('setting.system.basicSettingsDesc') }}</VCardSubtitle>
         </VCardItem>
         <VCardText>
           <VForm @submit.prevent="() => {}">
@@ -1364,7 +1363,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                   :label="t('setting.system.apiToken')"
                   :hint="t('setting.system.apiTokenHint')"
                   :placeholder="t('setting.system.apiTokenMinChars')"
-                  persistent-hint
                   prepend-inner-icon="mdi-key"
                   :append-inner-icon="SystemSettings.Basic.API_TOKEN ? 'mdi-content-copy' : 'mdi-reload'"
                   @click:append-inner="
@@ -1381,7 +1379,7 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
               v-model:collapsed="aiAgentSettingsCollapsed"
               class="mt-6"
               title="LLM 识别兜底"
-              subtitle="仅在 WASM 规则、自定义识别词与 TMDB 均无法识别片名时，调用一次 OpenAI 兼容接口进行 JSON 兜底识别。"
+              subtitle="规则与 TMDB 均未命中片名时调用一次兜底识别。"
               icon="mdi-brain"
             >
               <template #status>
@@ -1396,7 +1394,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Basic.LLM_PROVIDER"
                     :label="t('setting.system.llmProvider')"
                     :hint="t('setting.system.llmProviderHint')"
-                    persistent-hint
                     :items="llmProviderItems"
                     :loading="loadingLlmProviders"
                     prepend-inner-icon="mdi-robot"
@@ -1421,7 +1418,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     :items="llmBaseUrlPresetItems"
                     item-title="title"
                     item-value="value"
-                    persistent-hint
                     persistent-placeholder
                     prepend-inner-icon="mdi-link"
                   >
@@ -1436,7 +1432,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     :label="selectedLlmProvider?.api_key_label || t('setting.system.llmApiKey')"
                     :hint="selectedLlmProvider?.api_key_hint || t('setting.system.llmApiKeyHint')"
                     :placeholder="llmApiKeyConfigured ? '已配置（留空保持不变）' : t('setting.system.llmApiKeyPlaceholder')"
-                    persistent-hint
                     persistent-placeholder
                     type="password"
                     prepend-inner-icon="mdi-key-variant"
@@ -1455,7 +1450,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       :label="t('setting.system.llmModel')"
                       :hint="t('setting.system.llmModelHint')"
                       :placeholder="t('setting.system.llmModelPlaceholder')"
-                      persistent-hint
                       persistent-placeholder
                       :items="llmModels"
                       item-title="name"
@@ -1528,7 +1522,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
       <VCard>
         <VCardItem>
           <VCardTitle>功能模块</VCardTitle>
-          <VCardSubtitle>按实际使用场景开关可选子系统，关闭后立即隐藏对应导航与卡片并停跑后台任务。</VCardSubtitle>
         </VCardItem>
         <VCardText>
           <div class="ym-module-toggle-row">
@@ -1540,15 +1533,12 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                   :color="SystemSettings.Basic.ENABLE_STRM ? 'success' : 'default'"
                   variant="tonal"
                 >
-                  {{ SystemSettings.Basic.ENABLE_STRM ? '已开启' : '已关闭 · 纯本地模式' }}
+                  {{ SystemSettings.Basic.ENABLE_STRM ? '已开启' : '纯本地模式' }}
                 </VChip>
               </div>
               <p class="ym-module-toggle-desc">
-                关闭后将隐藏侧边栏「STRM 管理」、仪表盘网盘空间与 302 KPI 卡片，并暂停云端 STRM 与云端回收站任务；纯本地 PT 下载、媒体整理与本地 Emby 联动删除不受影响。
+                关闭后隐藏 STRM 导航与网盘卡片并暂停云端任务，本地下载与整理不受影响。
               </p>
-              <span class="ym-module-env-badge">
-                Docker 环境变量默认项：YOMUSE_ENABLE_STRM={{ SystemSettings.Basic.ENABLE_STRM ? 'true' : 'false' }}
-              </span>
             </div>
             <VSwitch
               :model-value="Boolean(SystemSettings.Basic.ENABLE_STRM)"
@@ -1571,7 +1561,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
       <VCard>
         <VCardItem>
           <VCardTitle>{{ t('setting.system.downloaders') }}</VCardTitle>
-          <VCardSubtitle>{{ t('setting.system.downloadersDesc') }}</VCardSubtitle>
         </VCardItem>
         <VCardText>
           <Draggable
@@ -1626,7 +1615,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
       <VCard>
         <VCardItem>
           <VCardTitle>{{ t('setting.system.mediaServers') }}</VCardTitle>
-          <VCardSubtitle>{{ t('setting.system.mediaServersDesc') }}</VCardSubtitle>
         </VCardItem>
         <VCardText>
           <Draggable
@@ -1698,7 +1686,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
           <VIcon icon="mdi-cog" class="me-2" />
         </template>
         <VCardTitle>{{ t('setting.system.advancedSettings') }}</VCardTitle>
-        <VCardSubtitle>{{ t('setting.system.advancedSettingsDesc') }}</VCardSubtitle>
       </VCardItem>
       <VDialogCloseBtn @click="advancedDialog = false" />
       <VCardText>
@@ -1731,7 +1718,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.AUXILIARY_AUTH_ENABLE"
                     :label="t('setting.system.auxAuthEnable')"
                     :hint="t('setting.system.auxAuthEnableHint')"
-                    persistent-hint
                   />
                 </VCol>
                 <VCol cols="12" md="6">
@@ -1739,7 +1725,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.GLOBAL_IMAGE_CACHE"
                     :label="t('setting.system.globalImageCache')"
                     :hint="t('setting.system.globalImageCacheHint')"
-                    persistent-hint
                   />
                 </VCol>
                 <VCol cols="12" md="6">
@@ -1747,7 +1732,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.SUBSCRIBE_STATISTIC_SHARE"
                     :label="t('setting.system.subscribeStatisticShare')"
                     :hint="t('setting.system.subscribeStatisticShareHint')"
-                    persistent-hint
                   />
                 </VCol>
                 <VCol cols="12" md="6">
@@ -1755,7 +1739,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.BIG_MEMORY_MODE"
                     :label="t('setting.system.bigMemoryMode')"
                     :hint="t('setting.system.bigMemoryModeHint')"
-                    persistent-hint
                   />
                 </VCol>
                 <VCol v-if="SystemSettings.Basic.DB_TYPE === 'sqlite'" cols="12" md="6">
@@ -1771,7 +1754,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.MOVIEPILOT_AUTO_UPDATE"
                     :label="t('setting.system.moviePilotAutoUpdate')"
                     :hint="t('setting.system.moviePilotAutoUpdateHint')"
-                    persistent-hint
                   />
                 </VCol>
                 <VCol cols="12" md="6">
@@ -1779,7 +1761,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.MOVIEPILOT_UPDATE_DEV"
                     :label="t('setting.system.moviePilotDevUpdate')"
                     :hint="t('setting.system.moviePilotDevUpdateHint')"
-                    persistent-hint
                   />
                 </VCol>
                 <VCol cols="12" md="6">
@@ -1787,7 +1768,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.AUTO_UPDATE_RESOURCE"
                     :label="t('setting.system.autoUpdateResource')"
                     :hint="t('setting.system.autoUpdateResourceHint')"
-                    persistent-hint
                   />
                 </VCol>
               </VRow>
@@ -1801,7 +1781,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.MUSIC_ENABLE"
                     :label="t('setting.system.musicEnable')"
                     :hint="t('setting.system.musicEnableHint')"
-                    persistent-hint
                   />
                 </VCol>
                 <VCol v-if="musicSiteAccessSettingAvailable && !SystemSettings.Advanced.MUSIC_ENABLE" cols="12">
@@ -1809,7 +1788,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.MUSIC_SITE_ACCESS_ENABLE"
                     :label="t('setting.system.musicSiteAccessEnable')"
                     :hint="t('setting.system.musicSiteAccessEnableHint')"
-                    persistent-hint
                   />
                 </VCol>
               </VRow>
@@ -1865,7 +1843,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model="SystemSettings.Advanced.META_CACHE_EXPIRE"
                       :label="t('setting.system.metaCacheExpire')"
                       :hint="t('setting.system.metaCacheExpireHint')"
-                      persistent-hint
                       min="0"
                       type="number"
                       :suffix="t('setting.system.hour')"
@@ -1881,7 +1858,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model="SystemSettings.Advanced.MEDIA_RECOGNIZE_SHARE"
                       :label="t('setting.system.mediaRecognizeShare')"
                       :hint="t('setting.system.mediaRecognizeShareHint')"
-                      persistent-hint
                     />
                   </VCol>
                 </VRow>
@@ -1903,7 +1879,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model="SystemSettings.Advanced.TMDB_API_DOMAIN"
                       :label="t('setting.system.tmdbApiDomain')"
                       :hint="t('setting.system.tmdbApiDomainHint')"
-                      persistent-hint
                       :placeholder="t('setting.system.tmdbApiDomainPlaceholder')"
                       :items="['api.themoviedb.org', 'api.tmdb.org']"
                       :rules="[(v: string) => !!v || t('setting.system.tmdbApiDomainRequired')]"
@@ -1915,7 +1890,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model="SystemSettings.Advanced.TMDB_API_KEY"
                       :label="t('setting.system.tmdbApiKey')"
                       :hint="t('setting.system.tmdbApiKeyHint')"
-                      persistent-hint
                       :placeholder="t('setting.system.tmdbApiKeyPlaceholder')"
                       :rules="[(v: string) => !!v || t('setting.system.tmdbApiKeyRequired')]"
                       prepend-inner-icon="mdi-key-variant"
@@ -1926,7 +1900,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model="SystemSettings.Advanced.TMDB_IMAGE_DOMAIN"
                       :label="t('setting.system.tmdbImageDomain')"
                       :hint="t('setting.system.tmdbImageDomainHint')"
-                      persistent-hint
                       :placeholder="t('setting.system.tmdbImageDomainPlaceholder')"
                       :items="['image.tmdb.org']"
                       :rules="[(v: string) => !!v || t('setting.system.tmdbImageDomainRequired')]"
@@ -1938,7 +1911,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model="SystemSettings.Advanced.BANGUMI_PROXY_ENABLE"
                       :label="t('setting.system.bangumiProxyEnable')"
                       :hint="t('setting.system.bangumiProxyEnableHint')"
-                      persistent-hint
                     />
                   </VCol>
                   <VCol v-if="isModuleEnabled('BangumiModule')" cols="12" md="6">
@@ -1946,7 +1918,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model="SystemSettings.Advanced.BANGUMI_API_DOMAIN"
                       :label="t('setting.system.bangumiApiDomain')"
                       :hint="t('setting.system.bangumiApiDomainHint')"
-                      persistent-hint
                       :placeholder="t('setting.system.bangumiApiDomainPlaceholder')"
                       :disabled="!SystemSettings.Advanced.BANGUMI_PROXY_ENABLE"
                       prepend-inner-icon="mdi-api"
@@ -1957,7 +1928,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model="SystemSettings.Advanced.BANGUMI_IMAGE_DOMAIN"
                       :label="t('setting.system.bangumiImageDomain')"
                       :hint="t('setting.system.bangumiImageDomainHint')"
-                      persistent-hint
                       :placeholder="t('setting.system.bangumiImageDomainPlaceholder')"
                       :disabled="!SystemSettings.Advanced.BANGUMI_PROXY_ENABLE"
                       prepend-inner-icon="mdi-image"
@@ -1968,7 +1938,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model="SystemSettings.Advanced.TMDB_LOCALE"
                       :label="t('setting.system.tmdbLocale')"
                       :hint="t('setting.system.tmdbLocaleHint')"
-                      persistent-hint
                       :placeholder="t('setting.system.tmdbLocalePlaceholder')"
                       :items="tmdbLanguageItems"
                       prepend-inner-icon="mdi-translate"
@@ -1979,7 +1948,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model="SystemSettings.Advanced.TMDB_SCRAP_ORIGINAL_IMAGE"
                       :label="t('setting.system.scrapOriginalImage')"
                       :hint="t('setting.system.scrapOriginalImageHint')"
-                      persistent-hint
                     />
                   </VCol>
                   <VCol cols="12" md="6">
@@ -1987,7 +1955,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model="SystemSettings.Advanced.FANART_ENABLE"
                       :label="t('setting.system.fanartEnable')"
                       :hint="t('setting.system.fanartEnableHint')"
-                      persistent-hint
                     />
                   </VCol>
                   <VCol v-if="SystemSettings.Advanced.FANART_ENABLE" cols="12" md="6">
@@ -1995,7 +1962,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model="fanartLanguageSelection"
                       :label="t('setting.system.fanartLang')"
                       :hint="t('setting.system.fanartLangHint')"
-                      persistent-hint
                       :items="fanartLanguageItems"
                       multiple
                       chips
@@ -2027,7 +1993,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model="SystemSettings.Advanced.ACOUSTID_API_KEY"
                       :label="t('setting.system.acoustIdApiKey')"
                       :hint="t('setting.system.acoustIdApiKeyHint')"
-                      persistent-hint
                       :placeholder="t('setting.system.acoustIdApiKeyPlaceholder')"
                       :rules="[(v: string) => !!v || t('setting.system.acoustIdApiKeyRequired')]"
                       prepend-inner-icon="mdi-music-box-multiple-outline"
@@ -2038,7 +2003,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model="SystemSettings.Advanced.THEAUDIODB_API_KEY"
                       :label="t('setting.system.theAudioDbApiKey')"
                       :hint="t('setting.system.theAudioDbApiKeyHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-key-variant"
                     />
                   </VCol>
@@ -2051,7 +2015,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       multiple
                       chips
                       closable-chips
-                      persistent-hint
                       prepend-inner-icon="mdi-earth"
                     />
                   </VCol>
@@ -2064,7 +2027,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       multiple
                       chips
                       closable-chips
-                      persistent-hint
                       prepend-inner-icon="mdi-translate"
                     />
                   </VCol>
@@ -2073,7 +2035,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model="SystemSettings.Advanced.MUSIC_COVER_PROXY"
                       :label="t('setting.system.musicCoverProxy')"
                       :hint="t('setting.system.musicCoverProxyHint')"
-                      persistent-hint
                       :placeholder="t('setting.system.musicCoverProxyPlaceholder')"
                       prepend-inner-icon="mdi-music"
                     />
@@ -2084,7 +2045,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       :items="musicTrackMatchItems"
                       :label="t('setting.system.musicTrackMatch')"
                       :hint="t('setting.system.musicTrackMatchHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-playlist-check"
                     />
                   </VCol>
@@ -2098,7 +2058,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       :items="musicArtistNameFallbackItems"
                       :label="t('setting.system.musicArtistNameFallback')"
                       :hint="t('setting.system.musicArtistNameFallbackHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-account-music-outline"
                     />
                   </VCol>
@@ -2109,7 +2068,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model="SystemSettings.Advanced.MUSIC_METADATA_TO_SIMPLIFIED"
                       :label="t('setting.system.musicMetadataToSimplified')"
                       :hint="t('setting.system.musicMetadataToSimplifiedHint')"
-                      persistent-hint
                     />
                   </VCol>
                   <VCol v-if="isModuleEnabled('MusicBrainzModule')" cols="12" md="6">
@@ -2117,7 +2075,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model="SystemSettings.Advanced.MUSIC_ARTIST_CANONICAL_NAME"
                       :label="t('setting.system.musicArtistCanonicalName')"
                       :hint="t('setting.system.musicArtistCanonicalNameHint')"
-                      persistent-hint
                     />
                   </VCol>
                   <VCol cols="12" md="6">
@@ -2125,7 +2082,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model="SystemSettings.Advanced.MUSIC_LOCAL_COVER_ENABLE"
                       :label="t('setting.system.musicLocalCoverEnable')"
                       :hint="t('setting.system.musicLocalCoverEnableHint')"
-                      persistent-hint
                     />
                   </VCol>
                   <VCol cols="12" md="6">
@@ -2133,7 +2089,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model="SystemSettings.Advanced.MUSIC_CUE_ENABLE"
                       :label="t('setting.system.musicCueEnable')"
                       :hint="t('setting.system.musicCueEnableHint')"
-                      persistent-hint
                     />
                   </VCol>
                 </VRow>
@@ -2159,7 +2114,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model="SystemSettings.Advanced.LRCLIB_BASE_URL"
                       :label="t('setting.system.lrclibBaseUrl')"
                       :hint="t('setting.system.lrclibBaseUrlHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-music-note-plus"
                     />
                   </VCol>
@@ -2168,7 +2122,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model="SystemSettings.Advanced.AMLL_BASE_URL"
                       :label="t('setting.system.amllBaseUrl')"
                       :hint="t('setting.system.amllBaseUrlHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-music-note-plus"
                     />
                   </VCol>
@@ -2177,7 +2130,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model.number="SystemSettings.Advanced.LYRICS_BATCH_TIMEOUT"
                       :label="t('setting.system.lyricsBatchTimeout')"
                       :hint="t('setting.system.lyricsBatchTimeoutHint')"
-                      persistent-hint
                       min="0"
                       type="number"
                       :suffix="t('setting.system.secondUnit')"
@@ -2189,7 +2141,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model.number="SystemSettings.Advanced.LYRICS_PROVIDER_RETRY_MAX_WAIT"
                       :label="t('setting.system.lyricsRetryMaxWait')"
                       :hint="t('setting.system.lyricsRetryMaxWaitHint')"
-                      persistent-hint
                       min="0"
                       type="number"
                       :suffix="t('setting.system.secondUnit')"
@@ -2201,7 +2152,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model="SystemSettings.Advanced.MUSIC_LYRICS_TO_SIMPLIFIED"
                       :label="t('setting.system.musicLyricsToSimplified')"
                       :hint="t('setting.system.musicLyricsToSimplifiedHint')"
-                      persistent-hint
                     />
                   </VCol>
                 </VRow>
@@ -2255,7 +2205,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                               v-model="SystemSettings.Advanced.SCRAP_IMAGE_ALIAS"
                               :label="t('setting.system.scrapImageAlias')"
                               :hint="t('setting.system.scrapImageAliasHint')"
-                              persistent-hint
                             />
                           </VCol>
                           <VCol cols="12" md="6">
@@ -2263,7 +2212,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                               v-model="SystemSettings.Advanced.SCRAP_4K_BACKGROUND"
                               :label="t('setting.system.scrap4kBackground')"
                               :hint="t('setting.system.scrap4kBackgroundHint')"
-                              persistent-hint
                               :disabled="!SystemSettings.Advanced.FANART_ENABLE"
                             />
                           </VCol>
@@ -2284,7 +2232,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                               v-model="SystemSettings.Advanced.SCRAP_SEASON_IMAGE_TO_ROOT"
                               :label="t('setting.system.seasonImageToRoot')"
                               :hint="t('setting.system.seasonImageToRootHint')"
-                              persistent-hint
                             />
                           </VCol>
                           <VCol v-for="item in section.items" :key="item.key" cols="12" md="4">
@@ -2331,7 +2278,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     :label="t('setting.system.proxyHost')"
                     placeholder="http://127.0.0.1:7890"
                     :hint="t('setting.system.proxyHostHint')"
-                    persistent-hint
                     prepend-inner-icon="mdi-server-network"
                   />
                 </VCol>
@@ -2433,7 +2379,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.DB_BACKUP_ENABLE"
                     :label="t('setting.system.dbBackupEnable')"
                     :hint="t('setting.system.dbBackupEnableHint')"
-                    persistent-hint
                   />
                 </VCol>
                 <template v-if="SystemSettings.Advanced.DB_BACKUP_ENABLE">
@@ -2442,7 +2387,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model="SystemSettings.Advanced.DB_BACKUP_ON_UPGRADE"
                       :label="t('setting.system.dbBackupOnUpgrade')"
                       :hint="t('setting.system.dbBackupOnUpgradeHint')"
-                      persistent-hint
                     />
                   </VCol>
                   <VCol cols="12" md="6">
@@ -2450,7 +2394,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model="SystemSettings.Advanced.DB_BACKUP_CRON"
                       :label="t('setting.system.dbBackupCron')"
                       :hint="t('setting.system.dbBackupCronHint')"
-                      persistent-hint
                       clearable
                       :rules="dbBackupCronRules"
                       prepend-inner-icon="mdi-clock-outline"
@@ -2463,7 +2406,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       :label="t('setting.system.dbBackupPath')"
                       :placeholder="t('setting.system.dbBackupPathPlaceholder')"
                       :hint="t('setting.system.dbBackupPathHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-folder-outline"
                     />
                   </VCol>
@@ -2472,7 +2414,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model.number="SystemSettings.Advanced.DB_BACKUP_RETENTION_DAYS"
                       :label="t('setting.system.dbBackupRetentionDays')"
                       :hint="t('setting.system.dbBackupRetentionDaysHint')"
-                      persistent-hint
                       min="0"
                       step="1"
                       type="number"
@@ -2486,7 +2427,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model.number="SystemSettings.Advanced.DB_BACKUP_MAX_COUNT"
                       :label="t('setting.system.dbBackupMaxCount')"
                       :hint="t('setting.system.dbBackupMaxCountHint')"
-                      persistent-hint
                       min="0"
                       step="1"
                       type="number"
@@ -2503,7 +2443,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.DATA_CLEANUP_ENABLE"
                     :label="t('setting.system.dataCleanupEnable')"
                     :hint="t('setting.system.dataCleanupEnableHint')"
-                    persistent-hint
                   />
                 </VCol>
                 <template v-if="SystemSettings.Advanced.DATA_CLEANUP_ENABLE">
@@ -2512,7 +2451,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model.number="SystemSettings.Advanced.DATA_CLEANUP_MESSAGE_DAYS"
                       :label="t('setting.system.dataCleanupMessageDays')"
                       :hint="t('setting.system.dataCleanupMessageDaysHint')"
-                      persistent-hint
                       min="0"
                       type="number"
                       :suffix="t('setting.system.day')"
@@ -2525,7 +2463,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model.number="SystemSettings.Advanced.DATA_CLEANUP_DOWNLOAD_HISTORY_DAYS"
                       :label="t('setting.system.dataCleanupDownloadHistoryDays')"
                       :hint="t('setting.system.dataCleanupDownloadHistoryDaysHint')"
-                      persistent-hint
                       min="0"
                       type="number"
                       :suffix="t('setting.system.day')"
@@ -2538,7 +2475,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model.number="SystemSettings.Advanced.DATA_CLEANUP_SITE_USERDATA_DAYS"
                       :label="t('setting.system.dataCleanupSiteUserDataDays')"
                       :hint="t('setting.system.dataCleanupSiteUserDataDaysHint')"
-                      persistent-hint
                       min="0"
                       type="number"
                       :suffix="t('setting.system.day')"
@@ -2551,7 +2487,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model.number="SystemSettings.Advanced.DATA_CLEANUP_TRANSFER_HISTORY_DAYS"
                       :label="t('setting.system.dataCleanupTransferHistoryDays')"
                       :hint="t('setting.system.dataCleanupTransferHistoryDaysHint')"
-                      persistent-hint
                       min="0"
                       type="number"
                       :suffix="t('setting.system.day')"
@@ -2564,7 +2499,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model.number="SystemSettings.Advanced.DATA_CLEANUP_DOWNLOAD_FAILURE_DAYS"
                       :label="t('setting.system.dataCleanupDownloadFailureDays')"
                       :hint="t('setting.system.dataCleanupDownloadFailureDaysHint')"
-                      persistent-hint
                       min="0"
                       type="number"
                       :suffix="t('setting.system.day')"
@@ -2577,7 +2511,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model.number="SystemSettings.Advanced.DATA_CLEANUP_SUBSCRIBE_HISTORY_DAYS"
                       :label="t('setting.system.dataCleanupSubscribeHistoryDays')"
                       :hint="t('setting.system.dataCleanupSubscribeHistoryDaysHint')"
-                      persistent-hint
                       min="0"
                       type="number"
                       :suffix="t('setting.system.day')"
@@ -2590,7 +2523,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model.number="SystemSettings.Advanced.DATA_CLEANUP_OUTBOX_COMPLETED_DAYS"
                       :label="t('setting.system.dataCleanupOutboxCompletedDays')"
                       :hint="t('setting.system.dataCleanupOutboxCompletedDaysHint')"
-                      persistent-hint
                       min="0"
                       type="number"
                       :suffix="t('setting.system.day')"
@@ -2603,7 +2535,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model.number="SystemSettings.Advanced.DATA_CLEANUP_OUTBOX_DEAD_DAYS"
                       :label="t('setting.system.dataCleanupOutboxDeadDays')"
                       :hint="t('setting.system.dataCleanupOutboxDeadDaysHint')"
-                      persistent-hint
                       min="0"
                       type="number"
                       :suffix="t('setting.system.day')"
@@ -2626,7 +2557,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.DEBUG"
                     :label="t('setting.system.debug')"
                     :hint="t('setting.system.debugHint')"
-                    persistent-hint
                   />
                 </VCol>
                 <VCol cols="12" md="6">
@@ -2635,7 +2565,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.LOG_LEVEL"
                     :label="t('setting.system.logLevel')"
                     :hint="t('setting.system.logLevelHint')"
-                    persistent-hint
                     :items="logLevelItems"
                     prepend-inner-icon="mdi-format-list-bulleted"
                   />
@@ -2645,7 +2574,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.LOG_MAX_FILE_SIZE"
                     :label="t('setting.system.logMaxFileSize')"
                     :hint="t('setting.system.logMaxFileSizeHint')"
-                    persistent-hint
                     min="1"
                     type="number"
                     :suffix="t('setting.system.mb')"
@@ -2661,7 +2589,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.LOG_BACKUP_COUNT"
                     :label="t('setting.system.logBackupCount')"
                     :hint="t('setting.system.logBackupCountHint')"
-                    persistent-hint
                     min="1"
                     type="number"
                     :rules="[
@@ -2676,7 +2603,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.LOG_FILE_FORMAT"
                     :label="t('setting.system.logFileFormat')"
                     :hint="t('setting.system.logFileFormatHint')"
-                    persistent-hint
                     prepend-inner-icon="mdi-format-text"
                   />
                 </VCol>
@@ -2691,7 +2617,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model.number="SystemSettings.Advanced.TRANSFER_THREADS"
                     :label="t('setting.system.transferThreads')"
                     :hint="t('setting.system.transferThreadsHint')"
-                    persistent-hint
                     type="number"
                     min="1"
                     prepend-inner-icon="mdi-swap-horizontal"
@@ -2702,7 +2627,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model.number="SystemSettings.Advanced.TRANSFER_MAX_FAILED_RETRIES"
                     :label="t('setting.system.transferMaxFailedRetries')"
                     :hint="t('setting.system.transferMaxFailedRetriesHint')"
-                    persistent-hint
                     type="number"
                     min="1"
                     max="10"
@@ -2714,7 +2638,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model.number="SystemSettings.Advanced.FS_PROXY_TIMEOUT"
                     :label="t('setting.system.fsProxyTimeout')"
                     :hint="t('setting.system.fsProxyTimeoutHint')"
-                    persistent-hint
                     type="number"
                     min="5"
                     prepend-inner-icon="mdi-timer-outline"
@@ -2725,7 +2648,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model.number="SystemSettings.Advanced.FS_PROXY_STALL_TIMEOUT"
                     :label="t('setting.system.fsProxyStallTimeout')"
                     :hint="t('setting.system.fsProxyStallTimeoutHint')"
-                    persistent-hint
                     type="number"
                     min="10"
                     prepend-inner-icon="mdi-timer-alert-outline"
@@ -2738,7 +2660,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.TRANSFER_FAILURE_NOTIFICATION_AGGREGATION"
                     :label="t('setting.system.transferFailureNotificationAggregation')"
                     :hint="t('setting.system.transferFailureNotificationAggregationHint')"
-                    persistent-hint
                   />
                 </VCol>
                 <VCol cols="12" md="6">
@@ -2746,7 +2667,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.TRANSFER_SUCCESS_NOTIFICATION_AGGREGATION"
                     :label="t('setting.system.transferSuccessNotificationAggregation')"
                     :hint="t('setting.system.transferSuccessNotificationAggregationHint')"
-                    persistent-hint
                   />
                 </VCol>
                 <VCol cols="12" md="6">
@@ -2754,7 +2674,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.API_DOCS_ENABLE"
                     :label="t('setting.system.apiDocsEnable')"
                     :hint="t('setting.system.apiDocsEnableHint')"
-                    persistent-hint
                   />
                 </VCol>
                 <VCol cols="12" md="6">
@@ -2762,7 +2681,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.FS_PROXY_ENABLED"
                     :label="t('setting.system.fsProxyEnabled')"
                     :hint="t('setting.system.fsProxyEnabledHint')"
-                    persistent-hint
                   />
                 </VCol>
                 <VCol cols="12" md="6">
@@ -2770,7 +2688,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.ENCODING_DETECTION_PERFORMANCE_MODE"
                     :label="t('setting.system.encodingDetectionPerformanceMode')"
                     :hint="t('setting.system.encodingDetectionPerformanceModeHint')"
-                    persistent-hint
                   />
                 </VCol>
                 <VCol cols="12" md="6">
@@ -2788,7 +2705,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.MONITOR_NETWORK_FAST_MODE"
                     :label="t('setting.system.monitorNetworkFastMode')"
                     :hint="t('setting.system.monitorNetworkFastModeHint')"
-                    persistent-hint
                   />
                 </VCol>
                 <VCol cols="12" md="6">
@@ -2796,7 +2712,6 @@ const nativeAddMediaServerMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.TRANSFER_COPY_TRY_REFLINK"
                     :label="t('setting.system.transferCopyTryReflink')"
                     :hint="t('setting.system.transferCopyTryReflinkHint')"
-                    persistent-hint
                   />
                 </VCol>
               </VRow>

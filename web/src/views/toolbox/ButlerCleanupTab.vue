@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import YmHelpTip from '@/components/YmHelpTip.vue'
 import type { AutoCleanPolicy } from './toolboxTypes'
 
 defineProps<{
@@ -20,13 +21,12 @@ const emit = defineEmits<{
     <section class="ym-form-group">
       <div class="ym-group-head">
         <span class="ym-group-title">自动巡检与安全边界</span>
-        <span class="ym-group-tip">建议先在「模拟演练」中确认候选列表后再开启定时巡检</span>
+        <span class="ym-group-tip">建议先「模拟演练」再开启</span>
       </div>
       <div class="ym-toggle-list">
         <div class="ym-toggle-row">
           <div class="ym-toggle-copy">
-            <div class="ym-toggle-label">启用定时自动巡检（每 10 分钟）</div>
-            <div class="ym-toggle-desc">自动执行非 H&amp;R 清理、H&amp;R 满期释放、标签补打与孤儿空标签回收</div>
+            <div class="ym-toggle-label">定时自动巡检（每 10 分钟）</div>
           </div>
           <VSwitch
             :model-value="form.enabled"
@@ -38,8 +38,10 @@ const emit = defineEmits<{
         </div>
         <div class="ym-toggle-row">
           <div class="ym-toggle-copy">
-            <div class="ym-toggle-label">仅清理已成功整理入库的种子</div>
-            <div class="ym-toggle-desc">核对 YOMUSE 整理历史，避免多集季包尚未完全硬链接入库就被提前清理</div>
+            <div class="ym-toggle-label">
+              仅清理已整理入库的种子
+              <YmHelpTip text="核对整理历史，避免多集季包未完全入库就被误清。" />
+            </div>
           </div>
           <VSwitch
             :model-value="form.require_transferred"
@@ -51,8 +53,10 @@ const emit = defineEmits<{
         </div>
         <div class="ym-toggle-row">
           <div class="ym-toggle-copy">
-            <div class="ym-toggle-label">仅管理 YOMUSE / MP 托管标签种子</div>
-            <div class="ym-toggle-desc">开启后手动添加到 qBittorrent 的个人种子不受影响</div>
+            <div class="ym-toggle-label">
+              仅管理托管标签种子
+              <YmHelpTip text="手动添加到 qBittorrent 的个人种子不受影响。" />
+            </div>
           </div>
           <VSwitch
             :model-value="form.mponly"
@@ -65,7 +69,6 @@ const emit = defineEmits<{
         <div class="ym-toggle-row">
           <div class="ym-toggle-copy">
             <div class="ym-toggle-label">跳过已暂停或停止的种子</div>
-            <div class="ym-toggle-desc">兼容 qB 4.x paused* 与 5.x stopped*，校验/移动等不安全状态自动跳过</div>
           </div>
           <VSwitch
             :model-value="form.skip_paused"
@@ -77,8 +80,8 @@ const emit = defineEmits<{
         </div>
         <div class="ym-toggle-row">
           <div class="ym-toggle-copy">
-            <div class="ym-toggle-label">删种时同时删除下载目录源文件（慎用）</div>
-            <div class="ym-toggle-desc">默认关闭：仅删除 qB 任务、完整保留本地文件与硬链接；软链接整理自动拦截不删</div>
+            <div class="ym-toggle-label">同时删除本地源文件</div>
+            <div class="ym-toggle-desc">关闭时仅删 qB 任务，保留本地文件与硬链接；软链接始终跳过</div>
           </div>
           <VSwitch
             :model-value="form.delete_files"
@@ -94,8 +97,8 @@ const emit = defineEmits<{
     <!-- 2. Non-HR Cleanup Thresholds -->
     <section class="ym-form-group">
       <div class="ym-group-head">
-        <span class="ym-group-title">非 H&amp;R 普通任务清理与豁免</span>
-        <span class="ym-group-tip">永久排除优先级高于所有清理规则</span>
+        <span class="ym-group-title">非 H&amp;R 清理与豁免</span>
+        <span class="ym-group-tip">排除项优先于全部清理规则</span>
       </div>
       <div class="ym-field-grid ym-field-grid--3">
         <VTextField
@@ -155,13 +158,12 @@ const emit = defineEmits<{
     <!-- 3. Push & Inventory Tag Management + Orphan Tag GC -->
     <section class="ym-form-group">
       <div class="ym-group-head">
-        <span class="ym-group-title">推种与存量标签管理</span>
-        <span class="ym-group-tip">统一管理推种打标、分类写入、存量补标与孤儿空标签清理（主标签同步 TORRENT_TAG）</span>
+        <span class="ym-group-title">标签与分类管理</span>
       </div>
       <div class="ym-field-grid ym-field-grid--2">
         <VTextField
           :model-value="form.base_tag"
-          label="托管主标签（多个用逗号分隔）"
+          label="托管主标签（逗号分隔）"
           placeholder="YOMUSE"
           density="compact"
           variant="outlined"
@@ -181,8 +183,10 @@ const emit = defineEmits<{
       <div class="ym-toggle-list">
         <div class="ym-toggle-row">
           <div class="ym-toggle-copy">
-            <div class="ym-toggle-label">自动打来源站点中文名标签</div>
-            <div class="ym-toggle-desc">推种时立即附加来源站名标签，巡检时通过完整 Tracker 反查为存量任务补打（不为待删任务无效打标）</div>
+            <div class="ym-toggle-label">
+              自动打来源站点标签
+              <YmHelpTip text="推种时附加站名标签，巡检时按 Tracker 为存量任务补打。" />
+            </div>
           </div>
           <VSwitch
             :model-value="form.site_tag_enabled"
@@ -195,7 +199,6 @@ const emit = defineEmits<{
         <div class="ym-toggle-row">
           <div class="ym-toggle-copy">
             <div class="ym-toggle-label">推种时自动附加媒体类型标签</div>
-            <div class="ym-toggle-desc">订阅或搜索推种时按「电影 / 电视剧」自动附加标签</div>
           </div>
           <VSwitch
             :model-value="form.add_media_tag"
@@ -207,8 +210,7 @@ const emit = defineEmits<{
         </div>
         <div class="ym-toggle-row">
           <div class="ym-toggle-copy">
-            <div class="ym-toggle-label">推种时自动设置 qBittorrent 分类</div>
-            <div class="ym-toggle-desc">推送至 qBittorrent 时同步写入对应媒体分类</div>
+            <div class="ym-toggle-label">推种时自动写入 qBittorrent 分类</div>
           </div>
           <VSwitch
             :model-value="form.set_category"
@@ -220,8 +222,10 @@ const emit = defineEmits<{
         </div>
         <div class="ym-toggle-row">
           <div class="ym-toggle-copy">
-            <div class="ym-toggle-label">自动清理 qBittorrent 孤儿空标签</div>
-            <div class="ym-toggle-desc">串行加锁并二次回读任务列表，自动跳过内置、豁免、H&amp;R 与近期新打标签</div>
+            <div class="ym-toggle-label">
+              自动清理无任务空标签
+              <YmHelpTip text="跳过内置、豁免、H&R 与近期新打标签，防止误删。" />
+            </div>
           </div>
           <VSwitch
             :model-value="form.clean_unused_tags"

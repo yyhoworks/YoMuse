@@ -334,7 +334,6 @@ useSilentSettingRefresh(loadPageData, {
       <VCard>
         <VCardItem>
           <VCardTitle>{{ t('setting.notification.templateConfigTitle') }}</VCardTitle>
-          <VCardSubtitle class="text-wrap">{{ t('setting.notification.templateConfigDesc') }}</VCardSubtitle>
         </VCardItem>
         <VCardText>
           <div class="notification-template-grid">
@@ -365,7 +364,6 @@ useSilentSettingRefresh(loadPageData, {
       <VCard>
         <VCardItem>
           <VCardTitle>{{ t('setting.notification.scope') }}</VCardTitle>
-          <VCardSubtitle class="text-wrap">{{ t('setting.notification.scopeDesc') }}</VCardSubtitle>
         </VCardItem>
         <div class="notification-scope-list">
           <div class="notification-scope-header" aria-hidden="true">
@@ -429,7 +427,6 @@ useSilentSettingRefresh(loadPageData, {
       <VCard>
         <VCardItem>
           <VCardTitle>{{ t('setting.notification.sendTime') }}</VCardTitle>
-          <VCardSubtitle class="text-wrap">{{ t('setting.notification.sendTimeDesc') }}</VCardSubtitle>
         </VCardItem>
         <VCardText>
           <VRow>

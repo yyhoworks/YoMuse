@@ -18,15 +18,15 @@ const emit = defineEmits<{
   <div class="ym-tab-stack">
     <section class="ym-form-group">
       <div class="ym-group-head">
-        <span class="ym-group-title">死种超时处理与安全边界</span>
-        <span class="ym-group-tip">自动删种默认关闭，命中 H&amp;R 或排除标签永不自动删种</span>
+        <span class="ym-group-title">死种处理与安全边界</span>
+        <span class="ym-group-tip">命中 H&amp;R 或排除标签永不自动删种</span>
       </div>
 
       <div class="ym-toggle-list">
         <div class="ym-toggle-row">
           <div class="ym-toggle-copy">
-            <div class="ym-toggle-label">超时卡死或 Tracker 异常时自动删除 qB 死种并换源</div>
-            <div class="ym-toggle-desc">关闭时仅拉黑并触发换源重搜，不删除原 qB 任务</div>
+            <div class="ym-toggle-label">卡死或 Tracker 异常时自动删种换源</div>
+            <div class="ym-toggle-desc">关闭时仅拉黑换源，不删原任务</div>
           </div>
           <VSwitch
             :model-value="props.form.auto_delete_stalled"
@@ -39,8 +39,8 @@ const emit = defineEmits<{
 
         <div class="ym-toggle-row">
           <div class="ym-toggle-copy">
-            <div class="ym-toggle-label">删死种时同时删除下载目录残留源文件（谨慎开启）</div>
-            <div class="ym-toggle-desc">仅作用于未完成卡死任务；已做种或命中 H&amp;R 保护标签绝不触碰</div>
+            <div class="ym-toggle-label">同时删除残留源文件</div>
+            <div class="ym-toggle-desc">仅作用于未完成卡死任务，不触碰已做种或 H&amp;R</div>
           </div>
           <VSwitch
             :model-value="props.form.delete_stalled_files"
@@ -90,23 +90,21 @@ const emit = defineEmits<{
       <div class="ym-field-grid ym-field-grid--2">
         <VTextField
           :model-value="props.form.debounce_missing_cycles"
-          label="手动删种连续缺失确认轮数"
+          label="删种缺失确认轮数"
           type="number"
           min="1"
           max="5"
           density="compact"
           variant="outlined"
-          hint="设为 2 以上可防 qB 短暂断连误判为手动删种"
-          persistent-hint
+          hint="设为 2 以上防 qB 短暂断连误判"
           @update:model-value="emit('patch', { debounce_missing_cycles: Math.max(1, Math.min(5, Number($event) || 1)) })"
         />
         <VTextField
           :model-value="props.excludeTagsText"
-          label="绝不自动删除的排除标签（逗号分隔）"
+          label="排除标签（逗号分隔）"
           density="compact"
           variant="outlined"
-          hint="自动合并「QB 任务管家」的 H&R 保护标签与排除标签"
-          persistent-hint
+          hint="自动合并 QB 管家的 H&R 与排除标签"
           @update:model-value="emit('update:excludeTagsText', String($event ?? ''))"
         />
       </div>
@@ -114,8 +112,8 @@ const emit = defineEmits<{
 
     <section class="ym-form-group">
       <div class="ym-group-head">
-        <span class="ym-group-title">Tracker 死种响应关键字</span>
-        <span class="ym-group-tip">每行一条关键字（忽略大小写），未完成种子 Tracker 消息命中即换源</span>
+        <span class="ym-group-title">Tracker 死种关键字</span>
+        <span class="ym-group-tip">每行一条，命中即换源</span>
       </div>
       <VTextarea
         :model-value="props.trackerKeywordsText"

@@ -162,7 +162,7 @@ function onSimulateRun(req: { mode: 'run' | 'event' | 'webhook'; event_name: str
             </VChip>
           </div>
           <p class="ym-tool-modal-sub">
-            单文件 <span class="ym-mono">.js</span> 热加载运行（零 Python/Node 依赖），保存落盘至 <span class="ym-mono">/data/tools/&lt;id&gt;.js</span>，支持定时、事件、Webhook 与声明式面板。
+            保存至 <span class="ym-mono">/data/tools/&lt;id&gt;.js</span>，支持定时、事件、Webhook 与自定义视图。
           </p>
         </div>
         <VBtn icon="mdi-close" size="small" variant="text" aria-label="关闭弹窗" @click="dialogOpen = false" />

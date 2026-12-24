@@ -72,7 +72,7 @@ function submit() {
         <div class="ym-tool-modal-heading">
           <h3 class="ym-tool-modal-title">配置 · {{ tool.name }}</h3>
           <p class="ym-tool-modal-sub">
-            由脚本声明的 Schema 自动生成；密码 / Token 字段将在后端加密存储，留空保存可保持原密钥不变。
+            密钥字段加密保存，留空不修改原值。
           </p>
         </div>
         <VBtn icon="mdi-close" size="small" variant="text" aria-label="关闭弹窗" @click="dialogOpen = false" />

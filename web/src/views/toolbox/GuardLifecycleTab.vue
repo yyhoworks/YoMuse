@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import YmHelpTip from '@/components/YmHelpTip.vue'
 import type { SubscribeGuardConfig } from './toolboxTypes'
 
 const props = defineProps<{
@@ -14,15 +15,13 @@ const emit = defineEmits<{
   <div class="ym-tab-stack">
     <section class="ym-form-group">
       <div class="ym-group-head">
-        <span class="ym-group-title">全局巡检与自动暂停唤醒（S 状态）</span>
-        <span class="ym-group-tip">减少未开播与停播长间隔剧集的无效轮询</span>
+        <span class="ym-group-title">定时巡检与自动暂停（S 状态）</span>
       </div>
 
       <div class="ym-toggle-list">
         <div class="ym-toggle-row">
           <div class="ym-toggle-copy">
-            <div class="ym-toggle-label">启用追剧保护后台自动巡检</div>
-            <div class="ym-toggle-desc">每 30 分钟按当前策略巡检所有订阅、在途下载任务与完结快照</div>
+            <div class="ym-toggle-label">定时自动巡检（每 30 分钟）</div>
           </div>
           <VSwitch
             :model-value="props.form.enabled"
@@ -35,8 +34,10 @@ const emit = defineEmits<{
 
         <div class="ym-toggle-row">
           <div class="ym-toggle-copy">
-            <div class="ym-toggle-label">未上映 / 未开播自动暂停，临近开播自动恢复</div>
-            <div class="ym-toggle-desc">读取 TMDB 上映日或季首播日，未到窗口自动挂 S，进入开播窗口自动恢复 R</div>
+            <div class="ym-toggle-label">
+              未开播自动暂停，临近自动恢复
+              <YmHelpTip text="依据 TMDB 上映日或季首播日自动切换暂停与活跃状态。" />
+            </div>
           </div>
           <VSwitch
             :model-value="props.form.pause_before_air"
@@ -49,8 +50,10 @@ const emit = defineEmits<{
 
         <div class="ym-toggle-row">
           <div class="ym-toggle-copy">
-            <div class="ym-toggle-label">停播 / 周更长间隔自动暂停</div>
-            <div class="ym-toggle-desc">剧集冬歇或两集播出间隔超过阈值时自动暂停，下集临近按时唤醒</div>
+            <div class="ym-toggle-label">
+              停播或长间隔自动暂停
+              <YmHelpTip text="两集播出间隔超过阈值时暂停，下集临近按时恢复。" />
+            </div>
           </div>
           <VSwitch
             :model-value="props.form.pause_air_gap"
@@ -99,14 +102,15 @@ const emit = defineEmits<{
     <section class="ym-form-group">
       <div class="ym-group-head">
         <span class="ym-group-title">完结守卫、下载待定（P）与加更复活</span>
-        <span class="ym-group-tip">防止 TMDB 总集数漏填导致提前误完结</span>
       </div>
 
       <div class="ym-toggle-list">
         <div class="ym-toggle-row">
           <div class="ym-toggle-copy">
-            <div class="ym-toggle-label">下载中自动挂起「下载待定（P）」</div>
-            <div class="ym-toggle-desc">检测到 qB 存在在途下载任务时暂停重复搜索，完成或入库后自动释放</div>
+            <div class="ym-toggle-label">
+              下载中挂起「下载待定（P）」
+              <YmHelpTip text="存在在途下载时暂不重复搜索，入库后自动恢复。" />
+            </div>
           </div>
           <VSwitch
             :model-value="props.form.download_pending"
@@ -119,8 +123,10 @@ const emit = defineEmits<{
 
         <div class="ym-toggle-row">
           <div class="ym-toggle-copy">
-            <div class="ym-toggle-label">完结前观察守卫</div>
-            <div class="ym-toggle-desc">普通剧集集齐后先观察数日；若观察期 TMDB 总集数增长则自动恢复追更</div>
+            <div class="ym-toggle-label">
+              完结前观察守卫
+              <YmHelpTip text="集齐后先观察数日，期间 TMDB 总集数增长则自动续追。" />
+            </div>
           </div>
           <VSwitch
             :model-value="props.form.completion_guard"
@@ -133,8 +139,10 @@ const emit = defineEmits<{
 
         <div class="ym-toggle-row">
           <div class="ym-toggle-copy">
-            <div class="ym-toggle-label">完结后自动纠错（TMDB 加更自动复活订阅）</div>
-            <div class="ym-toggle-desc">保存完结时集数快照并定期复查 TMDB，发现新增番外/加更集自动重建追更</div>
+            <div class="ym-toggle-label">
+              完结后加更自动复活
+              <YmHelpTip text="定期比对 TMDB 完结快照，发现加更或新集自动重建追更。" />
+            </div>
           </div>
           <VSwitch
             :model-value="props.form.auto_correct_completed"

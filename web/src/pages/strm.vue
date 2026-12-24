@@ -123,9 +123,9 @@ onBeforeUnmount(stopPolling)
   <div class="ym-strm-page">
     <VCard v-if="!strmEnabled" class="ym-strm-disabled">
       <VIcon icon="mdi-cloud-off-outline" size="38" color="primary" />
-      <h2 class="ym-strm-disabled-title">网盘与 STRM 302 模块已关闭</h2>
+      <h2 class="ym-strm-disabled-title">网盘与 STRM 模块已关闭</h2>
       <p class="ym-strm-disabled-desc">
-        当前运行在纯本地媒体模式：侧边栏入口、仪表盘网盘卡片与云端 STRM / 回收站任务已暂停，本地 PT 下载与整理不受影响。
+        当前为纯本地模式，云端 STRM 与回收站任务已暂停，本地下载与整理不受影响。
       </p>
       <div class="ym-strm-disabled-actions">
         <VBtn color="primary" variant="tonal" prepend-icon="mdi-cog-outline" @click="router.push('/setting?tab=system')">

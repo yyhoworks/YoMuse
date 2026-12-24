@@ -124,8 +124,8 @@ function handleSaveSources() {
     <VCard class="ym-tool-modal">
       <div class="ym-tool-modal-head">
         <div class="ym-tool-modal-heading">
-          <h2 class="ym-tool-modal-title">脚本安装与更新中心</h2>
-          <p class="ym-tool-modal-sub">安装专用于 YOMUSE 后台自动化的单文件 .js 扩展脚本（非浏览器网页脚本），支持 GitHub / Gist 直链预检、scripts.json 脚本源与差异审查更新</p>
+          <h2 class="ym-tool-modal-title">脚本安装与更新</h2>
+          <p class="ym-tool-modal-sub">支持 GitHub / Gist 直链安装、脚本源发现与差异更新</p>
         </div>
         <VBtn icon="mdi-close" size="small" color="default" variant="text" aria-label="关闭" @click="emit('update:modelValue', false)" />
       </div>
