@@ -384,16 +384,24 @@ func TestTorrentsPrioritySortKeysAndGuardEdgeCases(t *testing.T) {
 	svc := New(st, indexer.New(st, pool), downloader.New(st))
 	defer svc.Shutdown()
 
-	_, pushed, err := svc.SearchOne(ctx, Subscription{ID: "sub-sort", Type: "电影", Name: "SortMovie", State: "R"})
+	sortSub := Subscription{ID: "sub-sort", Type: "电影", Name: "SortMovie", State: "R"}
+	if _, err := svc.Save(ctx, sortSub); err != nil {
+		t.Fatalf("save sub-sort: %v", err)
+	}
+	_, pushed, err := svc.SearchOne(ctx, sortSub)
 	if err != nil || pushed != 1 || len(qbState.added) != 1 || qbState.added[0] != "https://example.test/high-seed.torrent" {
 		t.Fatalf("expected high-seed movie pushed with UI sort keys, pushed=%d added=%v err=%v", pushed, qbState.added, err)
 	}
 
 	// 2. Partial multi-episode pack (E01-E02) is NOT treated as full-season during promote_full_season.
-	_, pushedRange, err := svc.SearchOne(ctx, Subscription{
+	rangeSub := Subscription{
 		ID: "sub-range", Type: "电视剧", Name: "RangeShow", Season: 1,
 		TotalEpisode: 10, LackEpisode: 0, BestVersion: 1, Promoted: true, State: "R",
-	})
+	}
+	if _, err := svc.Save(ctx, rangeSub); err != nil {
+		t.Fatalf("save sub-range: %v", err)
+	}
+	_, pushedRange, err := svc.SearchOne(ctx, rangeSub)
 	if err != nil || pushedRange != 1 || qbState.added[len(qbState.added)-1] != "https://example.test/range-full.torrent" {
 		t.Fatalf("expected full season pack instead of E01-E02 partial pack, pushed=%d added=%v err=%v", pushedRange, qbState.added, err)
 	}

@@ -3,7 +3,6 @@ package subscribe
 import (
 	"context"
 	"encoding/json"
-	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -110,12 +109,17 @@ func (s *Service) runRSSMatchCycleLocked(ctx context.Context) (int, error) {
 
 		batch := s.selectNonOverlappingBatch(ctx, sub, candidates, maxTVPushPerCycle)
 		pushCategory := firstNonEmpty(sub.MediaCategory, sub.Type)
+		subCtx, subCancel := context.WithCancel(ctx)
+		unregister := s.registerSubCancel(sub.ID, subCancel)
 		for _, cand := range batch {
+			if !s.isSubAllowedToPush(subCtx, sub.ID, true) {
+				break
+			}
 			targetURL := firstNonEmpty(cand.Enclosure, cand.PageURL)
 			if targetURL == "" {
 				continue
 			}
-			if err := s.dl.AddTorrentWithMeta(ctx, downloader.TorrentAddInput{
+			if err := s.dl.AddTorrentWithMeta(subCtx, downloader.TorrentAddInput{
 				TorrentURL: targetURL,
 				PageURL:    cand.PageURL,
 				Title:      cand.Title,
@@ -126,15 +130,17 @@ func (s *Service) runRSSMatchCycleLocked(ctx context.Context) (int, error) {
 				MediaTag:   sub.Type,
 				IsHR:       cand.HitAndRun,
 			}); err != nil {
-				if firstErr == nil {
+				if subCtx.Err() == nil && firstErr == nil {
 					firstErr = err
 				}
 				break
 			}
-			s.markRSSSeen(ctx, sub.ID, cand)
-			s.recordSubmittedTorrent(ctx, sub.ID, cand.Title, targetURL)
+			s.markRSSSeen(subCtx, sub.ID, cand)
+			s.recordSubmittedTorrent(subCtx, sub.ID, cand.Title, targetURL)
 			pushed++
 		}
+		unregister()
+		subCancel()
 	}
 	return pushed, firstErr
 }
@@ -265,37 +271,9 @@ func (s *Service) filterAndSortCandidates(ctx context.Context, sub Subscription,
 		out = filtered
 	}
 	if len(sortKeys) > 0 && len(out) > 1 {
-		sorted := append([]indexer.SearchResult(nil), out...)
-		sort.SliceStable(sorted, func(i, j int) bool {
-			return compareByPriorityKeys(sorted[i], sorted[j], sortKeys)
-		})
-		out = sorted
+		out = indexer.SortByPriorityKeys(out, sortKeys)
 	}
 	return out, nil
-}
-
-func compareByPriorityKeys(a, b indexer.SearchResult, keys []string) bool {
-	for _, k := range keys {
-		switch k {
-		case "seeder":
-			if a.Seeders != b.Seeders {
-				return a.Seeders > b.Seeders
-			}
-		case "upload":
-			if a.DownloadVolume != b.DownloadVolume {
-				return a.DownloadVolume < b.DownloadVolume
-			}
-		case "size", "torrent":
-			if a.Size != b.Size {
-				return a.Size > b.Size
-			}
-		case "site":
-			if a.SiteName != b.SiteName {
-				return a.SiteName < b.SiteName
-			}
-		}
-	}
-	return false
 }
 
 func matchesSubscriptionRSS(sub Subscription, item indexer.SearchResult, meta mpcore.MetaResult, hasMeta bool) bool {
@@ -317,17 +295,14 @@ func matchesSubscriptionRSS(sub Subscription, item indexer.SearchResult, meta mp
 		}
 		return false
 	}
+	if !matchesSubscribedSeason(sub, meta, hasMeta, item.Title) {
+		return false
+	}
 	if hasMeta {
 		if sub.TmdbID > 0 && meta.TMDBID != nil && int(*meta.TMDBID) == sub.TmdbID {
-			if sub.Type == "电视剧" && sub.Season > 0 && meta.BeginSeason != nil && int(*meta.BeginSeason) != sub.Season {
-				return false
-			}
 			return true
 		}
 		if sub.Year != "" && meta.Year != "" && sub.Year != meta.Year {
-			return false
-		}
-		if sub.Type == "电视剧" && sub.Season > 0 && meta.BeginSeason != nil && int(*meta.BeginSeason) != sub.Season {
 			return false
 		}
 		parsedAny := false

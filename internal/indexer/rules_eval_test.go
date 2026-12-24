@@ -45,6 +45,24 @@ func TestCustomFilterRulesArrayAndRuleGroupExpansion(t *testing.T) {
 	}
 }
 
+func TestSortByPriorityKeysTorrentUsesRulePriorityNotRawSize(t *testing.T) {
+	items := []SearchResult{
+		{Title: "HugePaidLowSeed.1700GB", Size: 1872450000000, DownloadVolume: 1.0, Seeders: 10, PriOrder: 10},
+		{Title: "NormalFreeHighSeed.40GB", Size: 40000000000, DownloadVolume: 0.0, Seeders: 120, PriOrder: 10},
+		{Title: "PreferredRule.25GB", Size: 25000000000, DownloadVolume: 1.0, Seeders: 20, PriOrder: 50},
+	}
+	sorted := SortByPriorityKeys(items, []string{"torrent", "upload", "seeder"})
+	if sorted[0].Title != "PreferredRule.25GB" {
+		t.Fatalf("expected highest WASM PriOrder first, got %+v", sorted)
+	}
+	if sorted[1].Title != "NormalFreeHighSeed.40GB" {
+		t.Fatalf("expected tied PriOrder to fall through to upload(Free) & seeder instead of raw size, got %+v", sorted)
+	}
+	if sorted[2].Title != "HugePaidLowSeed.1700GB" {
+		t.Fatalf("expected paid low-seed giant last, got %+v", sorted)
+	}
+}
+
 func TestManualSearchAppliesSearchFilterRuleGroupsAndRssSites(t *testing.T) {
 	ctx := context.Background()
 	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "yomuse.db"))

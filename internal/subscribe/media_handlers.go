@@ -381,6 +381,7 @@ func (s *Service) handleDeleteByMedia(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, _ = s.store.DB().ExecContext(r.Context(), `DELETE FROM sub_torrents WHERE sub_id = ?`, id)
+		s.cancelActiveSearches(id)
 	}
 	httpx.OK(w, map[string]any{"deleted": true})
 }
@@ -408,6 +409,9 @@ func (s *Service) handleUpdateStatus(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.store.DB().ExecContext(r.Context(), `UPDATE subscriptions SET state = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, state, id); err != nil {
 		httpx.Fail(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if state != "R" {
+		s.cancelActiveSearches(id)
 	}
 	httpx.OK(w, map[string]any{"id": id, "state": state})
 }

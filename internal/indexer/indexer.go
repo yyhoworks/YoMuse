@@ -37,6 +37,7 @@ type SearchResult struct {
 	UploadVolume   float64 `json:"uploadvolumefactor"`
 	VolumeFactor   string  `json:"volume_factor,omitempty"`
 	HitAndRun      bool    `json:"hit_and_run"`
+	PriOrder       int64   `json:"pri_order,omitempty"`
 }
 
 // Service aggregates Prowlarr REST/Torznab search + direct RSS feeds and filters via mpcore WASM.
@@ -410,33 +411,51 @@ func (s *Service) ApplySearchRules(ctx context.Context, results []SearchResult) 
 	}
 	sortKeys := readList("TorrentsPriority")
 	if len(sortKeys) > 0 && len(out) > 1 {
-		sorted := append([]SearchResult(nil), out...)
-		sort.SliceStable(sorted, func(i, j int) bool {
-			for _, rawKey := range sortKeys {
-				switch strings.ToLower(strings.TrimSpace(rawKey)) {
-				case "seeder":
-					if sorted[i].Seeders != sorted[j].Seeders {
-						return sorted[i].Seeders > sorted[j].Seeders
-					}
-				case "upload":
-					if sorted[i].DownloadVolume != sorted[j].DownloadVolume {
-						return sorted[i].DownloadVolume < sorted[j].DownloadVolume
-					}
-				case "size", "torrent":
-					if sorted[i].Size != sorted[j].Size {
-						return sorted[i].Size > sorted[j].Size
-					}
-				case "site":
-					if sorted[i].SiteName != sorted[j].SiteName {
-						return sorted[i].SiteName < sorted[j].SiteName
-					}
-				}
-			}
-			return false
-		})
-		out = sorted
+		out = SortByPriorityKeys(out, sortKeys)
 	}
 	return out, nil
+}
+
+// SortByPriorityKeys stably sorts torrent candidates by MP3/YoMuse TorrentsPriority keys.
+// "torrent" compares WASM filter rule priority (PriOrder) rather than raw byte size so large
+// multi-season packs never jump ahead when rule priority is tied or unset.
+func SortByPriorityKeys(items []SearchResult, keys []string) []SearchResult {
+	if len(items) <= 1 || len(keys) == 0 {
+		return items
+	}
+	sorted := append([]SearchResult(nil), items...)
+	sort.SliceStable(sorted, func(i, j int) bool {
+		a, b := sorted[i], sorted[j]
+		for _, rawKey := range keys {
+			switch strings.ToLower(strings.TrimSpace(rawKey)) {
+			case "torrent":
+				if a.PriOrder != b.PriOrder {
+					return a.PriOrder > b.PriOrder
+				}
+			case "seeder":
+				if a.Seeders != b.Seeders {
+					return a.Seeders > b.Seeders
+				}
+			case "upload":
+				if a.DownloadVolume != b.DownloadVolume {
+					return a.DownloadVolume < b.DownloadVolume
+				}
+				if a.UploadVolume != b.UploadVolume {
+					return a.UploadVolume > b.UploadVolume
+				}
+			case "size":
+				if a.Size != b.Size {
+					return a.Size > b.Size
+				}
+			case "site":
+				if a.SiteName != b.SiteName {
+					return a.SiteName < b.SiteName
+				}
+			}
+		}
+		return false
+	})
+	return sorted
 }
 
 // FilterWithWASM applies priority/filter rules via mpcore WASM and fails closed on errors or zero matches.
@@ -491,7 +510,9 @@ func (s *Service) FilterWithWASM(ctx context.Context, results []SearchResult, ru
 	filtered := make([]SearchResult, 0, len(out.Matches))
 	for _, m := range out.Matches {
 		if m.Index >= 0 && m.Index < len(results) {
-			filtered = append(filtered, results[m.Index])
+			item := results[m.Index]
+			item.PriOrder = m.Priority
+			filtered = append(filtered, item)
 		}
 	}
 	return filtered, nil

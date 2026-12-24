@@ -82,6 +82,9 @@ type Service struct {
 	rssRunning      atomic.Bool
 	searchSem       chan struct{}
 	pendingSearches atomic.Int32
+	activeMu        sync.Mutex
+	activeCancels   map[string]map[uint64]context.CancelFunc
+	nextCancelSeq   atomic.Uint64
 }
 
 // SetScheduleProvider wires TMDB air-date & episode count lookups for Subscribe Guard v2.
@@ -126,12 +129,13 @@ const maxPendingInitialSearches = 16
 func New(st *store.Store, idx *indexer.Service, dl *downloader.Service) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Service{
-		store:     st,
-		indexer:   idx,
-		dl:        dl,
-		ctx:       ctx,
-		cancel:    cancel,
-		searchSem: make(chan struct{}, 2),
+		store:         st,
+		indexer:       idx,
+		dl:            dl,
+		ctx:           ctx,
+		cancel:        cancel,
+		searchSem:     make(chan struct{}, 2),
+		activeCancels: map[string]map[uint64]context.CancelFunc{},
 	}
 }
 
@@ -247,35 +251,52 @@ func (s *Service) triggerAsyncInitialSearch(sub Subscription) {
 	if s.indexer == nil || sub.State != "R" || sub.ID == "" {
 		return
 	}
+	if s.isAutoSearchModeDisabled(s.ctx) {
+		return
+	}
 	if s.pendingSearches.Add(1) > maxPendingInitialSearches {
 		s.pendingSearches.Add(-1)
 		return
 	}
 	subID := sub.ID
+	ctx, cancel := context.WithTimeout(s.ctx, 90*time.Second)
+	unregister := s.registerSubCancel(subID, cancel)
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
 		defer s.pendingSearches.Add(-1)
+		defer unregister()
+		defer cancel()
 		select {
 		case s.searchSem <- struct{}{}:
 			defer func() { <-s.searchSem }()
-		case <-s.ctx.Done():
+		case <-ctx.Done():
 			return
 		}
-		ctx, cancel := context.WithTimeout(s.ctx, 90*time.Second)
-		defer cancel()
 		fresh, err := s.GetByID(ctx, subID)
 		if err != nil || fresh.State != "R" {
 			return
 		}
-		_, _, _ = s.SearchOne(ctx, fresh)
+		_, _, _ = s.searchOne(ctx, fresh, true)
 	}()
 }
 
 // SearchOne queries Prowlarr with primary title + optional TMDB original title / IMDb ID,
 // applies WASM filters AND priority sorting, verifies season & duplicate state, and pushes non-overlapping episodes.
 func (s *Service) SearchOne(ctx context.Context, sub Subscription) (matched int, submitted int, err error) {
+	return s.searchOne(ctx, sub, false)
+}
+
+func (s *Service) searchOne(ctx context.Context, sub Subscription, requireActive bool) (matched int, submitted int, err error) {
 	if s.indexer == nil {
+		return 0, 0, nil
+	}
+	searchCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	unregister := s.registerSubCancel(sub.ID, cancel)
+	defer unregister()
+
+	if !s.isSubAllowedToPush(searchCtx, sub.ID, requireActive) {
 		return 0, 0, nil
 	}
 	formatQuery := func(name string) string {
@@ -308,7 +329,7 @@ func (s *Service) SearchOne(ctx context.Context, sub Subscription) (matched int,
 	addQuery(formatQuery(sub.Name))
 	searchStrategy := "smart"
 	if s.store != nil {
-		if rawStrat, ok, _ := s.store.GetSetting(ctx, "SubscribeSearchStrategy"); ok {
+		if rawStrat, ok, _ := s.store.GetSetting(searchCtx, "SubscribeSearchStrategy"); ok {
 			trimmed := strings.ToLower(strings.Trim(strings.TrimSpace(rawStrat), `"`))
 			if trimmed != "" {
 				searchStrategy = trimmed
@@ -316,7 +337,7 @@ func (s *Service) SearchOne(ctx context.Context, sub Subscription) (matched int,
 		}
 	}
 	if s.altTitleFn != nil && sub.TmdbID > 0 && searchStrategy != "single_page" {
-		origTitle, imdbID := s.altTitleFn(ctx, sub.Type, sub.TmdbID)
+		origTitle, imdbID := s.altTitleFn(searchCtx, sub.Type, sub.TmdbID)
 		trimmedIMDb := strings.TrimSpace(imdbID)
 		if sub.SearchIMDbID == 1 && trimmedIMDb != "" {
 			// Prioritize IMDb ID query when explicitly requested by the subscription.
@@ -346,8 +367,14 @@ func (s *Service) SearchOne(ctx context.Context, sub Subscription) (matched int,
 		if q == "" {
 			continue
 		}
-		res, serr := s.indexer.SearchAll(ctx, q, sub.Type, sub.TmdbID, sitesParam, nil)
+		if searchCtx.Err() != nil {
+			return 0, 0, nil
+		}
+		res, serr := s.indexer.SearchAll(searchCtx, q, sub.Type, sub.TmdbID, sitesParam, nil)
 		if serr != nil {
+			if searchCtx.Err() != nil {
+				return 0, 0, nil
+			}
 			if firstErr == nil {
 				firstErr = serr
 			}
@@ -365,24 +392,30 @@ func (s *Service) SearchOne(ctx context.Context, sub Subscription) (matched int,
 	if !anyOK && firstErr != nil {
 		return 0, 0, firstErr
 	}
-	results, err := s.filterAndSortCandidates(ctx, sub, merged)
+	if !s.isSubAllowedToPush(searchCtx, sub.ID, requireActive) {
+		return 0, 0, nil
+	}
+	results, err := s.filterAndSortCandidates(searchCtx, sub, merged)
 	if err != nil {
 		s.emitLog("WARN", fmt.Sprintf("订阅「%s」过滤失败（返回 0 条）: %v", formatSubDisplayName(sub), err))
 		return 0, 0, err
 	}
-	candidates := s.filterBySeasonAndDuplicates(ctx, sub, results)
+	candidates := s.filterBySeasonAndDuplicates(searchCtx, sub, results)
 	matched = len(candidates)
 	if matched == 0 || s.dl == nil {
 		return matched, 0, nil
 	}
-	batch := s.selectNonOverlappingBatch(ctx, sub, candidates, maxTVPushPerCycle)
+	batch := s.selectNonOverlappingBatch(searchCtx, sub, candidates, maxTVPushPerCycle)
 	pushCategory := firstNonEmpty(sub.MediaCategory, sub.Type)
 	for _, cand := range batch {
+		if !s.isSubAllowedToPush(searchCtx, sub.ID, requireActive) {
+			break
+		}
 		targetURL := firstNonEmpty(cand.Enclosure, cand.PageURL)
 		if targetURL == "" {
 			continue
 		}
-		if err := s.dl.AddTorrentWithMeta(ctx, downloader.TorrentAddInput{
+		if err := s.dl.AddTorrentWithMeta(searchCtx, downloader.TorrentAddInput{
 			TorrentURL: targetURL,
 			PageURL:    cand.PageURL,
 			Title:      cand.Title,
@@ -393,9 +426,12 @@ func (s *Service) SearchOne(ctx context.Context, sub Subscription) (matched int,
 			MediaTag:   sub.Type,
 			IsHR:       cand.HitAndRun,
 		}); err != nil {
+			if searchCtx.Err() != nil {
+				return matched, submitted, nil
+			}
 			return matched, submitted, fmt.Errorf("推送下载器失败: %w", err)
 		}
-		s.recordSubmittedTorrent(ctx, sub.ID, cand.Title, targetURL)
+		s.recordSubmittedTorrent(searchCtx, sub.ID, cand.Title, targetURL)
 		submitted++
 	}
 	return matched, submitted, nil
@@ -494,11 +530,15 @@ func (s *Service) filterBySeasonAndDuplicates(ctx context.Context, sub Subscript
 			continue
 		}
 		isFullSeason := sub.Type == "电视剧"
-		if i < len(metas) {
-			m := metas[i]
-			if sub.Type == "电视剧" && sub.Season > 0 && m.BeginSeason != nil && int(*m.BeginSeason) != sub.Season {
-				continue
-			}
+		var m mpcore.MetaResult
+		hasMeta := i < len(metas)
+		if hasMeta {
+			m = metas[i]
+		}
+		if !matchesSubscribedSeason(sub, m, hasMeta, r.Title) {
+			continue
+		}
+		if hasMeta {
 			eps := metaEpisodes(m)
 			if len(eps) > 0 {
 				if sub.StartEpisode > 1 && maxIntSlice(eps) < sub.StartEpisode {
@@ -566,8 +606,9 @@ func (s *Service) recordSubmittedTorrent(ctx context.Context, subID, title, encl
 	}
 	_, _ = s.store.DB().ExecContext(ctx, `
 		INSERT INTO sub_torrents(sub_id, title, enclosure, state, created_at)
-		VALUES (?, ?, ?, 'active', ?)
-	`, subID, strings.TrimSpace(title), enclosure, time.Now().Unix())
+		SELECT ?, ?, ?, 'active', ?
+		WHERE EXISTS (SELECT 1 FROM subscriptions WHERE id = ?)
+	`, subID, strings.TrimSpace(title), enclosure, time.Now().Unix(), subID)
 }
 
 // RegisterRoutes mounts /api/v1/subscribe/* endpoints.
@@ -651,6 +692,8 @@ func (s *Service) handleSave(w http.ResponseWriter, r *http.Request) {
 	}
 	if isNew && saved.State == "R" {
 		s.triggerAsyncInitialSearch(saved)
+	} else if !isNew && saved.State != "R" {
+		s.cancelActiveSearches(saved.ID)
 	}
 	httpx.OKMessage(w, "订阅已保存", saved)
 }
@@ -660,6 +703,7 @@ func (s *Service) handleDelete(w http.ResponseWriter, r *http.Request) {
 	existing, err := s.GetByID(r.Context(), id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
+			s.cancelActiveSearches(id)
 			httpx.OK(w, map[string]any{"deleted": true})
 			return
 		}
@@ -675,6 +719,7 @@ func (s *Service) handleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, _ = s.store.DB().ExecContext(r.Context(), `DELETE FROM sub_torrents WHERE sub_id = ?`, id)
+	s.cancelActiveSearches(id)
 	httpx.OK(w, map[string]any{"deleted": true})
 }
 

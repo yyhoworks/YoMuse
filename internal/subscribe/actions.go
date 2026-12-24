@@ -77,26 +77,28 @@ func (s *Service) handleSearchAll(w http.ResponseWriter, r *http.Request) {
 		}
 		queued++
 		subID := sub.ID
+		ctx, cancel := context.WithTimeout(s.ctx, 90*time.Second)
+		unregister := s.registerSubCancel(subID, cancel)
 		s.wg.Add(1)
 		go func() {
 			defer s.wg.Done()
 			defer s.pendingSearches.Add(-1)
+			defer unregister()
+			defer cancel()
 			select {
 			case s.searchSem <- struct{}{}:
 				defer func() { <-s.searchSem }()
-			case <-s.ctx.Done():
+			case <-ctx.Done():
 				return
 			}
 			if s.indexer == nil {
 				return
 			}
-			ctx, cancel := context.WithTimeout(s.ctx, 90*time.Second)
-			defer cancel()
 			fresh, gerr := s.GetByID(ctx, subID)
 			if gerr != nil || fresh.State != "R" {
 				return
 			}
-			_, _, _ = s.SearchOne(ctx, fresh)
+			_, _, _ = s.searchOne(ctx, fresh, true)
 		}()
 	}
 	batchIDs := []string{}
@@ -278,6 +280,7 @@ func (s *Service) handleDeleteHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, _ = s.store.DB().ExecContext(r.Context(), `DELETE FROM sub_torrents WHERE sub_id = ?`, id)
+	s.cancelActiveSearches(id)
 	httpx.OK(w, map[string]any{"deleted": true})
 }
 

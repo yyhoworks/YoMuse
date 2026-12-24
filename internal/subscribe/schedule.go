@@ -146,7 +146,7 @@ func (s *Service) RunScheduledSearchAll(ctx context.Context) error {
 		if sub.State != "R" {
 			continue
 		}
-		if _, _, serr := s.SearchOne(ctx, sub); serr != nil && firstErr == nil {
+		if _, _, serr := s.searchOne(ctx, sub, true); serr != nil && firstErr == nil {
 			firstErr = serr
 		}
 	}
