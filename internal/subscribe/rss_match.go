@@ -95,6 +95,7 @@ func (s *Service) runRSSMatchCycleLocked(ctx context.Context) (int, error) {
 
 		filtered, ferr := s.filterAndSortCandidates(ctx, sub, matched)
 		if ferr != nil {
+			s.emitLog("WARN", "RSS 订阅「"+formatSubDisplayName(sub)+"」过滤失败（返回 0 条）: "+ferr.Error())
 			if firstErr == nil {
 				firstErr = ferr
 			}

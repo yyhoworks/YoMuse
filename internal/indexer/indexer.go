@@ -23,9 +23,10 @@ type SearchResult struct {
 	Site           int     `json:"site,omitempty"`
 	SiteID         string  `json:"site_id,omitempty"`
 	SiteName       string  `json:"site_name"`
-	Title          string  `json:"title"`
-	Description    string  `json:"description,omitempty"`
-	Enclosure      string  `json:"enclosure"`
+	Title          string   `json:"title"`
+	Description    string   `json:"description,omitempty"`
+	Labels         []string `json:"labels,omitempty"`
+	Enclosure      string   `json:"enclosure"`
 	PageURL        string  `json:"page_url,omitempty"`
 	Size           int64   `json:"size"`
 	Seeders        int     `json:"seeders"`
@@ -43,10 +44,22 @@ type Service struct {
 	store  *store.Store
 	pool   *mpcore.Pool
 	client *http.Client
+	logFn  func(level, module, msg string)
 
 	mu         sync.Mutex
 	lastResult []SearchResult
 	lastParams map[string]any
+}
+
+// SetLogger wires system log emission for filter-rule errors and diagnostics.
+func (s *Service) SetLogger(fn func(level, module, msg string)) {
+	s.logFn = fn
+}
+
+func (s *Service) emitLog(level, msg string) {
+	if s.logFn != nil {
+		s.logFn(level, "indexer", msg)
+	}
 }
 
 func New(st *store.Store, pool *mpcore.Pool) *Service {
@@ -441,12 +454,20 @@ func (s *Service) FilterWithWASM(ctx context.Context, results []SearchResult, ru
 			expandedRules = mpcore.ExpandFilterRuleGroups(rules, rawGroups)
 		}
 	}
+	for _, expr := range expandedRules {
+		if err := mpcore.ValidateRuleExpression(expr, ruleSpecs); err != nil {
+			msg := fmt.Sprintf("过滤规则校验失败（已拦截，返回 0 条）: %v", err)
+			s.emitLog("WARN", msg)
+			return nil, fmt.Errorf("%s", msg)
+		}
+	}
 	torrents := make([]mpcore.TorrentInput, len(results))
 	for i, r := range results {
 		dlFactor := r.DownloadVolume
 		torrents[i] = mpcore.TorrentInput{
 			Title:                r.Title,
 			Description:          r.Description,
+			Labels:               r.Labels,
 			SiteName:             r.SiteName,
 			Size:                 float64(r.Size),
 			Seeders:              int64(r.Seeders),
@@ -477,32 +498,12 @@ func (s *Service) FilterWithWASM(ctx context.Context, results []SearchResult, ru
 }
 
 func (s *Service) loadRuleSpecs(ctx context.Context) map[string]mpcore.RuleSpec {
-	zero := 0.0
-	specs := map[string]mpcore.RuleSpec{
-		"4K":         {Includes: []string{`2160p|4K|UHD`}},
-		"2160P":      {Includes: []string{`2160p|4K`}},
-		"1080P":      {Includes: []string{`1080p|1080i`}},
-		"720P":       {Includes: []string{`720p`}},
-		"H265":       {Includes: []string{`H\.?265|HEVC|x265`}},
-		"H264":       {Includes: []string{`H\.?264|AVC|x264`}},
-		"HDR":        {Includes: []string{`HDR|HDR10`}},
-		"DV":         {Includes: []string{`Dolby\.?Vision|\bDV\b|DoVi`}},
-		"REMUX":      {Includes: []string{`REMUX`}},
-		"CHINESE":    {Includes: []string{`CHS|CHT|中字|简繁|国语`}},
-		"FREE":       {DownloadFactor: &zero},
-		"FULLSEASON": {Includes: []string{`全集|Complete|S\d{2}(?:\s|$|\.)`}, Excludes: []string{`S\d{2}E\d{2}\b`}},
-	}
 	if s.store == nil {
-		return specs
+		return mpcore.BuiltinRuleSpecs()
 	}
-	for _, key := range []string{"CustomFilterRules", "FilterRules"} {
-		if raw, ok, _ := s.store.GetSetting(ctx, key); ok && strings.TrimSpace(raw) != "" {
-			for k, v := range mpcore.ParseCustomRuleSpecs(raw) {
-				specs[k] = v
-			}
-		}
-	}
-	return specs
+	rawCustom, _, _ := s.store.GetSetting(ctx, "CustomFilterRules")
+	rawLegacy, _, _ := s.store.GetSetting(ctx, "FilterRules")
+	return mpcore.LoadEffectiveRuleSpecs(rawCustom, rawLegacy)
 }
 
 // Pool exposes the WASM pool for downstream title/season verification in subscribe.

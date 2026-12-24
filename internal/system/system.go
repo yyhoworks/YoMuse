@@ -132,6 +132,7 @@ func New(ctx context.Context, st *store.Store, pool *mpcore.Pool, version string
 		jobs:    map[string]*jobState{},
 	}
 	s.ReloadIdentifiers(ctx)
+	s.AuditFilterRuleGroups(ctx)
 	return s
 }
 
@@ -427,6 +428,20 @@ func (s *Service) handleSetSetting(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if key == "FilterRuleGroups" {
+		var groups []FilterRuleGroup
+		if err := json.Unmarshal([]byte(stored), &groups); err != nil {
+			httpx.Fail(w, http.StatusBadRequest, "无效的过滤规则组 JSON")
+			return
+		}
+		specs := s.effectiveRuleSpecs(r.Context())
+		for _, g := range groups {
+			if err := mpcore.ValidateRuleExpression(g.RuleString, specs); err != nil {
+				httpx.Fail(w, http.StatusBadRequest, fmt.Sprintf("规则组「%s」配置无效: %v", g.Name, err))
+				return
+			}
+		}
+	}
 	if err := s.store.SetSetting(r.Context(), key, stored); err != nil {
 		httpx.Fail(w, http.StatusInternalServerError, err.Error())
 		return
@@ -476,95 +491,4 @@ func validateAutoCleanSetting(raw string) error {
 		return fmt.Errorf("不支持的未知站点 HR 策略: %s", pol.HRUnknownSitePolicy)
 	}
 	return nil
-}
-
-func (s *Service) handleNameTest(w http.ResponseWriter, r *http.Request) {
-	title := strings.TrimSpace(r.URL.Query().Get("title"))
-	subtitle := strings.TrimSpace(r.URL.Query().Get("subtitle"))
-	if title == "" {
-		httpx.Fail(w, http.StatusBadRequest, "请输入测试标题")
-		return
-	}
-	if s.pool == nil {
-		httpx.Fail(w, http.StatusServiceUnavailable, "WASM 识别引擎未加载")
-		return
-	}
-	batch, err := s.pool.ParseMetaBatch(r.Context(), []mpcore.MetaItem{{
-		Title:    title,
-		Subtitle: subtitle,
-	}})
-	if err != nil {
-		httpx.Fail(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	var res any
-	if len(batch) > 0 {
-		res = batch[0]
-	}
-	httpx.OK(w, map[string]any{"meta_info": res})
-}
-
-func (s *Service) handleRuleTest(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Title         string   `json:"title"`
-		Subtitle      string   `json:"subtitle"`
-		Rules         []string `json:"rules"`
-		RuleGroupName string   `json:"rulegroup_name"`
-	}
-	if r.Method == http.MethodGet {
-		body.Title = strings.TrimSpace(r.URL.Query().Get("title"))
-		body.Subtitle = strings.TrimSpace(r.URL.Query().Get("subtitle"))
-		body.RuleGroupName = strings.TrimSpace(r.URL.Query().Get("rulegroup_name"))
-	} else if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		httpx.Fail(w, http.StatusBadRequest, "请输入标题与过滤规则")
-		return
-	}
-	if body.Title == "" {
-		httpx.Fail(w, http.StatusBadRequest, "请输入标题与过滤规则")
-		return
-	}
-	if s.pool == nil {
-		httpx.Fail(w, http.StatusServiceUnavailable, "WASM 过滤引擎未加载")
-		return
-	}
-	ruleStr := strings.Join(body.Rules, " > ")
-	groupName := "test"
-	if ruleStr == "" && body.RuleGroupName != "" {
-		groupName = body.RuleGroupName
-		if raw, ok, _ := s.store.GetSetting(r.Context(), "FilterRuleGroups"); ok && raw != "" {
-			var groups []struct {
-				Name       string `json:"name"`
-				RuleString string `json:"rule_string"`
-			}
-			if json.Unmarshal([]byte(raw), &groups) == nil {
-				for _, g := range groups {
-					if strings.EqualFold(strings.TrimSpace(g.Name), body.RuleGroupName) {
-						ruleStr = g.RuleString
-						break
-					}
-				}
-			}
-		}
-	}
-	ruleSpecs := map[string]mpcore.RuleSpec{}
-	if s.store != nil {
-		if rawRules, ok, _ := s.store.GetSetting(r.Context(), "CustomFilterRules"); ok && strings.TrimSpace(rawRules) != "" {
-			for k, v := range mpcore.ParseCustomRuleSpecs(rawRules) {
-				ruleSpecs[k] = v
-			}
-		}
-	}
-	res, err := s.pool.FilterTorrents(
-		r.Context(),
-		[]mpcore.FilterGroup{{Name: groupName, RuleString: ruleStr}},
-		ruleSpecs,
-		[]mpcore.TorrentInput{{Title: body.Title, Description: body.Subtitle}},
-		nil,
-		true,
-	)
-	if err != nil {
-		httpx.Fail(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	httpx.OK(w, res)
 }

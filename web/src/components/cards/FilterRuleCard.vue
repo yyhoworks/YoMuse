@@ -1,8 +1,25 @@
 <script lang="ts" setup>
 import { innerFilterRules } from '@/api/constants'
 import { CustomRule } from '@/api/types'
+import { isMusicEnabled } from '@/utils/musicFeature'
 import { cloneDeep } from 'lodash-es'
 import { useI18n } from 'vue-i18n'
+
+const AUDIO_FILTER_RULE_VALUES = new Set([
+  'HIRES',
+  'LOSSLESS',
+  'FLAC',
+  'ALAC',
+  'APE',
+  'WAV',
+  'DSD',
+  'MP3',
+  'AAC',
+  'OPUS',
+  'BITRATE320',
+  'BITRATE256',
+  'BITRATE192',
+])
 
 // 获取i18n实例
 const { t } = useI18n()
@@ -32,7 +49,13 @@ function filtersChanged(value: string[]) {
 // 是为了在父组件异步加载完 custom_rules 或后续新增/删除规则时，
 // 选项与已选 chip 的显示名（title）能跟随刷新，避免回退到原始 ID（如 "zhong"）。
 const selectFilterOptions = computed<{ [key: string]: string }[]>(() => {
-  const options = cloneDeep(innerFilterRules)
+  const selected = new Set(props.rules ?? [])
+  const musicOn = isMusicEnabled()
+  const options = cloneDeep(innerFilterRules).filter(item => {
+    if (musicOn) return true
+    const base = item.value.replace(/^!/, '')
+    return !AUDIO_FILTER_RULE_VALUES.has(base) || selected.has(item.value)
+  })
   props.custom_rules?.forEach(rule => {
     options.push({
       title: rule.name,

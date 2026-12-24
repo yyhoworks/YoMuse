@@ -127,6 +127,10 @@ func (s *Service) handleCreateCustomRule(w http.ResponseWriter, r *http.Request)
 		httpx.Fail(w, http.StatusBadRequest, "规则 ID 与名称不能为空")
 		return
 	}
+	if mpcore.HasInvalidRuleIDChars(ruleID) {
+		httpx.Fail(w, http.StatusBadRequest, "规则 ID 不能包含空格或表达式运算符（> & | ! ( )）")
+		return
+	}
 
 	s.rulesMu.Lock()
 	defer s.rulesMu.Unlock()
@@ -196,6 +200,10 @@ func (s *Service) handleUpdateCustomRule(w http.ResponseWriter, r *http.Request)
 		nextID := strings.TrimSpace(*body.NewRuleID)
 		if nextID == "" {
 			httpx.Fail(w, http.StatusBadRequest, "新规则 ID 不能为空")
+			return
+		}
+		if mpcore.HasInvalidRuleIDChars(nextID) {
+			httpx.Fail(w, http.StatusBadRequest, "新规则 ID 不能包含空格或表达式运算符（> & | ! ( )）")
 			return
 		}
 		if nextID != ruleID {

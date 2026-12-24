@@ -73,6 +73,7 @@ type Service struct {
 	altTitleFn      func(ctx context.Context, mediaType string, tmdbID int) (origTitle, imdbID string)
 	notifyFn        func(ctx context.Context, title, text string)
 	onEventFn       func(ctx context.Context, eventName string, payload map[string]any)
+	logFn           func(level, module, msg string)
 	ctx             context.Context
 	cancel          context.CancelFunc
 	wg              sync.WaitGroup
@@ -101,6 +102,17 @@ func (s *Service) SetNotifier(fn func(ctx context.Context, title, text string)) 
 // SetEventDispatcher wires optional lifecycle event hooks (e.g., subscribe.completed for JS scripts).
 func (s *Service) SetEventDispatcher(fn func(ctx context.Context, eventName string, payload map[string]any)) {
 	s.onEventFn = fn
+}
+
+// SetLogger wires system log emission for subscription filter/rule diagnostics.
+func (s *Service) SetLogger(fn func(level, module, msg string)) {
+	s.logFn = fn
+}
+
+func (s *Service) emitLog(level, msg string) {
+	if s.logFn != nil {
+		s.logFn(level, "subscribe", msg)
+	}
 }
 
 func (s *Service) emitGuardEvent(ctx context.Context, eventName string, payload map[string]any) {
@@ -355,6 +367,7 @@ func (s *Service) SearchOne(ctx context.Context, sub Subscription) (matched int,
 	}
 	results, err := s.filterAndSortCandidates(ctx, sub, merged)
 	if err != nil {
+		s.emitLog("WARN", fmt.Sprintf("订阅「%s」过滤失败（返回 0 条）: %v", formatSubDisplayName(sub), err))
 		return 0, 0, err
 	}
 	candidates := s.filterBySeasonAndDuplicates(ctx, sub, results)

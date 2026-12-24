@@ -2531,6 +2531,8 @@ export interface FilterRuleGroup {
   media_type?: string
   // # 适用媒体类别 None-全部 对应二级分类
   category?: string
+  // 后端巡检发现的不存在规则 ID（历史兼容提示）
+  invalid_rules?: string[]
 }
 
 // 规则测试结果

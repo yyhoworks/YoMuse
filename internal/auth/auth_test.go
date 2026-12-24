@@ -474,3 +474,82 @@ func TestRateLimitBehindReverseProxyDoesNotLockOtherUsers(t *testing.T) {
 		t.Fatalf("M4: expected untrusted LAN peer XFF to be ignored, got %q", gotIP)
 	}
 }
+
+func TestNonAdminReadOnlyMediaAndPublicSettingAllowlist(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "yomuse.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	svc, err := New(ctx, st)
+	if err != nil {
+		t.Fatalf("auth.New: %v", err)
+	}
+	hashUser, _ := hashPassword("normal-pass-123")
+	normalUser, err := st.UpsertUser(ctx, store.User{
+		Name:            "demo_member",
+		HashedPassword:  hashUser,
+		IsActive:        true,
+		IsSuperuser:     false,
+		PermissionsJSON: `{"discovery":true,"search":true,"subscribe":true}`,
+		SettingsJSON:    "{}",
+	})
+	if err != nil {
+		t.Fatalf("create normal user: %v", err)
+	}
+	tok := svc.IssueTokenForUser(normalUser)
+
+	mux := http.NewServeMux()
+	okHandler := func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"success":true}`))
+	}
+	for _, route := range []string{
+		"GET /api/v1/recommend/source",
+		"GET /api/v1/recommend/tmdb_trending",
+		"GET /api/v1/tmdb/credits/100/movie",
+		"GET /api/v1/tmdb/person/50",
+		"GET /api/v1/douban/credits/200/movie",
+		"GET /api/v1/bangumi/credits/300",
+		"GET /api/v1/system/setting/public/IndexerSites",
+		"GET /api/v1/system/global/user",
+		"GET /api/v1/system/setting/TMDB_API_KEY",
+		"POST /api/v1/system/setting/public/IndexerSites",
+		"GET /api/v1/system/env",
+		"POST /api/v1/storage/list",
+		"POST /api/v1/storage/delete",
+	} {
+		mux.HandleFunc(route, okHandler)
+	}
+	handler := svc.Middleware(mux)
+
+	check := func(method, path string, wantCode int) {
+		t.Helper()
+		req := httptest.NewRequest(method, path, nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != wantCode {
+			t.Fatalf("%s %s: expected %d, got %d (%s)", method, path, wantCode, rec.Code, rec.Body.String())
+		}
+	}
+
+	// Read-only discover/recommend/metadata/public-setting endpoints must be accessible to standard users.
+	check(http.MethodGet, "/api/v1/recommend/source", http.StatusOK)
+	check(http.MethodGet, "/api/v1/recommend/tmdb_trending", http.StatusOK)
+	check(http.MethodGet, "/api/v1/tmdb/credits/100/movie", http.StatusOK)
+	check(http.MethodGet, "/api/v1/tmdb/person/50", http.StatusOK)
+	check(http.MethodGet, "/api/v1/douban/credits/200/movie", http.StatusOK)
+	check(http.MethodGet, "/api/v1/bangumi/credits/300", http.StatusOK)
+	check(http.MethodGet, "/api/v1/system/setting/public/IndexerSites", http.StatusOK)
+	check(http.MethodGet, "/api/v1/system/global/user", http.StatusOK)
+
+	// Admin-only settings, mutations, and file manager must remain 403 Forbidden.
+	check(http.MethodGet, "/api/v1/system/setting/TMDB_API_KEY", http.StatusForbidden)
+	check(http.MethodPost, "/api/v1/system/setting/public/IndexerSites", http.StatusForbidden)
+	check(http.MethodGet, "/api/v1/system/env", http.StatusForbidden)
+	check(http.MethodPost, "/api/v1/storage/list", http.StatusForbidden)
+	check(http.MethodPost, "/api/v1/storage/delete", http.StatusForbidden)
+}

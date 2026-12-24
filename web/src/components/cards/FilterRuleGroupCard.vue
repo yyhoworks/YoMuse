@@ -119,6 +119,13 @@ const ruleSummary = computed(() => {
           <span v-if="ruleSummary.tierCount > 0" class="mp-setting-card__subtitle-text num">
             {{ t('settingCard.ruleTiers', { count: ruleSummary.tierCount }) }}
           </span>
+          <span
+            v-if="props.group.invalid_rules && props.group.invalid_rules.length > 0"
+            class="mp-setting-card__badge text-error"
+            :title="`存在未定义规则：${props.group.invalid_rules.join('、')}`"
+          >
+            规则失效: {{ props.group.invalid_rules.join('、') }}
+          </span>
         </div>
       </div>
       <div class="mp-setting-card__actions">

@@ -20,13 +20,21 @@ func isNonAdminAllowedRoute(method, p string) bool {
 	if strings.HasPrefix(p, "/api/v1/user/config/") && (method == http.MethodGet || method == http.MethodPost) {
 		return true
 	}
-	if method == http.MethodGet && (p == "/api/v1/system/version" || p == "/api/v1/message/notification" || p == "/api/v1/system/message") {
+	if method == http.MethodGet && (p == "/api/v1/system/version" || p == "/api/v1/system/global/user" || p == "/api/v1/message/notification" || p == "/api/v1/system/message") {
+		return true
+	}
+	if method == http.MethodGet && strings.HasPrefix(p, "/api/v1/system/setting/public/") {
 		return true
 	}
 	if method == http.MethodGet && strings.HasPrefix(p, "/api/v1/dashboard/") {
 		return true
 	}
-	if method == http.MethodGet && (strings.HasPrefix(p, "/api/v1/discover/") || strings.HasPrefix(p, "/api/v1/search/")) {
+	if method == http.MethodGet && (strings.HasPrefix(p, "/api/v1/discover/") ||
+		strings.HasPrefix(p, "/api/v1/recommend/") ||
+		strings.HasPrefix(p, "/api/v1/tmdb/") ||
+		strings.HasPrefix(p, "/api/v1/douban/") ||
+		strings.HasPrefix(p, "/api/v1/bangumi/") ||
+		strings.HasPrefix(p, "/api/v1/search/")) {
 		return true
 	}
 	if strings.HasPrefix(p, "/api/v1/media/") {

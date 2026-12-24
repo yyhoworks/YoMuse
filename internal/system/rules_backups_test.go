@@ -8,8 +8,10 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/yyhoworks/YoMuse/internal/mpcore"
 	"github.com/yyhoworks/YoMuse/internal/store"
 )
 
@@ -408,5 +410,107 @@ func TestPublicSettingsAllowlistAndRuleGroupCascade(t *testing.T) {
 	}
 	if v, _, _ := st.GetSetting(t.Context(), "BestVersionFilterRuleGroups"); v != `[]` {
 		t.Fatalf("expected BestVersionFilterRuleGroups scrubbed, got %s", v)
+	}
+}
+
+func TestRuleGroupValidationStartupAuditAndRuleTestBuiltins(t *testing.T) {
+	ctx := t.Context()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "yomuse.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	// Seed a legacy broken rule group before Service startup to test startup audit + UI annotation.
+	_ = st.SetSetting(ctx, "FilterRuleGroups", `[{"name":"历史坏组","rule_string":"4K & !NO_SUCH_RULE"}]`)
+	logs := NewLogRing(100)
+
+	wasmPath := filepath.Join("..", "..", "dist", "mp_core_wasm.wasm")
+	pool, _ := mpcore.NewPoolFromFile(ctx, wasmPath, 1)
+	if pool != nil {
+		defer pool.Close(ctx)
+	}
+
+	svc := New(ctx, st, pool, "test", logs)
+	mux := http.NewServeMux()
+	svc.RegisterRoutes(mux)
+
+	// 1. Startup audit must emit a WARN log about the stale rule group.
+	foundWarn := false
+	for _, entry := range logs.Snapshot(50) {
+		if strings.Contains(entry, "WARN") && strings.Contains(entry, "历史坏组") && strings.Contains(entry, "NO_SUCH_RULE") {
+			foundWarn = true
+			break
+		}
+	}
+	if !foundWarn {
+		t.Fatalf("expected startup audit WARN log for 历史坏组/NO_SUCH_RULE, got %+v", logs.Snapshot(50))
+	}
+
+	// 2. Listing rule groups annotates invalid_rules so frontend cards can show a warning badge.
+	recList := doJSONReq(t, mux, http.MethodGet, "/api/v1/rule/groups", nil)
+	if recList.Code != http.StatusOK || !strings.Contains(recList.Body.String(), `"invalid_rules":["NO_SUCH_RULE"]`) {
+		t.Fatalf("expected invalid_rules annotation in /api/v1/rule/groups, got %d: %s", recList.Code, recList.Body.String())
+	}
+
+	// 3. Creating a rule group with an unknown rule or malformed syntax must return 400.
+	recBad := doJSONReq(t, mux, http.MethodPost, "/api/v1/rule/groups", map[string]any{
+		"name": "非法新组", "rule_string": "4K & !UNKNOWN_TOKEN",
+	})
+	if recBad.Code != http.StatusBadRequest || !strings.Contains(recBad.Body.String(), "UNKNOWN_TOKEN") {
+		t.Fatalf("expected 400 rejecting unknown token on group create, got %d: %s", recBad.Code, recBad.Body.String())
+	}
+	recSyntax := doJSONReq(t, mux, http.MethodPost, "/api/v1/rule/groups", map[string]any{
+		"name": "语法错组", "rule_string": "4K && 1080P",
+	})
+	if recSyntax.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 rejecting malformed rule syntax, got %d: %s", recSyntax.Code, recSyntax.Body.String())
+	}
+	// Custom rule IDs containing whitespace or operators must be rejected.
+	for _, badID := range []string{"A&B", "A B", "A>B", "A!B"} {
+		recID := doJSONReq(t, mux, http.MethodPost, "/api/v1/rule/custom", map[string]any{
+			"rule_id": badID, "name": "非法ID", "include": "Demo",
+		})
+		if recID.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 rejecting invalid rule ID %q, got %d: %s", badID, recID.Code, recID.Body.String())
+		}
+	}
+
+	// 4. Creating a rule group mixing new built-ins (BLU, CNSUB, WEBDL, DOLBY) and a CustomFilterRule must succeed.
+	recCustom := doJSONReq(t, mux, http.MethodPost, "/api/v1/rule/custom", map[string]any{
+		"rule_id": "MYGRP", "name": "自定组", "include": "TeamDemo",
+	})
+	if recCustom.Code != http.StatusOK {
+		t.Fatalf("create custom rule failed: %d %s", recCustom.Code, recCustom.Body.String())
+	}
+	recGood := doJSONReq(t, mux, http.MethodPost, "/api/v1/rule/groups", map[string]any{
+		"name": "蓝光中字组", "rule_string": "BLU & CNSUB > !BLU & WEBDL & DOLBY & MYGRP",
+	})
+	if recGood.Code != http.StatusOK {
+		t.Fatalf("expected valid builtin+custom rule group accepted, got %d: %s", recGood.Code, recGood.Body.String())
+	}
+
+	// 5. rule_test / ruletest must load built-ins + custom rules and fail on unknown rules.
+	if pool == nil {
+		return
+	}
+	recTest := doJSONReq(t, mux, http.MethodPost, "/api/v1/system/rule_test", map[string]any{
+		"title":    "Movie.2025.2160p.WEB-DL.H265.Dolby.Vision-TeamDemo",
+		"subtitle": "简繁中字",
+		"rules":    []string{"WEBDL & DOLBY & CNSUB & MYGRP"},
+	})
+	if recTest.Code != http.StatusOK || !strings.Contains(recTest.Body.String(), `"matched":true`) {
+		t.Fatalf("expected rule_test to match built-in+custom rules, got %d: %s", recTest.Code, recTest.Body.String())
+	}
+	recTestBad := doJSONReq(t, mux, http.MethodPost, "/api/v1/system/rule_test", map[string]any{
+		"title": "Movie.2025.2160p.WEB-DL",
+		"rules": []string{"!UNKNOWN_RULE"},
+	})
+	if recTestBad.Code != http.StatusBadRequest || !strings.Contains(recTestBad.Body.String(), "UNKNOWN_RULE") {
+		t.Fatalf("expected rule_test to reject unknown rule with 400, got %d: %s", recTestBad.Code, recTestBad.Body.String())
+	}
+	recGetGroup := doJSONReq(t, mux, http.MethodGet, "/api/v1/system/ruletest?title=Movie.2025.2160p.UHD.BluRay.HEVC&subtitle=%E4%B8%AD%E5%AD%97&rulegroup_name="+url.QueryEscape("蓝光中字组"), nil)
+	if recGetGroup.Code != http.StatusOK || !strings.Contains(recGetGroup.Body.String(), `"matched":true`) {
+		t.Fatalf("expected GET ruletest by rulegroup_name to match BLU & CNSUB, got %d: %s", recGetGroup.Code, recGetGroup.Body.String())
 	}
 }

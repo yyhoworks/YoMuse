@@ -2,7 +2,6 @@ package filemgr
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -33,6 +32,7 @@ type Service struct {
 	store     *store.Store
 	cloud     *cloudstrm.Service
 	storageMu sync.Mutex
+	fsMu      sync.Mutex
 }
 
 func New(st *store.Store, cloud *cloudstrm.Service) *Service {
@@ -61,220 +61,6 @@ type storageReq struct {
 
 func isLocalStorage(st string) bool {
 	return st == "" || st == "local"
-}
-
-func (s *Service) handleStorageCatalog(w http.ResponseWriter, _ *http.Request) {
-	// Translated 1:1 from MP3 v3 app/api/endpoints/storage.py::storage_catalog.
-	httpx.OK(w, []map[string]any{
-		{"type": "local", "name": "本地存储", "name_i18n": "本地存储", "icon": "mdi-folder-outline", "remote": false},
-		{"type": "115", "name": "115 网盘", "name_i18n": "115 网盘", "icon": "mdi-cloud-outline", "remote": true},
-		{"type": "123", "name": "123 云盘", "name_i18n": "123 云盘", "icon": "mdi-cloud-outline", "remote": true},
-		{"type": "quark", "name": "夸克网盘", "name_i18n": "夸克网盘", "icon": "mdi-cloud-outline", "remote": true},
-		{"type": "openlist", "name": "OpenList / AList", "name_i18n": "OpenList / AList", "icon": "mdi-server-network", "remote": true},
-	})
-}
-
-func (s *Service) handleOptions(w http.ResponseWriter, r *http.Request) {
-	opts := make([]map[string]any, 0, 8)
-	seen := map[string]bool{}
-	if s.store != nil {
-		if raw, ok, _ := s.store.GetSetting(r.Context(), "Storages"); ok && strings.TrimSpace(raw) != "" {
-			var saved []map[string]any
-			if json.Unmarshal([]byte(raw), &saved) == nil {
-				for _, item := range saved {
-					t, _ := item["type"].(string)
-					n, _ := item["name"].(string)
-					id, _ := item["id"].(string)
-					t = strings.TrimSpace(t)
-					n = strings.TrimSpace(n)
-					id = strings.TrimSpace(id)
-					if t == "" {
-						continue
-					}
-					if id == "" {
-						id = t
-					}
-					if n == "" {
-						n = id
-					}
-					if seen[id] {
-						continue
-					}
-					seen[id] = true
-					opts = append(opts, map[string]any{
-						"id":      id,
-						"type":    t,
-						"name":    n,
-						"storage": id,
-					})
-				}
-			}
-		}
-	}
-	if !seen["local"] {
-		opts = append([]map[string]any{{"id": "local", "type": "local", "name": "本地存储", "storage": "local"}}, opts...)
-		seen["local"] = true
-	}
-	if s.store != nil {
-		if accs, err := s.store.ListAccounts(r.Context()); err == nil {
-			for _, a := range accs {
-				if !a.Disabled {
-					sid := "cloud:" + a.ID
-					if seen[sid] {
-						continue
-					}
-					seen[sid] = true
-					opts = append(opts, map[string]any{
-						"id":      sid,
-						"type":    "cloud",
-						"name":    a.Name + " (" + a.Provider + ")",
-						"storage": sid,
-					})
-				}
-			}
-		}
-	}
-	httpx.OK(w, opts)
-}
-
-func (s *Service) handleSaveInstances(w http.ResponseWriter, r *http.Request) {
-	if s.store == nil {
-		httpx.Fail(w, http.StatusServiceUnavailable, "存储服务未初始化")
-		return
-	}
-	var incoming []struct {
-		ID   string `json:"id"`
-		Type string `json:"type"`
-		Name string `json:"name"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&incoming); err != nil {
-		httpx.Fail(w, http.StatusBadRequest, "无效的存储实例列表")
-		return
-	}
-
-	s.storageMu.Lock()
-	defer s.storageMu.Unlock()
-
-	existingByID := map[string]map[string]any{}
-	existingByType := map[string]map[string]any{}
-	if raw, ok, _ := s.store.GetSetting(r.Context(), "Storages"); ok && strings.TrimSpace(raw) != "" {
-		var saved []map[string]any
-		if json.Unmarshal([]byte(raw), &saved) == nil {
-			for _, item := range saved {
-				id, _ := item["id"].(string)
-				t, _ := item["type"].(string)
-				if strings.TrimSpace(id) != "" {
-					existingByID[strings.TrimSpace(id)] = item
-				}
-				if strings.TrimSpace(t) != "" {
-					if _, exists := existingByType[strings.TrimSpace(t)]; !exists {
-						existingByType[strings.TrimSpace(t)] = item
-					}
-				}
-			}
-		}
-	}
-
-	merged := make([]map[string]any, 0, len(incoming))
-	options := make([]map[string]any, 0, len(incoming))
-	usedIDs := make(map[string]bool, len(incoming))
-	for i, item := range incoming {
-		t := strings.TrimSpace(item.Type)
-		n := strings.TrimSpace(item.Name)
-		id := strings.TrimSpace(item.ID)
-		if t == "" || n == "" {
-			httpx.Fail(w, http.StatusBadRequest, "存储实例类型与名称不能为空")
-			return
-		}
-		if id == "" {
-			if t == "local" && !usedIDs["local"] {
-				id = "local"
-			} else {
-				id = fmt.Sprintf("%s-%d", t, i+1)
-				for suffix := i + 1; usedIDs[id]; suffix++ {
-					id = fmt.Sprintf("%s-%d", t, suffix)
-				}
-			}
-		}
-		if usedIDs[id] {
-			httpx.Fail(w, http.StatusBadRequest, "存在重复的存储实例 ID: "+id)
-			return
-		}
-		usedIDs[id] = true
-
-		cfg := map[string]any{}
-		if prev, ok := existingByID[id]; ok {
-			if c, cok := prev["config"].(map[string]any); cok {
-				cfg = c
-			}
-		} else if prev, ok := existingByType[t]; ok && id == t {
-			if c, cok := prev["config"].(map[string]any); cok {
-				cfg = c
-			}
-		}
-		merged = append(merged, map[string]any{
-			"id":     id,
-			"type":   t,
-			"name":   n,
-			"config": cfg,
-		})
-		options = append(options, map[string]any{
-			"id":   id,
-			"type": t,
-			"name": n,
-		})
-	}
-
-	b, err := json.Marshal(merged)
-	if err != nil {
-		httpx.Fail(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	if err := s.store.SetSetting(r.Context(), "Storages", string(b)); err != nil {
-		httpx.Fail(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	httpx.OK(w, options)
-}
-
-func (s *Service) handleListDirectories(w http.ResponseWriter, r *http.Request) {
-	out := []map[string]any{}
-	if s.store != nil {
-		if raw, ok, _ := s.store.GetSetting(r.Context(), "Directories"); ok && strings.TrimSpace(raw) != "" {
-			var parsed []map[string]any
-			if json.Unmarshal([]byte(raw), &parsed) == nil {
-				out = parsed
-			}
-		}
-		if len(out) == 0 {
-			if dirs, err := s.store.ListEnabledDirectories(r.Context()); err == nil {
-				for i, d := range dirs {
-					out = append(out, map[string]any{
-						"name":          d.Name,
-						"priority":      i + 1,
-						"storage":       "local",
-						"download_path": d.SrcPath,
-						"library_path":  d.DestPath,
-						"media_type":    d.MediaType,
-						"transfer_type": d.TransferMode,
-						"scraping":      d.WriteNFO,
-						"notify":        d.Notify,
-					})
-				}
-			}
-		}
-	}
-	httpx.OK(w, out)
-}
-
-func (s *Service) handleDownloadPaths(w http.ResponseWriter, r *http.Request) {
-	paths := []string{}
-	if s.store != nil {
-		if list, err := s.store.ListDownloadSourcePaths(r.Context()); err == nil {
-			paths = list
-		}
-	}
-	httpx.OK(w, paths)
 }
 
 func (s *Service) handleList(w http.ResponseWriter, r *http.Request) {
@@ -317,17 +103,70 @@ func (s *Service) handleList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	dir := req.Path
-	if dir == "" {
-		dir = "/"
+	pol := s.buildPathPolicy(r.Context())
+	realDir, matchedRoot, virtualRoots, restrictChildren, perr := pol.validateReadDir(req.Path)
+	if perr != nil {
+		status := http.StatusForbidden
+		if ae, ok := perr.(*pathAccessError); ok {
+			status = ae.status
+		}
+		httpx.Fail(w, status, perr.Error())
+		return
 	}
-	entries, err := os.ReadDir(dir)
+	if len(virtualRoots) > 0 {
+		out := make([]FileItem, 0, len(virtualRoots))
+		for _, root := range virtualRoots {
+			info, err := os.Stat(root)
+			if err != nil {
+				continue
+			}
+			name := filepath.Base(root)
+			out = append(out, FileItem{
+				Storage:  "local",
+				Type:     "dir",
+				Path:     root,
+				Name:     name,
+				Basename: name,
+				ModifyAt: info.ModTime().Unix(),
+			})
+		}
+		httpx.OK(w, out)
+		return
+	}
+	var entries []os.DirEntry
+	var err error
+	if matchedRoot != "" {
+		if rel, rerr := filepath.Rel(matchedRoot, realDir); rerr == nil && !strings.HasPrefix(rel, "..") {
+			rootFS, oerr := os.OpenRoot(matchedRoot)
+			if oerr != nil {
+				httpx.Fail(w, http.StatusBadRequest, oerr.Error())
+				return
+			}
+			defer rootFS.Close()
+			f, ferr := rootFS.Open(rel)
+			if ferr != nil {
+				httpx.Fail(w, http.StatusBadRequest, ferr.Error())
+				return
+			}
+			entries, err = f.ReadDir(-1)
+			_ = f.Close()
+		} else {
+			httpx.Fail(w, http.StatusForbidden, "目录路径超出允许管理的范围")
+			return
+		}
+	} else {
+		entries, err = os.ReadDir(realDir)
+	}
 	if err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	out := make([]FileItem, 0, len(entries))
 	for _, e := range entries {
+		fullPath := filepath.Join(realDir, e.Name())
+		if !pol.canListChild(fullPath, restrictChildren) {
+			continue
+		}
 		info, err := e.Info()
 		if err != nil {
 			continue
@@ -340,7 +179,7 @@ func (s *Service) handleList(w http.ResponseWriter, r *http.Request) {
 		out = append(out, FileItem{
 			Storage:   "local",
 			Type:      kind,
-			Path:      filepath.Join(dir, e.Name()),
+			Path:      fullPath,
 			Name:      e.Name(),
 			Basename:  strings.TrimSuffix(e.Name(), ext),
 			Extension: strings.TrimPrefix(ext, "."),
@@ -373,7 +212,26 @@ func (s *Service) handleMkdir(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, "目录名包含非法字符")
 		return
 	}
-	if err := os.MkdirAll(filepath.Join(req.Path, name), 0o755); err != nil {
+	s.fsMu.Lock()
+	defer s.fsMu.Unlock()
+
+	pol := s.buildPathPolicy(r.Context())
+	matchedRoot, relTarget, perr := pol.validateMkdir(req.Path, name)
+	if perr != nil {
+		status := http.StatusForbidden
+		if ae, ok := perr.(*pathAccessError); ok {
+			status = ae.status
+		}
+		httpx.Fail(w, status, perr.Error())
+		return
+	}
+	rootFS, err := os.OpenRoot(matchedRoot)
+	if err != nil {
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	defer rootFS.Close()
+	if err := rootFS.MkdirAll(relTarget, 0o755); err != nil {
 		httpx.Fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -402,8 +260,26 @@ func (s *Service) handleRename(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, "新名称包含非法字符")
 		return
 	}
-	target := filepath.Join(filepath.Dir(req.Path), newName)
-	if err := os.Rename(req.Path, target); err != nil {
+	s.fsMu.Lock()
+	defer s.fsMu.Unlock()
+
+	pol := s.buildPathPolicy(r.Context())
+	matchedRoot, relSrc, relDst, perr := pol.validateRename(req.Path, newName)
+	if perr != nil {
+		status := http.StatusForbidden
+		if ae, ok := perr.(*pathAccessError); ok {
+			status = ae.status
+		}
+		httpx.Fail(w, status, perr.Error())
+		return
+	}
+	rootFS, err := os.OpenRoot(matchedRoot)
+	if err != nil {
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	defer rootFS.Close()
+	if err := rootFS.Rename(relSrc, relDst); err != nil {
 		httpx.Fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -421,12 +297,26 @@ func (s *Service) handleDelete(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, "网盘文件请通过 STRM 联动删除（回收站安全模式）处理，禁止直接本地删除")
 		return
 	}
-	clean := filepath.Clean(req.Path)
-	if req.Path == "" || clean == "/" || clean == "." || clean == string(filepath.Separator) {
-		httpx.Fail(w, http.StatusBadRequest, "拒绝删除根目录或空路径")
+	s.fsMu.Lock()
+	defer s.fsMu.Unlock()
+
+	pol := s.buildPathPolicy(r.Context())
+	matchedRoot, relTarget, perr := pol.validateDelete(req.Path)
+	if perr != nil {
+		status := http.StatusForbidden
+		if ae, ok := perr.(*pathAccessError); ok {
+			status = ae.status
+		}
+		httpx.Fail(w, status, perr.Error())
 		return
 	}
-	if err := os.RemoveAll(clean); err != nil {
+	rootFS, err := os.OpenRoot(matchedRoot)
+	if err != nil {
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	defer rootFS.Close()
+	if err := rootFS.RemoveAll(relTarget); err != nil {
 		httpx.Fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}

@@ -196,10 +196,12 @@ func main() {
 	dlSvc.SetSiteProvider(siteSvc)
 	defer dlSvc.Wait()
 	idxSvc := indexer.New(st, pool)
+	idxSvc.SetLogger(logs.Add)
 	discSvc := discover.New(st, pool, sysSvc.CacheKey, func(c context.Context, raw string) (string, string, int, error) {
 		return transfer.FallbackRecognize(c, st, raw)
 	})
 	subSvc := subscribe.New(st, idxSvc, dlSvc)
+	subSvc.SetLogger(logs.Add)
 	trSvc := transfer.New(st, pool, notifySvc, sysSvc.CacheKey)
 	trSvc.SetTorrentLister(dlSvc)
 	sysSvc.SetOnSettingSaved(func(key string) {

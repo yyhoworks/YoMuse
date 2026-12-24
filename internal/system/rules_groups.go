@@ -3,19 +3,64 @@ package system
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"unicode"
 
 	"github.com/yyhoworks/YoMuse/internal/httpx"
+	"github.com/yyhoworks/YoMuse/internal/mpcore"
 )
 
 // FilterRuleGroup matches web/src/api/rule.ts FilterRuleGroup contract.
 type FilterRuleGroup struct {
-	Name       string `json:"name"`
-	RuleString string `json:"rule_string,omitempty"`
-	MediaType  string `json:"media_type,omitempty"`
-	Category   string `json:"category,omitempty"`
+	Name         string   `json:"name"`
+	RuleString   string   `json:"rule_string,omitempty"`
+	MediaType    string   `json:"media_type,omitempty"`
+	Category     string   `json:"category,omitempty"`
+	InvalidRules []string `json:"invalid_rules,omitempty"`
+}
+
+func (s *Service) effectiveRuleSpecs(ctx context.Context) map[string]mpcore.RuleSpec {
+	if s.store == nil {
+		return mpcore.BuiltinRuleSpecs()
+	}
+	rawCustom, _, _ := s.store.GetSetting(ctx, "CustomFilterRules")
+	rawLegacy, _, _ := s.store.GetSetting(ctx, "FilterRules")
+	return mpcore.LoadEffectiveRuleSpecs(rawCustom, rawLegacy)
+}
+
+// AuditFilterRuleGroups inspects saved FilterRuleGroups at startup and emits WARN logs
+// for any legacy rule groups referencing non-existent built-in or custom rule IDs.
+func (s *Service) AuditFilterRuleGroups(ctx context.Context) map[string][]string {
+	groups := s.loadFilterRuleGroups(ctx)
+	if len(groups) == 0 {
+		return nil
+	}
+	specs := s.effectiveRuleSpecs(ctx)
+	issues := make(map[string][]string)
+	for _, g := range groups {
+		if missing := mpcore.FindMissingRules([]string{g.RuleString}, specs); len(missing) > 0 {
+			issues[g.Name] = missing
+			if s.logs != nil {
+				s.logs.Add("WARN", "rules", fmt.Sprintf("过滤规则组「%s」引用了不存在的规则: %s（搜索与订阅将按 fail-closed 拦截，请到设定→规则中修复）", g.Name, strings.Join(missing, "、")))
+			}
+		}
+	}
+	return issues
+}
+
+func (s *Service) annotateRuleGroupIssues(ctx context.Context, groups []FilterRuleGroup) []FilterRuleGroup {
+	if len(groups) == 0 {
+		return groups
+	}
+	specs := s.effectiveRuleSpecs(ctx)
+	out := make([]FilterRuleGroup, len(groups))
+	for i, g := range groups {
+		g.InvalidRules = mpcore.FindMissingRules([]string{g.RuleString}, specs)
+		out[i] = g
+	}
+	return out
 }
 
 func (s *Service) loadFilterRuleGroups(ctx context.Context) []FilterRuleGroup {
@@ -34,10 +79,12 @@ func (s *Service) loadFilterRuleGroups(ctx context.Context) []FilterRuleGroup {
 }
 
 func (s *Service) saveFilterRuleGroups(ctx context.Context, groups []FilterRuleGroup) error {
-	if groups == nil {
-		groups = []FilterRuleGroup{}
+	clean := make([]FilterRuleGroup, len(groups))
+	for i, g := range groups {
+		g.InvalidRules = nil
+		clean[i] = g
 	}
-	b, err := json.Marshal(groups)
+	b, err := json.Marshal(clean)
 	if err != nil {
 		return err
 	}
@@ -45,7 +92,7 @@ func (s *Service) saveFilterRuleGroups(ctx context.Context, groups []FilterRuleG
 }
 
 func (s *Service) handleListFilterRuleGroups(w http.ResponseWriter, r *http.Request) {
-	groups := s.loadFilterRuleGroups(r.Context())
+	groups := s.annotateRuleGroupIssues(r.Context(), s.loadFilterRuleGroups(r.Context()))
 	httpx.OK(w, map[string]any{
 		"count":       len(groups),
 		"rule_groups": groups,
@@ -69,6 +116,11 @@ func (s *Service) handleCreateFilterRuleGroup(w http.ResponseWriter, r *http.Req
 
 	s.rulesMu.Lock()
 	defer s.rulesMu.Unlock()
+
+	if err := mpcore.ValidateRuleExpression(body.RuleString, s.effectiveRuleSpecs(r.Context())); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
 
 	groups := s.loadFilterRuleGroups(r.Context())
 	for _, existing := range groups {
@@ -138,6 +190,10 @@ func (s *Service) handleUpdateFilterRuleGroup(w http.ResponseWriter, r *http.Req
 	}
 	if body.RuleString != nil {
 		updated.RuleString = strings.TrimSpace(*body.RuleString)
+	}
+	if err := mpcore.ValidateRuleExpression(updated.RuleString, s.effectiveRuleSpecs(r.Context())); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	if body.MediaType != nil {
 		updated.MediaType = strings.TrimSpace(*body.MediaType)

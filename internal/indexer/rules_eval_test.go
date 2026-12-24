@@ -103,3 +103,53 @@ func TestManualSearchAppliesSearchFilterRuleGroupsAndRssSites(t *testing.T) {
 		t.Fatalf("H4: expected RssSites to limit RSS fetch to site-b only, got %+v", rssItems)
 	}
 }
+
+func TestFilterWithWASMBuiltinsAndUnknownRuleFailClosed(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "yomuse.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	wasmPath := filepath.Join("..", "..", "dist", "mp_core_wasm.wasm")
+	pool, err := mpcore.NewPoolFromFile(ctx, wasmPath, 1)
+	if err != nil {
+		t.Skipf("wasm unavailable: %v", err)
+	}
+	defer pool.Close(ctx)
+
+	var logged []string
+	svc := New(st, pool)
+	svc.SetLogger(func(level, module, msg string) {
+		logged = append(logged, level+":"+module+":"+msg)
+	})
+
+	candidates := []SearchResult{
+		{Title: "Demo.2026.2160p.UHD.BluRay.HEVC.TrueHD-TeamBD", Description: "中字原盘"},
+		{Title: "Demo.2026.2160p.WEB-DL.H265.Dolby.Vision-TeamWeb", Description: "简繁中字"},
+	}
+
+	// Frontend built-in tokens BLU / !BLU / CNSUB / WEBDL / DOLBY must work out of the box.
+	gotBlu, err := svc.FilterWithWASM(ctx, candidates, []string{"BLU & CNSUB"})
+	if err != nil || len(gotBlu) != 1 || gotBlu[0].Title != candidates[0].Title {
+		t.Fatalf("expected BLU & CNSUB to match Blu-ray only, got %+v err=%v", gotBlu, err)
+	}
+	gotNotBlu, err := svc.FilterWithWASM(ctx, candidates, []string{"!BLU & WEBDL & DOLBY"})
+	if err != nil || len(gotNotBlu) != 1 || gotNotBlu[0].Title != candidates[1].Title {
+		t.Fatalf("expected !BLU & WEBDL & DOLBY to match WEB-DL DV only, got %+v err=%v", gotNotBlu, err)
+	}
+
+	// Unknown negated rule (!NONEXISTENT) MUST fail closed (0 results + explicit error + WARN log),
+	// never silently evaluate !false == true and pass all torrents.
+	gotUnknown, err := svc.FilterWithWASM(ctx, candidates, []string{"!NONEXISTENT"})
+	if err == nil || !strings.Contains(err.Error(), "NONEXISTENT") {
+		t.Fatalf("expected explicit error for !NONEXISTENT, got res=%+v err=%v", gotUnknown, err)
+	}
+	if len(gotUnknown) != 0 {
+		t.Fatalf("expected 0 results on unknown rule fail-closed, got %+v", gotUnknown)
+	}
+	if len(logged) == 0 || !strings.Contains(logged[len(logged)-1], "NONEXISTENT") {
+		t.Fatalf("expected WARN log mentioning NONEXISTENT, got %v", logged)
+	}
+}

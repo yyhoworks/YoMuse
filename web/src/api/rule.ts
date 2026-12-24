@@ -81,6 +81,9 @@ function normalizeFilterRuleGroups(value: unknown): FilterRuleGroup[] {
         rule_string: typeof group.rule_string === 'string' ? group.rule_string : undefined,
         media_type: typeof group.media_type === 'string' ? group.media_type : undefined,
         category: typeof group.category === 'string' ? group.category : undefined,
+        invalid_rules: Array.isArray(group.invalid_rules)
+          ? group.invalid_rules.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+          : undefined,
       }
     })
     .filter(group => group.name)
