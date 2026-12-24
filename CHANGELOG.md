@@ -2,6 +2,20 @@
 
 All notable changes to **YoMuse** are documented in this file.
 
+## [v0.7.4] - 2026-12-24
+
+### Fixed
+- **订阅推种安全边界与优先级排序防爆盘修复**（`internal/indexer/{indexer,rules_eval_test}.go`、`internal/subscribe/{safety,safety_test,subscribe,rss_match,actions,media_handlers,schedule,subscribe_test}.go`）：
+  - 修复 `TorrentsPriority` 中 `"torrent"` 规则误按体积字节排序而非优先规则命中顺序排序的问题：在 `SearchResult` 新增 `PriOrder` 并提炼共享排序函数 `SortByPriorityKeys`，同步退役 `rss_match.go` 内的重复排序实现。
+  - 新增单订阅在途搜索取消与推种前活性守卫：删除或暂停订阅时即时取消活跃搜索 `context`；所有推送路径（初始搜索、手动触发、定时与 RSS 匹配）在推种前二次校验数据库存活状态且拦截已暂停（`state='S'`）订阅；`recordSubmittedTorrent` 增加 `WHERE EXISTS` SQL 守卫杜绝删订后残留孤儿记录；`SUBSCRIBE_MODE=off` 时新建订阅跳过异步初始搜索。
+  - 新增单季订阅跨季合集与 `S00` 特别篇拦截（`matchesSubscribedSeason`），精确拦阻 `S01-S05`、`S01-05`、`Season.1-5`、`第1-5季`、`Complete Series`、`全5季` 等跨季合集包误推。
+
+### Changed
+- **前端界面文字系统性减噪与按需帮助组件落地**（`DESIGN.md`、`web/src/components/YmHelpTip.vue` 及工具箱、STRM、系统设定与编辑弹窗共 36 个前端文件）：
+  - 新增统一按需帮助气泡组件 `YmHelpTip.vue`，并在 `DESIGN.md` 第 5 节确立前端文案降噪与帮助气泡使用规范。
+  - 瘦身工具箱首页 6 张内置工具卡及 QB 任务管家、追剧保护助手、站点自动签到、Emby 联动删除、远程识别词与脚本工具弹窗文案：清理冗长 `VAlert`、竞品插件对照尾注与双行开关解说，修复站点自动签到弹窗底部按钮溢屏问题，统一主操作按钮命名。
+  - 精简 STRM 维护与回收站、数据迁移中心（消除文件选择器长标签截断）、系统设定各分页与 6 个核心编辑弹窗中的同义反复副标题与重复 `hint`，仅保留高危边界与关键决策说明。
+
 ## [v0.7.3] - 2026-12-24
 
 ### Security
